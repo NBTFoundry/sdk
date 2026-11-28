@@ -97,7 +97,10 @@ enum nbt_guest_op {
   NBT_GUEST_GL_RUN,       /* a = GL command bytes; results in the arena */
   NBT_GUEST_AUDIO_OPEN,   /* a = route wanted, b = preferred rate; reply: int32 rate, fragment */
   NBT_GUEST_AUDIO_CLOSE,
-  NBT_GUEST_AUDIO_ROUTE   /* a = wanted */
+  NBT_GUEST_AUDIO_ROUTE,  /* a = wanted */
+  /* the phone page (host ABI companion_*); an older runner answers -NBT_ENOSYS */
+  NBT_GUEST_COMPANION_PUBLISH, /* payload: the page */
+  NBT_GUEST_COMPANION_EVENTS   /* b = room; reply: the events */
 };
 
 typedef struct nbt_guest_req {

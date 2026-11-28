@@ -1071,6 +1071,46 @@ void test_companion() {
   CHECK(c.next(&event) && !strcmp(event.id, "mode") && !strcmp(event.value, "eco"));
   CHECK(c.next(&event) && !strcmp(event.id, "log") && !strcmp(event.value, "0"));
   CHECK(!c.next(&event));
+  // A list (bridge 1.11): one line, as many rows as fit; window requests.
+  const Companion::Row rows[] = {{"0", "Alpha"}, {"1", "Beta"}, {"2", "Gamma"}};
+  c.begin();
+  CHECK(c.list("games", "Games", 12, 9, rows, 3) == 3 && c.publish());
+  memset(text, 0, sizeof(text));
+  CHECK(pread(11, text, sizeof(text) - 1, 0) > 0 &&
+        !strcmp(text, "3\nlist\tgames\tGames\t12\t9\t0\tAlpha\t1\tBeta\t2\tGamma\n"));
+  CHECK(!nbt_companion_page_check(text, strlen(text), &sequence) && sequence == 3);
+  c.begin();
+  CHECK(c.list("games", "Games", 0, 0, NULL, 0) == 0);           /* empty */
+  CHECK(c.list("games", "Games", 2, 0, rows, 3) == -1);          /* more rows than the total */
+  CHECK(c.list("games", "Games", 3, 4, rows, 0) == -1);          /* first past the end */
+  const Companion::Row at[] = {{"@1", "x"}}, tab[] = {{"k", "a\tb"}};
+  CHECK(c.list("games", "Games", 1, 0, at, 1) == -1 && c.list("games", "Games", 1, 0, tab, 1) == -1);
+  static char names[200][100];
+  static Companion::Row many[200];
+  for (unsigned i = 0; i < 200; ++i) {
+    snprintf(names[i], sizeof(names[i]), "%u %090u", i, i);
+    char* key = names[i] + 95;
+    snprintf(key, 5, "%u", i);
+    many[i].key = key;
+    many[i].text = names[i];
+  }
+  c.begin();
+  const int fit = c.list("games", "Games", 200, 0, many, 200);
+  CHECK(fit > 20 && fit < 50); /* about 100 bytes a row in 4 KiB */
+  CHECK(c.text("after") && c.publish());
+  c.begin();
+  CHECK(c.list("games", "Games", 200, 0, rows, 3) == 3); /* at most NBT_COMPANION_ROWS_MAX */
+  unsigned first = 0;
+  Companion::Event ask;
+  snprintf(ask.id, sizeof(ask.id), "games");
+  snprintf(ask.value, sizeof(ask.value), "@40");
+  CHECK(Companion::window(ask, &first) && first == 40);
+  const char* const not_windows[] = {"40", "@", "@04", "@4x", "@99999999999", ""};
+  for (size_t i = 0; i < sizeof(not_windows) / sizeof(not_windows[0]); ++i) {
+    snprintf(ask.value, sizeof(ask.value), "%s", not_windows[i]);
+    CHECK(!Companion::window(ask, &first));
+  }
+  CHECK(!nbt_companion_window_parse("@0", 2, &first) && first == 0);
   close(11);
   unlink(page_path);
   unlink(events_path);

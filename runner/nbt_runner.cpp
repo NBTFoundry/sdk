@@ -16,6 +16,7 @@
 // code linked with QNX libraries.
 #include <dlfcn.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <limits.h>
 #include <signal.h>
 #include <stdio.h>
@@ -26,6 +27,7 @@
 
 #include <EGL/egl.h>
 
+#include "companion_port.hpp"
 #include "fake_gl.h"
 #include "host_sys.h"
 #include "membench.h"
@@ -36,6 +38,7 @@
 #include "nbt/app/log.hpp"
 #include "nbt/app/payload.h"
 #include "nbt/app/video.hpp"
+#include "nbt/companion_wire.h"
 #include "nbt/host_abi.h"
 #include "run.h"
 
@@ -62,6 +65,7 @@ int32_t app_info(nbt_app_info* out) {
   if (g_lc->controller_fd() >= 0) f |= NBT_APP_CONTROLLER;
   if (g_lc->touch_fd() >= 0) f |= NBT_APP_TOUCH;
   if (g_lc->gamepad_fd() >= 0) f |= NBT_APP_GAMEPAD;
+  if (g_lc->is_user_mode() && nbt::app::companion_port::open()) f |= NBT_APP_COMPANION;
   out->flags = f;
   out->surface_id = g_lc->surface_id();
   snprintf(out->caps, sizeof(out->caps), "%s", g_lc->bridge_caps());
@@ -122,6 +126,20 @@ int32_t bridge_recv(int32_t source, void* buf, uint32_t len) {
   const ssize_t n = recv(fd, buf, len, MSG_DONTWAIT);
   if (n >= 0) return static_cast<int32_t>(n);
   return errno == EAGAIN || errno == EWOULDBLOCK ? -NBT_EAGAIN : runner_host_error(errno);
+}
+
+/* --- the phone page: this process has its descriptor and events file --- */
+
+int32_t companion_publish(const char* page, uint32_t len) {
+  uint64_t sequence = 0;
+  if (!nbt::app::companion_port::open()) return -NBT_EBADF;
+  if (!page || nbt_companion_page_check(page, len, &sequence)) return -NBT_EINVAL;
+  return nbt::app::companion_port::write(page, len) ? 0 : -NBT_EIO;
+}
+
+int32_t companion_events(char* buf, uint32_t len) {
+  const long n = nbt::app::companion_port::events(buf, len);
+  return n < 0 ? -NBT_EBADF : static_cast<int32_t>(n);
 }
 
 /* --- video and GL --- */
@@ -253,8 +271,18 @@ int main(int argc, char** argv) {
   g_host.audio_open = audio_open;
   g_host.audio_close = audio_close;
   g_host.audio_set_route = audio_set_route;
+  g_host.companion_publish = companion_publish;
+  g_host.companion_events = companion_events;
   const char* fake = getenv("NBT_RUNNER_FAKE_GL");
   if (fake && strcmp(fake, "1") == 0) runner_fake_gl(&g_host); /* tests without a GPU */
+  /* A page file as descriptor 11, as NBT Manager's host gives it (the VM's
+   * boot script cannot redirect a descriptor). */
+  const char* fake_page = getenv("NBT_RUNNER_FAKE_COMPANION");
+  if (fake_page && fake_page[0] == '/') {
+    const int fd = open(fake_page, O_RDWR | O_CREAT | O_TRUNC, 0600);
+    if (fd >= 0 && fd != 11 && dup2(fd, 11) == 11) close(fd);
+    setenv("NBT_COMPANION_FD", "11", 1);
+  }
   const char* fake_audio = getenv("NBT_RUNNER_FAKE_AUDIO");
   if (fake_audio && strcmp(fake_audio, "1") == 0)
     runner_fake_audio(&g_host); /* without a sound card */

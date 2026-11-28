@@ -170,6 +170,17 @@ static int32_t g_dir_read(int32_t dir, char* name, uint32_t name_len, uint32_t* 
 }
 static int32_t g_dir_close(int32_t dir) { return fd_call(NBT_GUEST_DIR_CLOSE, dir, NULL, 0); }
 
+/* --- the phone page: an older runner answers -NBT_ENOSYS --- */
+
+static int32_t g_companion_publish(const char* page, uint32_t len) {
+  if (!page || len > NBT_GUEST_MAX_PAYLOAD) return -NBT_EINVAL;
+  return (int32_t)guest_call(NBT_GUEST_COMPANION_PUBLISH, 0, 0, page, len, NULL, 0);
+}
+static int32_t g_companion_events(char* buf, uint32_t len) {
+  if (len > 4096) len = 4096;
+  return (int32_t)guest_call(NBT_GUEST_COMPANION_EVENTS, 0, (int32_t)len, NULL, 0, buf, len);
+}
+
 void guest_rpc_fill(nbt_host_v1* h) {
   h->write_output = guest_write_output;
   h->file_open = g_file_open;
@@ -195,4 +206,6 @@ void guest_rpc_fill(nbt_host_v1* h) {
   h->dir_open = g_dir_open;
   h->dir_read = g_dir_read;
   h->dir_close = g_dir_close;
+  h->companion_publish = g_companion_publish;
+  h->companion_events = g_companion_events;
 }

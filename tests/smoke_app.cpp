@@ -10,11 +10,14 @@
  *   video <w>x<h>          (with --video)
  *   key <down|up> <key>    (host keyboard, with --video)
  *   audio active=<0|1> rate=<hz>   (with --audio)
+ *   companion <name> page=<0|1>    (with --companion: a title, a button and a
+ *                                   list of 30 rows, 10 at a time)
+ *   companion <name> event <id> <value>, companion <name> window <first>
  *   show
  *   stop
  *
  * Options: --crash (fault after installing the crash handler), --video,
- * --audio, --gesture <tap>,<double>,<hold>,<long> (milliseconds),
+ * --audio, --companion, --gesture <tap>,<double>,<hold>,<long> (milliseconds),
  * --status-file <path> (its first line is the status text, read each tick)
  * and --stop-after-ms <n> (ask to stop after n ms, as a close would). */
 #include <signal.h>
@@ -28,6 +31,7 @@
 #include "nbt/app/audio_mixer.hpp"
 #include "nbt/app/back_gesture.hpp"
 #include "nbt/app/clock.hpp"
+#include "nbt/app/companion.hpp"
 #include "nbt/app/lifecycle.hpp"
 #include "nbt/app/log.hpp"
 #include "nbt/app/parse.hpp"
@@ -44,6 +48,7 @@ struct Options {
   bool crash;
   bool video;
   bool audio;
+  bool companion;
   const char* status_file;
   unsigned long stop_after_ms; /* 0: run until stopped */
   nbt::app::BackGestureConfig gesture;
@@ -161,6 +166,8 @@ int main(int argc, char** argv) {
       opt.video = true;
     } else if (!strcmp(argv[i], "--audio")) {
       opt.audio = true;
+    } else if (!strcmp(argv[i], "--companion")) {
+      opt.companion = true;
     } else if (!strcmp(argv[i], "--gesture") && i + 1 < argc) {
       if (!parse_gesture(argv[++i], &opt.gesture)) return 2;
     } else if (!strcmp(argv[i], "--status-file") && i + 1 < argc) {
@@ -201,6 +208,13 @@ int main(int argc, char** argv) {
     say("audio active=%d rate=%d", mixer.audio_active() ? 1 : 0, mixer.sample_rate());
   }
 
+  // The phone page: a module's or guest's goes through the runner.
+  nbt::app::Companion page;
+  const char* app_name = argv[0] && argv[0][0] ? argv[0] : "app";
+  unsigned window = 0;
+  bool page_changed = true;
+  if (opt.companion) say("companion %s page=%d", app_name, page.init() ? 1 : 0);
+
   if (!lifecycle.send_ready()) return 1;
 
   BackGesture back;
@@ -235,6 +249,37 @@ int main(int argc, char** argv) {
       glClearColor(0.1f, 0.2f, 0.4f, 1.0f);
       glClear(GL_COLOR_BUFFER_BIT);
       video.swap();
+    }
+
+    if (page.available()) {
+      nbt::app::Companion::Event event;
+      while (page.next(&event)) {
+        unsigned first = 0;
+        if (nbt::app::Companion::window(event, &first) && first < 30) {
+          say("companion %s window %u", app_name, first);
+          window = first;
+          page_changed = true;
+        } else {
+          say("companion %s event %s %s", app_name, event.id, event.value);
+        }
+      }
+      if (page_changed) {
+        char keys[10][4], texts[10][16];
+        nbt::app::Companion::Row rows[10];
+        unsigned n = 0;
+        for (unsigned i = window; i < 30 && n < 10; ++i, ++n) {
+          snprintf(keys[n], sizeof(keys[n]), "%u", i);
+          snprintf(texts[n], sizeof(texts[n]), "Row %u", i + 1);
+          rows[n].key = keys[n];
+          rows[n].text = texts[n];
+        }
+        page.begin();
+        page.title("Smoke");
+        page.button("go", "Go");
+        page.list("rows", "Rows", 30, window, rows, n);
+        if (page.publish()) say("companion %s published rows from %u", app_name, window);
+        page_changed = false;
+      }
     }
 
     read_status(opt.status_file, status, sizeof(status));

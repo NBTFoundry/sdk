@@ -12,6 +12,15 @@ $(VM_CDS_VALUE): | $(BUILD_DIR)
 	printf '1 probe\n' > $@
 
 VM_FAKE := NBT_LAUNCH=user NBT_SURFACE=5 NBT_RUNNER_FAKE_GL=1 NBT_RUNNER_FAKE_AUDIO=1 $(VM_ENV)
+# The phone page of a module and a guest (the smoke application's
+# --companion): published through the runner, a tap and a window request read
+# back from the events file in the boot image.
+VM_EVENTS := $(BUILD_DIR)/smoke.events
+$(VM_EVENTS): | $(BUILD_DIR)
+	printf '1\tgo\t\n2\trows\t@20\n' > $@
+VM_PAGE = NBT_APP_ID=smoke-$(1) NBT_RUNNER_FAKE_COMPANION=/dev/shmem/smoke-$(1).page \
+	NBT_COMPANION_EVENTS=/proc/boot/smoke.events $(VM_FAKE) nbt-runner --nbt-payload /proc/boot/smoke.$(2) \
+	--companion --stop-after-ms 1500
 VM_SMOKE := NBT_LAUNCH=check NBT_SETTING_SPEED=fast $(VM_ENV) nbt-runner --stop-after-ms 300 --nbt-payload
 # The car probe's draw loop, as the fake GL records it.
 VM_GL_RECORD := fake-gl: closed: 600 frames, 600 draws \(2400 vertices\), 2 shaders \(230 bytes\), \
@@ -22,7 +31,7 @@ vm_background = -c "$(1) &" -c "waitfor /none $(2)" -c "slay -s TERM nbt-runner"
 
 .PHONY: vm-test
 vm-test: $(RUNNER_PROBE_QNX) $(NBT_RUNNER) $(PROBE_MODULE) $(PROBE_GUEST) $(SMOKE_MODULE) $(SMOKE_GUEST) \
-		$(CAR_PROBE) $(CAR_PROBE_GUEST) $(VM_CDS_VALUE)
+		$(CAR_PROBE) $(CAR_PROBE_GUEST) $(VM_CDS_VALUE) $(VM_EVENTS)
 	tools/qnx65-vm/run.sh \
 		-c "$(VM_ENV) runner-probe-qnx /proc/boot/probe.so" \
 		-c "$(VM_ENV) runner-probe-qnx --guest /proc/boot/probe.guest" \
@@ -30,8 +39,12 @@ vm-test: $(RUNNER_PROBE_QNX) $(NBT_RUNNER) $(PROBE_MODULE) $(PROBE_GUEST) $(SMOK
 		-c "runner-probe-qnx --guest --expect-fault --timeout 3 /proc/boot/probe.guest --hang" \
 		-c "$(VM_SMOKE) /proc/boot/smoke.so" \
 		-c "$(VM_SMOKE) /proc/boot/smoke.guest" \
+		-c "$(call VM_PAGE,module,so)" \
+		-c "$(call VM_PAGE,guest,guest)" \
 		$(call vm_background,$(VM_FAKE) nbt-runner --nbt-payload /proc/boot/car-probe.so,25) \
 		$(call vm_background,$(VM_FAKE) nbt-runner --nbt-payload /proc/boot/car-probe.guest,40) \
 		-x 'settings gen=0 speed=fast' -x 'runner: guest exited status=0' -x '$(VM_GL_RECORD)' \
 		-x 'audio: tone kept up +ok' -x 'neon: d16-d31 preserved +ok' \
+		-x 'companion smoke-module event go' -x 'companion smoke-module published rows from 20' \
+		-x 'companion smoke-guest event go' -x 'companion smoke-guest published rows from 20' \
 		$^

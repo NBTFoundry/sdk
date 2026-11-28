@@ -38,15 +38,19 @@ def gamepad_state(sequence, buttons=0, connected=True):
 class Smoke:
     """One smoke_app process with its stdout read line by line."""
 
-    def __init__(self, args=(), env=None, pass_fds=()):
+    def __init__(self, args=(), env=None, pass_fds=(), page=None):
         full_env = {
             key: value
             for key, value in os.environ.items()
             if not key.startswith("NBT_") or key.startswith("NBT_SDK_")
         }
         full_env.update(env or {})
+        command = [SMOKE, *args]
+        if page is not None:  # the phone page's file as descriptor 11
+            full_env["NBT_SDK_TEST_PAGE"] = page
+            command = ["bash", "-c", 'exec "$0" "$@" 11<>"$NBT_SDK_TEST_PAGE"', *command]
         self.proc = subprocess.Popen(
-            [SMOKE, *args],
+            command,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             env=full_env,
@@ -127,6 +131,41 @@ class SmokeTest(unittest.TestCase):
         lease = self.track(os.open(self.lease_path, os.O_RDWR))
         args = ["--ready-fd", str(ready_w), "--lease-fd", str(lease)]
         return ready_r, ready_w, lease, args
+
+    def test_phone_page_list_taps_and_windows(self):
+        """Capability companion: a native program's page, a tap and a list
+        window asked by the phone (bridge 1.11)."""
+        ready_r, ready_w, lease, args = self.bridge()
+        page, events = os.path.join(self.tmp, "page"), os.path.join(self.tmp, "events")
+        open(page, "w").close()
+        env = {"NBT_LAUNCH": "user", "NBT_BRIDGE_CAPS": "companion", "NBT_COMPANION_FD": "11",
+               "NBT_COMPANION_EVENTS": events}
+        app = Smoke(args + ["--companion"], env, (ready_w, lease), page=page)
+        self.close(ready_w)
+        app.wait_line(r"^companion \S+ page=1$")
+        app.wait_line(r"^companion \S+ published rows from 0$")
+        with open(page) as f:
+            text = f.read()
+        self.assertTrue(text.startswith("1\ntitle\tSmoke\nbutton\tgo\tGo\nlist\trows\tRows\t30\t0\t0\tRow 1\t"),
+                        text)
+        self.assertTrue(text.endswith("\t9\tRow 10\n"), text)
+        with open(events + ".new", "w") as f:
+            f.write("1\tgo\t\n2\trows\t@20\n3\trows\t25\n")
+        os.rename(events + ".new", events)
+        app.wait_line(r"^companion \S+ event go $")
+        app.wait_line(r"^companion \S+ window 20$")
+        app.wait_line(r"^companion \S+ event rows 25$")  # a tap on row 25
+        app.wait_line(r"^companion \S+ published rows from 20$")
+        with open(page) as f:
+            self.assertIn("\tRows\t30\t20\t20\tRow 21\t", f.read())
+        self.assertEqual(app.stop(), 0, app.stderr)
+
+    def test_no_phone_page_without_its_descriptor(self):
+        ready_r, ready_w, lease, args = self.bridge()
+        app = Smoke(args + ["--companion"], {"NBT_LAUNCH": "user"}, (ready_w, lease))
+        self.close(ready_w)
+        app.wait_line(r"^companion \S+ page=0$")
+        self.assertEqual(app.stop(), 0, app.stderr)
 
     def test_check_mode_ready_heartbeats_and_stop(self):
         ready_r, ready_w, lease, args = self.bridge()

@@ -281,17 +281,26 @@ An application with a screen never runs in the background; its service does
 ## Phone companion — `nbt/app/companion.hpp`, bridge 1.9
 
 A page of a few widgets in the phone app, and the driver's taps back
-(`--bridge 1.9 --bridge-optional companion`; NBT Manager's
-`docs/companion-bridge.md`). The driver sees "phone screen" before install.
-A native program only: in a module or guest `init()` fails.
+(`--bridge-optional companion`; NBT Manager's `docs/companion-bridge.md`).
+The driver sees "phone screen" before install.
 
-- `nbt::app::Companion`, `init()`; then, from the main loop, `begin()`,
-  widgets (`title`, `text`, `button`, `toggle`, `choice`, `progress`) and
-  `publish()`, written only when the page changed. At most 32 widgets.
+| Form | Declare | NBT Manager |
+| --- | --- | --- |
+| Native program | `--bridge 1.9` | 0.4.0 |
+| Module or guest (the runner passes the page on) | `--bridge 1.11` | 0.8.0 |
+
+- `nbt::app::Companion`, `init()` (false when not granted, or under an older
+  runner); then, from the main loop, `begin()`, widgets (`title`, `text`,
+  `button`, `toggle`, `choice`, `progress`, `list`) and `publish()`, written
+  only when the page changed. At most 32 widgets, 4 KiB.
+- `list(id, label, total, first, rows, count)` (bridge 1.11): a long list the
+  phone pages through, rows `first` on, as many as fit (at most 50). A tap
+  sends the row's key; `Companion::window(event, &first)` tells a request for
+  other rows: publish them from `first`. An older phone app leaves the list out.
 - `next(&event)` gives the phone's events oldest first: the widget's id and
-  its value (empty for a button, `0`/`1` for a toggle, the choice).
+  its value (empty for a button, `0`/`1` for a toggle, the choice, a row's key).
 - The service has the page when the application declares one; the phone shows
-  it while that process runs. Native programs and modules.
+  it while that process runs.
 
 ## Other programs — `nbt/app/child.hpp`, `nbt/app/payload.h`
 

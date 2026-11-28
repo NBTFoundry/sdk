@@ -236,6 +236,16 @@ static void serve(const nbt_host_v1* H, int rcvid, int len) {
       break;
     case NBT_GUEST_AUDIO_CLOSE: rep.result = CALLED(audio_close, H->audio_close()); break;
     case NBT_GUEST_AUDIO_ROUTE: rep.result = CALLED(audio_set_route, H->audio_set_route(req->a)); break;
+    case NBT_GUEST_COMPANION_PUBLISH:
+      if (NBT_HOST_HAS(H, companion_publish)) rep.result = H->companion_publish(p1, req->len1);
+      break;
+    case NBT_GUEST_COMPANION_EVENTS:
+      if (NBT_HOST_HAS(H, companion_events)) {
+        r = H->companion_events((char*)guest_out, room < 4096 ? room : 4096);
+        rep.result = r;
+        out_len = r > 0 ? (uint32_t)r : 0;
+      }
+      break;
     default: break;
   }
   iov_t iov[2];

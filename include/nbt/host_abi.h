@@ -14,7 +14,9 @@
  *  - Nothing throws across the table.
  *
  * Minor versions only append members; a module checks a member newer than
- * v1.0 with NBT_HOST_HAS before using it. */
+ * v1.0 with NBT_HOST_HAS before using it. Members appended within a minor
+ * version (the phone page) are optional: a module built with them still runs,
+ * without them, on an older runner of the same minor version. */
 #ifndef NBT_HOST_ABI_H
 #define NBT_HOST_ABI_H
 
@@ -99,7 +101,8 @@ enum {
   NBT_APP_STATUS = 8,     /* status lines reach the manager */
   NBT_APP_CONTROLLER = 16, /* bridge input: iDrive controller datagrams */
   NBT_APP_GAMEPAD = 32,   /* bridge input: gamepad datagrams */
-  NBT_APP_TOUCH = 64      /* bridge input: touch frames */
+  NBT_APP_TOUCH = 64,     /* bridge input: touch frames */
+  NBT_APP_COMPANION = 128 /* a page in the phone app: companion_publish */
 };
 typedef struct nbt_app_info {
   uint32_t flags;      /* NBT_APP_* */
@@ -231,6 +234,17 @@ typedef struct nbt_host_v1 {
                         int32_t route_wanted, int32_t* rate, int32_t* frag_frames);
   void (*audio_close)(void);
   void (*audio_set_route)(int32_t wanted);
+
+  /* --- appended in v1.1 (NBT Manager 0.8.0's runner): the page in the phone
+   * app (capability `companion`, NBT Manager's docs/companion-bridge.md) --- */
+
+  /* Replaces the page with `len` bytes (include/nbt/companion_wire.h: its
+   * sequence line, then the widgets): 0, -NBT_EBADF without a page,
+   * -NBT_EINVAL for a malformed one. */
+  int32_t (*companion_publish)(const char* page, uint32_t len);
+  /* The phone's last events (the file NBT_COMPANION_EVENTS names, whole):
+   * bytes, 0 when there are none, -NBT_EBADF without a page. */
+  int32_t (*companion_events)(char* buf, uint32_t len);
 } nbt_host_v1;
 
 /* The single export of a module. argv[0] is the application's name. Returns

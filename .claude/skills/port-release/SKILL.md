@@ -62,11 +62,13 @@ Reference: nf-android-auto `.github/workflows/`, manager
    with `manager/release/apps-public.pem`
    (`openssl pkey -pubout | cmp - ../manager/release/apps-public.pem`), then
    pipe it `| base64 -w0 | gh secret set APPS_SIGNING_KEY --env release -R $R`.
-   **The catalog token** the same way: `CATALOG_TOKEN` in the `catalog`
-   environment (`gh secret set CATALOG_TOKEN --env catalog -R $R`; where it
-   is: the workspace `CLAUDE.md`). The release run's last job starts the
-   catalog's rebuild with it (the manager's `update-catalog` action); without
-   it that job only warns and the catalog's schedule lists the release.
+   **The catalog application** the same way: `CATALOG_APP_CLIENT_ID` and
+   `CATALOG_APP_KEY` (its private key, the PEM as is) in the `catalog`
+   environment (`gh secret set <name> --env catalog -R $R`; where they are:
+   the workspace `CLAUDE.md`). The release run's last job starts the
+   catalog's rebuild with them (the manager's `update-catalog` action);
+   without them that job only warns and the catalog's schedule lists the
+   release.
 5. **Build image access** (only for `qnx: true`, which no application uses today): the user grants the repository read access in the
    `qnx65-build` package settings ("Manage Actions access"); there is no API.
    Ask them.

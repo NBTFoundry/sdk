@@ -35,6 +35,10 @@ Reference: nf-android-auto `.github/workflows/`, manager
     "deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}
    EOF
    gh api -X POST repos/$R/environments/release/deployment-branch-policies -f name='v*' -f type=tag
+   gh api -X PUT repos/$R/environments/catalog --input - <<'EOF'
+   {"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}
+   EOF
+   gh api -X POST repos/$R/environments/catalog/deployment-branch-policies -f name='v*' -f type=tag
    gh api -X POST repos/$R/rulesets --input - <<'EOF'
    {"name":"Release tags","target":"tag","enforcement":"active",
     "conditions":{"ref_name":{"include":["refs/tags/v*"],"exclude":[]}},
@@ -58,6 +62,11 @@ Reference: nf-android-auto `.github/workflows/`, manager
    with `manager/release/apps-public.pem`
    (`openssl pkey -pubout | cmp - ../manager/release/apps-public.pem`), then
    pipe it `| base64 -w0 | gh secret set APPS_SIGNING_KEY --env release -R $R`.
+   **The catalog token** the same way: `CATALOG_TOKEN` in the `catalog`
+   environment (`gh secret set CATALOG_TOKEN --env catalog -R $R`; where it
+   is: the workspace `CLAUDE.md`). The release run's last job starts the
+   catalog's rebuild with it (the manager's `update-catalog` action); without
+   it that job only warns and the catalog's schedule lists the release.
 5. **Build image access** (only for `qnx: true`, which no application uses today): the user grants the repository read access in the
    `qnx65-build` package settings ("Manage Actions access"); there is no API.
    Ask them.
@@ -76,4 +85,5 @@ Reference: nf-android-auto `.github/workflows/`, manager
    Tags are never moved or deleted.
 8. **The catalog:** add the app to `apps.json` in `NBTFoundry/NBTFoundry.github.io`
    (fields: its README), commit and push. The landing page and the phone
-   app's Get apps list it at its first release (a `0.x` tag is a beta).
+   app's Apps tab list it at its first release (a `0.x` tag is a beta), two
+   minutes after the release run's `catalog` job.

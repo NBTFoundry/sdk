@@ -33,6 +33,8 @@ Example: nf-snes9x (`src/main.cpp`, `src/controls.*`). The SDK's
      (a BIOS set); the list is then in label order.
    Multi-disc games (`.m3u`) get a disc row in the pause menu when the core
    offers disc control; nothing to configure.
+   The phone page (game list, Pause, states, Reset, Close game) comes with
+   `--bridge 1.11` and `companion` in `--bridge-optional`; nothing else.
 3. **Settings.** The host owns `aspect`, `filter`, `sound`, `frameskip`,
    `show_fps`, `debug_log`; declare those you keep, plus core settings, in
    `release/package.args` (12 at most). Check which core variables matter

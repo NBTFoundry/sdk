@@ -357,6 +357,11 @@ Save state, Load state, Slot, Reset, Choose another game, Quit). The menu
 opens with a pad's Guide button or its View and Menu together, the iDrive
 MENU key or a BACK hold; a long BACK hold quits.
 
+A package that declares `companion` (bridge 1.11) also gets a page in the
+phone app: the game list (a tap starts the game), and while one plays Pause
+or Resume, Save state and Load state with the slot, Reset and Close game,
+with the car's last notice. The car's menus follow what the phone does.
+
 A core with several discs for a game (`SET_DISK_CONTROL_INTERFACE` or its
 `_EXT` form, e.g. from an `.m3u` list) gets a "Disc: n of N" row after Slot:
 choosing it opens the lid, puts in the next disc and closes the lid. The

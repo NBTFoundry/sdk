@@ -401,6 +401,7 @@ int play(Host& h) {
                 h.info.library_version ? h.info.library_version : "?",
                 h.lifecycle.files_dir()[0] ? h.lifecycle.files_dir() : "(none)");
   if (!h.lifecycle.send_ready()) return 1;
+  phone_init(h);
   open_games(h);
   if (h.start_game) {
     const int found = h.files.find(h.start_game);
@@ -414,6 +415,7 @@ int play(Host& h) {
   while (!h.lifecycle.stopping() && !h.quit) {
     const uint64_t now = app::monotonic_ms();
     input(h, now);
+    phone_poll(h, now);
     /* A new frame, or the menus, are drawn; a swap waits for the panel. */
     if (run_frames(h, now) || !h.loaded || h.menu_kind != kMenuClosed) {
       draw(h, now);
@@ -428,6 +430,7 @@ int play(Host& h) {
     h.lifecycle.tick(now, status, &changed);
     if (changed) apply_settings(h);
     (void)h.lifecycle.consume_show_requested();
+    phone_show(h, now);
     if (!h.loaded || h.menu_kind != kMenuClosed) usleep(8000);
   }
   unload_game(h);
@@ -436,6 +439,9 @@ int play(Host& h) {
 }
 
 }  // namespace
+
+void open_pause_menu(Host& h) { open_pause(h); }
+void open_games_menu(Host& h) { open_games(h); }
 
 Host::Host(const HostConfig& c)
     : config(c),
@@ -460,7 +466,10 @@ Host::Host(const HostConfig& c)
       fps(0),
       fps_since_ms(0),
       notice_until_ms(0),
-      quit(false) {
+      quit(false),
+      phone_window(0),
+      phone_shown_ms(0),
+      phone_dirty(true) {
   memset(&info, 0, sizeof(info));
   memset(&av, 0, sizeof(av));
   memset(&disk, 0, sizeof(disk));

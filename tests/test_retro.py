@@ -47,10 +47,14 @@ def xvfb():
 class App:
     """The application with its stdout (the fake core's events) read by line."""
 
-    def __init__(self, env, pass_fds, args=()):
+    def __init__(self, env, pass_fds, args=(), page=None):
         full = {k: v for k, v in os.environ.items() if not k.startswith("NBT_")}
         full.update(env)
-        self.proc = subprocess.Popen([APP, *args], stdout=subprocess.PIPE,
+        command = [APP, *args]
+        if page is not None:  # the phone page's file as descriptor 11
+            full["NBT_TEST_PAGE"] = page
+            command = ["bash", "-c", 'exec "$0" "$@" 11<>"$NBT_TEST_PAGE"', *command]
+        self.proc = subprocess.Popen(command, stdout=subprocess.PIPE,
                                      stderr=subprocess.PIPE, env=full, pass_fds=pass_fds)
         self.lines, self.buf = [], b""
 
@@ -108,7 +112,7 @@ class RetroHostTest(unittest.TestCase):
         self.x.wait(timeout=5)
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    def start(self, *args, **settings):
+    def start(self, *args, page=None, **settings):
         env = {
             "NBT_LAUNCH": "user", "DISPLAY": self.display, "LIBGL_ALWAYS_SOFTWARE": "1",
             "NBT_NO_AUDIO": "1", "NBT_FILES_DIR": self.files, "NBT_DATA_DIR": self.data,
@@ -119,9 +123,83 @@ class RetroHostTest(unittest.TestCase):
         env.update({k: v for k, v in settings.items() if k.startswith("NBT_TEST_")})
         env.update({"NBT_SETTING_" + k.upper(): v for k, v in settings.items()
                     if not k.startswith("NBT_TEST_")})
-        app = App(env, (self.pad_app.fileno(), self.knob_app.fileno()), args)
+        if page is not None:
+            env.update({"NBT_COMPANION_FD": "11", "NBT_COMPANION_EVENTS": page + ".events"})
+        app = App(env, (self.pad_app.fileno(), self.knob_app.fileno()), args, page)
         app.wait(r"^init$")
         return app
+
+    def page_events(self, page, *events):
+        """The phone's taps, as NBT Manager's worker writes them (all so far)."""
+        self.phone = getattr(self, "phone", [])
+        for event, value in events:
+            self.phone.append(f"{len(self.phone) + 1}\t{event}\t{value}\n")
+        with open(page + ".events.new", "w") as f:
+            f.write("".join(self.phone[-16:]))
+        os.rename(page + ".events.new", page + ".events")
+
+    def wait_page(self, page, text, timeout=8.0):
+        deadline = time.monotonic() + timeout
+        while True:
+            with open(page) as f:
+                shown = f.read()
+            if text in shown:
+                return shown
+            if time.monotonic() > deadline:
+                raise AssertionError(f"{text!r} not on the page:\n{shown}")
+            time.sleep(0.05)
+
+    def test_the_phone_page_starts_pauses_saves_and_closes_a_game(self):
+        page = os.path.join(self.tmp, "page")
+        open(page, "w").close()
+        app = self.start(page=page)
+        shown = self.wait_page(page, "list\tgames\tGames\t2\t0\t0\tAlpha.fake\t1\tBeta.FK\n")
+        self.assertIn("text\tChoose a game.\n", shown)
+        self.assertNotIn("button\tpause", shown)
+        self.page_events(page, ("games", "1"))
+        line = app.wait(r"^load ")
+        self.assertTrue(line.endswith("/Beta.FK size=1"), line)
+        self.wait_page(page, "text\tPlaying: Beta.FK\n")
+        self.page_events(page, ("pause", ""))
+        self.wait_page(page, "button\tresume\tResume\n")
+        self.page_events(page, ("slot", "3"), ("save", ""))
+        app.wait(r"^serialize$")
+        shown = self.wait_page(page, "text\tState saved in slot 3\n")  # written by then
+        self.assertTrue(os.path.isfile(os.path.join(self.data, "states", "Beta.FK.state3")))
+        self.assertIn("button\tsave\tSave state (slot 3)\n", shown)
+        self.assertIn("choice\tslot\tSlot\t3\t1,2,3,4\n", shown)
+        self.page_events(page, ("load", ""), ("reset", ""), ("resume", ""))
+        app.wait(r"^unserialize frame=\d+$")
+        app.wait(r"^reset$")
+        self.wait_page(page, "button\tpause\tPause\n")
+        self.page_events(page, ("close", ""))
+        app.wait(r"^unload$")
+        self.wait_page(page, "text\tChoose a game.\n")
+        self.page_events(page, ("games", "7"), ("games", "@5"), ("reset", ""))  # none of them apply
+        time.sleep(1.0)
+        self.assertIn("\tGames\t2\t0\t", self.wait_page(page, "list\tgames"))
+        self.assertEqual(app.stop(), 0, app.stderr)
+        self.assertEqual([l for l in app.lines if l.startswith(("load ", "reset"))], [])
+
+    def test_the_phone_pages_through_a_long_game_list(self):
+        for i in range(120):
+            with open(os.path.join(self.files, f"Game {i:03}.fake"), "wb") as f:
+                f.write(b"G")
+        page = os.path.join(self.tmp, "page")
+        open(page, "w").close()
+        app = self.start(page=page)
+        first = self.wait_page(page, "list\tgames\tGames\t122\t0\t0\tAlpha.fake\t")
+        rows = first.split("list\t", 1)[1].rstrip("\n").split("\t")[4:]
+        self.assertEqual(len(rows) // 2, 50)
+        self.page_events(page, ("games", "@100"))
+        shown = self.wait_page(page, "\tGames\t122\t100\t100\t")
+        rows = shown.split("list\t", 1)[1].split("\n", 1)[0].split("\t")[4:]
+        self.assertEqual(rows[:2], ["100", "Game 098.fake"])
+        self.assertEqual(len(rows) // 2, 22)
+        self.page_events(page, ("games", "121"))
+        line = app.wait(r"^load ")
+        self.assertTrue(line.endswith("/Game 119.fake size=1"), line)
+        self.assertEqual(app.stop(), 0, app.stderr)
 
     def press(self, buttons=0, family=XBOX, hold=0.12):
         self.seq["pad"] += 1

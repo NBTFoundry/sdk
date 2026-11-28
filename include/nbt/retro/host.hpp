@@ -50,8 +50,10 @@ struct HostConfig {
 /* The application: the bridge's lifecycle (a health check only reports
  * ready), the window, the sound, the controls, a game list from the files
  * folder (NBT_FILES_DIR), battery saves and save states in NBT_DATA_DIR, a
- * pause menu (with a disc row for a core with several discs) and the front
- * end's own settings:
+ * pause menu (with a disc row for a core with several discs), a page in the
+ * phone app when the package declares `companion` (bridge 1.11: the game
+ * list, Pause, Save and Load state with the slot, Reset, Close game) and the
+ * front end's own settings:
  *
  *   aspect    4-3 | pixel | full      the frame's shape on the panel
  *   filter    sharp | smooth | nearest

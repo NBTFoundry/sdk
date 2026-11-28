@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 /* The libretro host's state, shared by its parts: host.cpp (the loop and its
- * menus), session.cpp (a game: loading, saves, states) and environment.cpp
- * (the core's callbacks). One per process: libretro's callbacks take no
+ * menus), session.cpp (a game: loading, saves, states), environment.cpp
+ * (the core's callbacks) and phone_page.cpp (the page in the phone app). One per process: libretro's callbacks take no
  * context, so they reach it through host(). */
 #ifndef NBT_RETRO_HOST_STATE_HPP
 #define NBT_RETRO_HOST_STATE_HPP
@@ -10,6 +10,7 @@
 #include <stdint.h>
 
 #include "nbt/app/audio_pcm.hpp"
+#include "nbt/app/companion.hpp"
 #include "nbt/app/files.hpp"
 #include "nbt/app/lifecycle.hpp"
 #include "nbt/app/video.hpp"
@@ -94,11 +95,24 @@ struct Host {
   char notice[96];
   uint64_t notice_until_ms;
   bool quit;
+
+  /* The page in the phone app: the game list's window shown there. */
+  app::Companion phone;
+  size_t phone_window;
+  uint64_t phone_shown_ms;
+  bool phone_dirty;
 };
 
 Host* host();
 void set_host(Host* h);
 
+/* host.cpp: the car's menus, opened from elsewhere (the phone). */
+void open_pause_menu(Host& h);
+void open_games_menu(Host& h);
+/* phone_page.cpp: the page, its taps (from the main loop). */
+void phone_init(Host& h);
+void phone_poll(Host& h, uint64_t now_ms);
+void phone_show(Host& h, uint64_t now_ms);
 /* environment.cpp: the core's callbacks. */
 void install_callbacks();
 /* session.cpp: the game. */

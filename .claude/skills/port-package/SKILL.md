@@ -52,7 +52,8 @@ status,live-settings,gamepad
   and check it in `make test` (nf-android-auto's `tools/package_args.py`).
   A manager older than this format refuses such a package.
 - Version and sequence: tag `vX.Y.Z` gives sequence `X*1000000+Y*1000+Z`.
-  The app's own numbers, not upstream's. Test packages before the first
+  The app's own numbers, not upstream's; which part to raise: the manager's
+  `release-version` skill. Test packages before the first
   release: `0.0.N` with sequence `N`. The car refuses a sequence that does
   not rise.
 - Health check: after install and update the manager starts the app with

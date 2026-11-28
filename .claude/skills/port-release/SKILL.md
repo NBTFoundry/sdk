@@ -78,7 +78,10 @@ Reference: nf-android-auto `.github/workflows/`, manager
    (`ci/qnx/build-image.sh --push`, the new digest in the manager's
    workflows); that is the user's call, and the apps then pin the new
    manager commit.
-7. **Release** only when the user asks: first the notes,
+7. **Release** only when the user asks. The number: patch, minor or major
+   by the manager's `release-version` skill
+   (`../manager/.claude/skills/release-version/SKILL.md`), the first
+   release 0.1.0. Then the notes,
    `release/notes/X.Y.Z.md`, committed and pushed (the manager's
    `release-notes` skill and `release/notes/README.md`: what changed for a car
    owner; the build fails without the file). Then tag `vX.Y.Z` on `main`,

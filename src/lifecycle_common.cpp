@@ -16,6 +16,7 @@ Lifecycle::Lifecycle()
       status_fd_(-1),
       controller_fd_(-1),
       gamepad_fd_(-1),
+      touch_fd_(-1),
       hold_fd_(-1),
       hold_sequence_(0),
       surface_id_(0),

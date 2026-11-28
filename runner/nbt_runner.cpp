@@ -60,6 +60,7 @@ int32_t app_info(nbt_app_info* out) {
   if (g_lc->can_show()) f |= NBT_APP_CAN_SHOW;
   if (g_lc->status_fd() >= 0) f |= NBT_APP_STATUS;
   if (g_lc->controller_fd() >= 0) f |= NBT_APP_CONTROLLER;
+  if (g_lc->touch_fd() >= 0) f |= NBT_APP_TOUCH;
   if (g_lc->gamepad_fd() >= 0) f |= NBT_APP_GAMEPAD;
   out->flags = f;
   out->surface_id = g_lc->surface_id();
@@ -114,6 +115,7 @@ void app_request_stop() {
 
 int32_t bridge_recv(int32_t source, void* buf, uint32_t len) {
   const int fd = source == NBT_BRIDGE_CONTROLLER ? g_lc->controller_fd()
+                 : source == NBT_BRIDGE_TOUCH   ? g_lc->touch_fd()
                  : source == NBT_BRIDGE_GAMEPAD  ? g_lc->gamepad_fd()
                                                  : -1;
   if (fd < 0) return -NBT_EBADF;

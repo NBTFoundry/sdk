@@ -31,7 +31,7 @@ int Lifecycle::init(int argc, char** argv) {
   (void)argc;
   (void)argv; /* the runner took the bridge arguments */
   g_show_pending = false;
-  status_fd_ = controller_fd_ = gamepad_fd_ = -1;
+  status_fd_ = controller_fd_ = gamepad_fd_ = touch_fd_ = -1;
   if (!NBT_HAS(app_info)) return 1;
   nbt_app_info info;
   memset(&info, 0, sizeof(info));
@@ -46,13 +46,14 @@ int Lifecycle::init(int argc, char** argv) {
   if (info.flags & NBT_APP_STATUS) status_fd_ = 0; /* a token: status goes through the host */
   if (info.flags & NBT_APP_CONTROLLER) controller_fd_ = NBT_FD_BRIDGE + NBT_BRIDGE_CONTROLLER;
   if (info.flags & NBT_APP_GAMEPAD) gamepad_fd_ = NBT_FD_BRIDGE + NBT_BRIDGE_GAMEPAD;
+  if (info.flags & NBT_APP_TOUCH) touch_fd_ = NBT_FD_BRIDGE + NBT_BRIDGE_TOUCH;
   reload_settings(NULL);
   settings_generation_ = 0; /* the starting values are not a change */
   return 0;
 }
 
 void Lifecycle::close_fds() {
-  status_fd_ = controller_fd_ = gamepad_fd_ = -1;
+  status_fd_ = controller_fd_ = gamepad_fd_ = touch_fd_ = -1;
 }
 
 bool Lifecycle::send_ready() {

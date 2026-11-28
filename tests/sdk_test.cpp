@@ -446,7 +446,8 @@ void test_lifecycle() {
   make_temp_dir(dir, sizeof(dir), "lifecycle");
   char status_path[128];
   snprintf(status_path, sizeof(status_path), "%s/status", dir);
-  int ready[2], controller[2], gamepad[2];
+  int ready[2], controller[2], gamepad[2], touch[2];
+  CHECK(socketpair(AF_UNIX, SOCK_DGRAM, 0, touch) == 0);
   CHECK(pipe(ready) == 0);
   CHECK(socketpair(AF_UNIX, SOCK_DGRAM, 0, controller) == 0);
   CHECK(socketpair(AF_UNIX, SOCK_DGRAM, 0, gamepad) == 0);
@@ -461,8 +462,11 @@ void test_lifecycle() {
   snprintf(status_text, sizeof(status_text), "%d", status);
   snprintf(controller_text, sizeof(controller_text), "%d", controller[1]);
   snprintf(gamepad_text, sizeof(gamepad_text), "%d", gamepad[1]);
+  char touch_text[16];
+  snprintf(touch_text, sizeof(touch_text), "%d", touch[1]);
+  setenv("NBT_TOUCH_FD", touch_text, 1);
   char* full_argv[] = {name, ready_flag, ready_text, lease_flag, lease_text, NULL};
-  setenv("NBT_BRIDGE_CAPS", "show,status,controller,gamepad,live-settings", 1);
+  setenv("NBT_BRIDGE_CAPS", "show,status,controller,gamepad,live-settings,touch", 1);
   setenv("NBT_STATUS_FD", status_text, 1);
   setenv("NBT_CONTROLLER_FD", controller_text, 1);
   setenv("NBT_GAMEPAD_FD", gamepad_text, 1);
@@ -472,7 +476,8 @@ void test_lifecycle() {
   {
     Lifecycle lc;
     CHECK(lc.init(5, full_argv) == 0 && lc.is_check_mode() && !lc.is_user_mode());
-    CHECK(lc.status_fd() == -1 && lc.controller_fd() == -1 && lc.gamepad_fd() == -1);
+    CHECK(lc.status_fd() == -1 && lc.controller_fd() == -1 && lc.gamepad_fd() == -1 &&
+          lc.touch_fd() == -1);
     CHECK(!lc.can_show() && lc.surface_id() == 0);
     lc.close_fds();
   }
@@ -496,6 +501,7 @@ void test_lifecycle() {
     Lifecycle lc;
     CHECK(lc.init(5, full_argv) == 0 && lc.is_user_mode() && lc.can_show());
     CHECK(lc.surface_id() == 12 && lc.status_fd() == status && lc.controller_fd() == -1);
+    CHECK(lc.touch_fd() == touch[1]);
     CHECK(lc.gamepad_fd() == gamepad[1] && lc.has_cap("live-settings") && !lc.has_cap("most"));
     CHECK(!strcmp(lc.data_dir(), dir));
     /* The file overlays the environment. */
@@ -544,6 +550,9 @@ void test_lifecycle() {
   /* close_fds closed every bridge descriptor. */
   CHECK(fcntl(status, F_GETFD) < 0 && fcntl(gamepad[1], F_GETFD) < 0);
   CHECK(fcntl(ready[1], F_GETFD) < 0 && fcntl(lease2, F_GETFD) < 0);
+  CHECK(fcntl(touch[1], F_GETFD) < 0);
+  close(touch[0]);
+  unsetenv("NBT_TOUCH_FD");
   close(controller[0]);
   close(controller[1]);
   close(gamepad[0]);

@@ -223,6 +223,27 @@ declared optional in its package (`tools/package.py --bridge 1.6
 The wire formats are the manager's (`nbt/bridge_hold.h`, READERS); the
 manager's `docs/app-bridge.md`, components 5-7, describes the rest.
 
+## Touch pointer input
+
+A package using the manager's surface can declare `--bridge 1.10 --bridge-uses show
+--bridge-optional touch`. In native programs, modules and guests,
+`Lifecycle::touch_fd()` supplies the input descriptor, or -1 when unavailable.
+Create one `nbt::touch::Pointer` per input stream and poll it each frame.
+
+```cpp
+#include "nbt/touch/input.hpp"
+
+void pointer_event(void* context, const nbt::touch::Event& event);
+// In the application's main loop, with pointer kept across frames:
+pointer.poll(lifecycle.touch_fd(), width, height, &pointer_event, context);
+```
+
+The callback receives Down, Move, Up and Cancel in order, with x/y scaled to
+the supplied drawable size. Commit a tap on Up and discard it on Cancel.
+The first finger down drives the pointer. Multitouch apps can read one datagram
+into `kMaxBytes + 1` bytes and use `nbt::touch::decode` for the full frame.
+Keep controller navigation available on units without a touch screen.
+
 ## Diagnostics — `nbt/app/diag.hpp`, bridge 1.8
 
 UDS requests to the car's control units, sent by NBT Manager as the car's one

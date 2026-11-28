@@ -59,6 +59,8 @@ QNX_LDLIBS := --dynamic-list=qnx/exports.list -lscreen -lEGL -lGLESv2 -lsocket -
 
 # The bridge readers are verbatim copies of NBT Manager's (see READERS).
 READER_FILES := \
+	src/readers/touch_input.cpp:src/sdk/touch_input.cpp \
+	include/nbt/touch/input.hpp:include/nbt/touch/input.hpp \
 	include/nbt/controller_wire.h:include/nbt/controller_wire.h \
 	include/nbt/controller/input.hpp:include/nbt/controller/input.hpp \
 	include/nbt/gamepad_wire.h:include/nbt/gamepad_wire.h \

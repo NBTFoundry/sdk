@@ -39,7 +39,7 @@ int nbt_fail(int32_t rc) NBT_HIDDEN;
 /* Pseudo descriptors for the bridge input datagrams (NBT_BRIDGE_*): recv on
  * them reaches the host's bridge_recv. */
 #define NBT_FD_BRIDGE 0x3f00
-#define NBT_FD_IS_BRIDGE(fd) ((fd) >= NBT_FD_BRIDGE && (fd) <= NBT_FD_BRIDGE + 1)
+#define NBT_FD_IS_BRIDGE(fd) ((fd) >= NBT_FD_BRIDGE && (fd) <= NBT_FD_BRIDGE + NBT_BRIDGE_TOUCH)
 
 /* Whether the runner's table has `member` (host_abi.h). */
 #define NBT_HAS(member) NBT_HOST_HAS(nbt_host, member)

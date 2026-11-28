@@ -98,7 +98,8 @@ enum {
   NBT_APP_CAN_SHOW = 4,   /* show requests (SIGUSR1) are delivered */
   NBT_APP_STATUS = 8,     /* status lines reach the manager */
   NBT_APP_CONTROLLER = 16, /* bridge input: iDrive controller datagrams */
-  NBT_APP_GAMEPAD = 32    /* bridge input: gamepad datagrams */
+  NBT_APP_GAMEPAD = 32,   /* bridge input: gamepad datagrams */
+  NBT_APP_TOUCH = 64      /* bridge input: touch frames */
 };
 typedef struct nbt_app_info {
   uint32_t flags;      /* NBT_APP_* */
@@ -110,7 +111,7 @@ typedef struct nbt_app_info {
 enum { NBT_APP_EV_STOP = 1, NBT_APP_EV_SHOW = 2, NBT_APP_EV_SETTINGS = 4 };
 
 /* bridge_recv sources. */
-enum { NBT_BRIDGE_CONTROLLER = 0, NBT_BRIDGE_GAMEPAD = 1 };
+enum { NBT_BRIDGE_CONTROLLER = 0, NBT_BRIDGE_GAMEPAD = 1, NBT_BRIDGE_TOUCH = 2 };
 
 /* Fills `frames` stereo S16 frames (2 * frames values). */
 typedef void (*nbt_audio_render_fn)(void* context, int16_t* out_lr, int32_t frames);

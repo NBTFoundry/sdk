@@ -5,6 +5,8 @@ readers. The manager encodes the datagrams; applications decode them with the
 same code. Change them in the manager first, then copy them here.
 
   SDK                                 NBTFoundry/manager
+  src/readers/touch_input.cpp         src/sdk/touch_input.cpp
+  include/nbt/touch/input.hpp         include/nbt/touch/input.hpp
   include/nbt/controller_wire.h       include/nbt/controller_wire.h
   include/nbt/controller/input.hpp    include/nbt/controller/input.hpp
   include/nbt/gamepad_wire.h          include/nbt/gamepad_wire.h

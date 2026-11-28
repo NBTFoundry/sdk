@@ -47,6 +47,7 @@ int Lifecycle::init(int argc, char** argv) {
   status_fd_ = -1;
   controller_fd_ = -1;
   gamepad_fd_ = -1;
+  touch_fd_ = -1;
   hold_fd_ = -1;
   hold_sequence_ = 0;
   hold_state_[0] = '\0';
@@ -105,12 +106,17 @@ int Lifecycle::init(int argc, char** argv) {
     gamepad_fd_ = datagram_input_fd(getenv("NBT_GAMEPAD_FD"), excluded, 4);
   }
 
+  if (user_mode_ && has_cap("touch")) {
+    const int excluded[] = {ready_fd_, lease_fd_, status_fd_, controller_fd_, gamepad_fd_};
+    touch_fd_ = datagram_input_fd(getenv("NBT_TOUCH_FD"), excluded, 5);
+  }
+
   if (user_mode_ && has_cap("hold")) {
     const char* hfd = getenv("NBT_HOLD_FD");
     const char* state = getenv("NBT_HOLD_STATE");
     int fd = -1;
     if (hfd && parse_int(hfd, 3, &fd) && fd != ready_fd_ && fd != lease_fd_ && fd != status_fd_ &&
-        fd != controller_fd_ && fd != gamepad_fd_ && state && state[0] == '/' &&
+        fd != controller_fd_ && fd != gamepad_fd_ && fd != touch_fd_ && state && state[0] == '/' &&
         strlen(state) < sizeof(hold_state_)) {
       hold_fd_ = fd;
       snprintf(hold_state_, sizeof(hold_state_), "%s", state);
@@ -146,6 +152,7 @@ int Lifecycle::init(int argc, char** argv) {
 
 void Lifecycle::close_fds() {
   close_fd(&hold_fd_);
+  close_fd(&touch_fd_);
   close_fd(&gamepad_fd_);
   close_fd(&controller_fd_);
   close_fd(&status_fd_);

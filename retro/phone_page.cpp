@@ -46,7 +46,7 @@ void start_game(Host& h, size_t row, uint64_t now) {
   if (load_game(h, h.list_order[row])) {
     h.menu.close();
     h.menu_kind = kMenuClosed;
-    app::log_info("phone: started %s", h.game);
+    app::log_info("phone: started game");
   } else {
     notice(h, now, "Cannot start %s", h.list_labels[row]);
     open_games_menu(h); /* the car shows the list again */

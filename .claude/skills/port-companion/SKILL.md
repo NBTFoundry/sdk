@@ -34,7 +34,9 @@ and runs it.
    changed (screen layers, files) if it cannot.
 6. **Health check** (`NBT_LAUNCH=check`): prove the payload runs on this
    head unit (a version or licence run), nothing more: no screen, no hardware.
-7. **Logs:** the app log holds 64 KiB; let the companion keep its own larger
-   log in RAM or on USB, and say where in the README.
+7. **Logs:** the app log holds 64 KiB and is included in car crash reports; let
+   the companion keep its own larger log in RAM or on USB, and say where in the
+   README. Never log VINs, Wi-Fi SSIDs/BSSIDs, MAC or IP addresses, Bluetooth
+   names, ROM or game file names, or user file paths.
 8. Upstream's own resource needs (threads, descriptors, memory) count
    against the sandbox: measure them in the VM or the car.

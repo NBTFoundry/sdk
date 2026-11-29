@@ -33,6 +33,7 @@ Throughout:
 
 - Upstream stays unmodified in `third_party/`; submodules use SSH URLs.
 - Nothing application-specific goes into sdk, manager or mobile-app.
+- Logs are included in car crash reports: never log VINs, Wi-Fi SSIDs/BSSIDs, MAC or IP addresses, Bluetooth names, ROM or game file names, or user file paths.
 - One source per fact: include or check upstream's lists and headers, never copy them.
 - Ask the user before: the shape, build form and licence; creating a GitHub
   repository or fork; merging into `main`; pushing a tag; opening an upstream

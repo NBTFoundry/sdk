@@ -34,6 +34,9 @@ licence.
 
 - **Upstream stays unmodified.** A change it needs goes to a branch of an
   NBTFoundry fork and becomes an upstream pull request, after the car test.
+- **No personal or vehicle data in logs.** Logs are included in car crash
+  reports: never log VINs, Wi-Fi SSIDs/BSSIDs, MAC or IP addresses, Bluetooth
+  names, ROM or game file names, or user file paths.
 - **Nothing application-specific in the stack.** What the SDK, the manager or
   the phone app lacks is added there as a generic feature
   ([`port-sdk-gap`](../.claude/skills/port-sdk-gap/SKILL.md)).

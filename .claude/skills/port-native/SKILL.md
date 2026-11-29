@@ -36,6 +36,8 @@ headers upstream includes (SDL, GL) go in `src/<upstream>_compat/`.
    ships with the app embedded in `.rodata` only if its licence allows.
 7. **Status line:** short and useful (`"E1M1 H:100%"`, the game played); `tick()` sends it.
 8. **Log:** stderr lines become the app's log; `log_stage()` names where a
-   crash happened; a `debug_log` setting turns on tracing.
+   crash happened; a `debug_log` setting turns on tracing. Logs are included in
+   car crash reports: never log VINs, Wi-Fi SSIDs/BSSIDs, MAC or IP addresses,
+   Bluetooth names, ROM or game file names, or user file paths.
 9. **Check** on the desktop: `NBT_DATA_DIR=<tmp> ./build/nbt-<name>-host`
    plays with sound; `NBT_LAUNCH=check` exits 0 without a window.

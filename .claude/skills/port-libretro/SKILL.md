@@ -47,3 +47,6 @@ Example: nf-snes9x (`src/main.cpp`, `src/controls.*`). The SDK's
    list shows, a game runs with sound, the menu saves and loads a state.
    `--game <file>` skips the list: the way to run a game in the VM, which has
    no input.
+6. **Logs:** logs are included in car crash reports — never log VINs, Wi-Fi
+   SSIDs/BSSIDs, MAC or IP addresses, Bluetooth names, ROM or game file names,
+   or user file paths.

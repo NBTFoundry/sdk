@@ -68,7 +68,7 @@ void save_sram(Host& h, bool force) {
     h.sram_hash = hash;
     app::log_debug("battery save written (%zu bytes)", size);
   } else {
-    app::log_info("battery save not written: %s", path);
+    app::log_info("battery save not written");
   }
 }
 
@@ -138,7 +138,7 @@ bool load_game(Host& h, size_t index) {
   if (data_path(h, ".", "last-game", save, sizeof(save))) {
     frontend::save_file_write(save, h.game, strlen(h.game));
   }
-  app::log_info("game %s: %ux%u, %.3f fps, %.0f Hz, aspect %.3f, %u quarter turns", h.game,
+  app::log_info("game: %ux%u, %.3f fps, %.0f Hz, aspect %.3f, %u quarter turns",
                 h.av.geometry.base_width, h.av.geometry.base_height, h.av.timing.fps,
                 h.av.timing.sample_rate, h.frame_options.display_aspect, h.frame_options.rotation);
   app::log_stage("run");

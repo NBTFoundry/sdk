@@ -128,6 +128,10 @@ names the current stage, which a crash line repeats:
 [hello] pc in /lib/libc.so.3+0x3e8dc (memcpy+0x1c)
 ```
 
+Logs are included in car crash reports. Never log VINs, Wi-Fi SSIDs or BSSIDs,
+MAC or IP addresses, Bluetooth device names, ROM or game file names, or user
+file paths.
+
 ## Input
 
 | Header | API |

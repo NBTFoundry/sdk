@@ -397,9 +397,8 @@ int play(Host& h) {
   retro_init();
   retro_get_system_info(&h.info);
   core_extensions(h);
-  app::log_info("core %s %s, files in %s", h.info.library_name ? h.info.library_name : "?",
-                h.info.library_version ? h.info.library_version : "?",
-                h.lifecycle.files_dir()[0] ? h.lifecycle.files_dir() : "(none)");
+  app::log_info("core %s %s", h.info.library_name ? h.info.library_name : "?",
+                h.info.library_version ? h.info.library_version : "?");
   if (!h.lifecycle.send_ready()) return 1;
   phone_init(h);
   open_games(h);
@@ -409,7 +408,7 @@ int play(Host& h) {
       h.menu.close();
       h.menu_kind = kMenuClosed;
     } else if (found < 0) {
-      app::log_info("--game %s: not in the files folder", h.start_game);
+      app::log_info("--game: not in the files folder");
     }
   }
   while (!h.lifecycle.stopping() && !h.quit) {

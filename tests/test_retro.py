@@ -293,7 +293,7 @@ class RetroHostTest(unittest.TestCase):
         line = app.wait(r"^load ")
         self.assertTrue(line.endswith("/Alpha.fake size=7"), line)
         self.assertEqual(app.stop(), 0)
-        self.assertIn("--game Missing.fake: not in the files folder", app.stderr)
+        self.assertIn("--game: not in the files folder", app.stderr)
 
     def test_a_long_back_hold_quits(self):
         app = self.start()

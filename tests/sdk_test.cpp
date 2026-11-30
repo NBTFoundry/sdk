@@ -84,6 +84,16 @@ void write_file(const char* path, const char* text, mode_t mode) {
   CHECK(close(fd) == 0);
 }
 
+bool file_contains(const char* path, const char* text) {
+  char buf[1024];
+  FILE* in = fopen(path, "r");
+  if (!in) return false;
+  const size_t n = fread(buf, 1, sizeof(buf) - 1, in);
+  fclose(in);
+  buf[n] = '\0';
+  return strstr(buf, text) != NULL;
+}
+
 void test_gles2_matrix_and_batch() {
   gles2_mat_reset();
   const float* m = gles2_mat_top(NBT_GL_MODELVIEW);
@@ -706,6 +716,65 @@ void test_audio_a2i() {
   CHECK(c[0] == 2 && c[1] == 2 && c[2] == 2 && c[3] == 2);
   params(&p);
   CHECK(p.buffer_bytes == 1024 && p.buffers == 3);
+  /* The head unit in standby: the output takes nothing, for longer than 50
+   * writes. Sound goes on when it is back (car, 0.12.0: it never did), the
+   * output is opened anew meanwhile and the connection built again after. */
+  {
+    char dir[64], off[96], script[96], calls[96];
+    make_temp_dir(dir, sizeof(dir), "standby");
+    snprintf(off, sizeof(off), "%s/off", dir);
+    snprintf(script, sizeof(script), "%s/audioconn", dir);
+    snprintf(calls, sizeof(calls), "%s/calls.log", dir);
+    FILE* sf = fopen(script, "w");
+    CHECK(sf != NULL);
+    fprintf(sf, "#!/bin/sh\necho \"$*\" >> \"%s\"\nexit 0\n", calls);
+    fclose(sf);
+    CHECK(chmod(script, 0700) == 0);
+    setenv("NBT_AUDIOCONN", script, 1);
+    setenv("NBT_AUDIO_CONN", "0x1d0", 1);
+    setenv("NBT_FAKE_A2I_OFF", off, 1);
+    counts(c);
+    const int opens_before = c[0];
+    AudioPcm pcm;
+    pcm.set_fragment_frames(256);
+    pcm.set_a2i_buffers(3);
+    CHECK(pcm.open(44100, ramp_render, &next, true));
+    typedef unsigned (*WritesFn)();
+    WritesFn writes = reinterpret_cast<WritesFn>(dlsym(lib, "fake_a2i_writes"));
+    CHECK(writes != NULL);
+    for (int i = 0; i < 400 && !file_contains(calls, "-b 0x1d0"); ++i) usleep(5000);
+    CHECK(file_contains(calls, "-b 0x1d0"));
+    write_file(off, "", 0600);
+    usleep(200000); /* what was under way is through */
+    const unsigned at_standby = writes();
+    for (int i = 0; i < 1000; ++i) { /* until the output was opened anew */
+      counts(c);
+      if (c[0] >= opens_before + 2) break;
+      usleep(10000);
+    }
+    CHECK(c[0] >= opens_before + 2);
+    CHECK(writes() == at_standby);
+    CHECK(unlink(off) == 0);
+    for (int i = 0; i < 600 && !file_contains(calls, "-b 0x1d0\n-r 0x1d0\n-b 0x1d0"); ++i) {
+      usleep(5000);
+    }
+    CHECK(file_contains(calls, "-b 0x1d0\n-r 0x1d0\n-b 0x1d0"));
+    counts(c);
+    const int opens_after = c[0];
+    const unsigned back = writes();
+    usleep(150000);
+    CHECK(writes() > back + 20); /* sound flows again */
+    counts(c);
+    CHECK(c[0] == opens_after); /* and no more opening */
+    pcm.close();
+    CHECK(file_contains(calls, "-b 0x1d0\n-r 0x1d0\n-b 0x1d0\n-r 0x1d0"));
+    unsetenv("NBT_FAKE_A2I_OFF");
+    unsetenv("NBT_AUDIOCONN");
+    setenv("NBT_AUDIO_CONN", "0", 1);
+    unlink(script);
+    unlink(calls);
+    rmdir(dir);
+  }
   /* A name that is no io-amp input: no device. */
   setenv("NBT_AUDIO_A2I", "../input", 1);
   {
@@ -1080,11 +1149,12 @@ void test_companion() {
         !strcmp(text, "3\nlist\tgames\tGames\t12\t9\t0\tAlpha\t1\tBeta\t2\tGamma\n"));
   CHECK(!nbt_companion_page_check(text, strlen(text), &sequence) && sequence == 3);
   c.begin();
-  CHECK(c.list("games", "Games", 0, 0, NULL, 0) == 0);           /* empty */
-  CHECK(c.list("games", "Games", 2, 0, rows, 3) == -1);          /* more rows than the total */
-  CHECK(c.list("games", "Games", 3, 4, rows, 0) == -1);          /* first past the end */
+  CHECK(c.list("games", "Games", 0, 0, NULL, 0) == 0);  /* empty */
+  CHECK(c.list("games", "Games", 2, 0, rows, 3) == -1); /* more rows than the total */
+  CHECK(c.list("games", "Games", 3, 4, rows, 0) == -1); /* first past the end */
   const Companion::Row at[] = {{"@1", "x"}}, tab[] = {{"k", "a\tb"}};
-  CHECK(c.list("games", "Games", 1, 0, at, 1) == -1 && c.list("games", "Games", 1, 0, tab, 1) == -1);
+  CHECK(c.list("games", "Games", 1, 0, at, 1) == -1 &&
+        c.list("games", "Games", 1, 0, tab, 1) == -1);
   static char names[200][100];
   static Companion::Row many[200];
   for (unsigned i = 0; i < 200; ++i) {

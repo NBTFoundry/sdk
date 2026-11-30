@@ -5,7 +5,9 @@
  * NBT_FAKE_A2I_PACE=1: the buffers are played at the stream's rate instead,
  * from Start on, as the head unit does; with NBT_FAKE_A2I_GAP_MS=<n> the
  * output also stands still for 12 ms every n ms, and whenever it has nothing
- * queued (an underrun). */
+ * queued (an underrun).
+ * While the file NBT_FAKE_A2I_OFF names exists, no buffer comes free and none
+ * is taken: the head unit in standby, its sound system off. */
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -27,6 +29,7 @@ struct FakeA2i {
   unsigned char* slots;
   unsigned char captured[65536];
   unsigned captured_bytes;
+  unsigned writes; /* buffers written, all opens */
   bool paced, started_this_open;
   uint64_t gap_period_us, start_us, lost_us, written_bytes;
 };
@@ -80,6 +83,10 @@ __attribute__((visibility("default"))) unsigned fake_a2i_captured(const unsigned
   return __atomic_load_n(&g_fake.captured_bytes, __ATOMIC_ACQUIRE);
 }
 
+__attribute__((visibility("default"))) unsigned fake_a2i_writes() {
+  return __atomic_load_n(&g_fake.writes, __ATOMIC_ACQUIRE);
+}
+
 __attribute__((visibility("default"))) int A2I_Client_Open(void** handle, const A2iParams* p) {
   g_fake.params = *p;
   strncpy(g_fake.endpoint, p->endpoint ? p->endpoint : "", sizeof(g_fake.endpoint) - 1);
@@ -130,6 +137,8 @@ __attribute__((visibility("default"))) int A2I_Client_GetNotification(void*) {
 
 __attribute__((visibility("default"))) int A2I_Client_GetBuffer(void*, void** buffer,
                                                                 uint32_t* bytes) {
+  const char* off = getenv("NBT_FAKE_A2I_OFF");
+  if (off && off[0] && access(off, F_OK) == 0) return nbt::app::kA2iNoBuffer;
   if (g_fake.started_this_open) play();
   if (g_fake.queued >= g_fake.params.buffers) return nbt::app::kA2iNoBuffer;
   const unsigned slot = g_fake.taken++ % g_fake.params.buffers;
@@ -141,6 +150,7 @@ __attribute__((visibility("default"))) int A2I_Client_GetBuffer(void*, void** bu
 __attribute__((visibility("default"))) int A2I_Client_Out_Write(void*, const void* buffer,
                                                                 uint32_t bytes, uint32_t) {
   if (!g_fake.starts) g_fake.writes_before_start++;
+  __atomic_add_fetch(&g_fake.writes, 1u, __ATOMIC_RELEASE);
   g_fake.queued++;
   g_fake.written_bytes += bytes;
   unsigned n = bytes;

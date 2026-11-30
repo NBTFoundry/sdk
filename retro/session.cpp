@@ -40,6 +40,12 @@ void notice(Host& h, uint64_t now_ms, const char* fmt, ...) {
   app::log_info("%s", h.notice);
 }
 
+static void keep_alive(void* host) {
+  static_cast<Host*>(host)->lifecycle.tick(app::monotonic_ms(), NULL, NULL);
+}
+
+static bool finish_saves(Host& h);
+
 bool data_path(const Host& h, const char* name, const char* file, char* out, size_t size) {
   const char* data = h.lifecycle.data_dir();
   if (!data[0]) data = ".";
@@ -61,15 +67,27 @@ void save_sram(Host& h, bool force) {
   h.sram_checked_ms = now;
   const uint64_t hash = fnv1a(data, size);
   if (hash == h.sram_hash) return;
+  // While the game writes its memory card the bytes change for seconds: the
+  // file follows 10 s later at the earliest, on the writer's thread, and the
+  // game goes on (car, PCSX 0.1.1: it froze as it saved).
   char file[128], path[768];
   snprintf(file, sizeof(file), "%s.srm", h.game);
-  if (data_path(h, "saves", file, path, sizeof(path)) &&
-      frontend::save_file_write(path, data, size)) {
+  const bool named = data_path(h, "saves", file, path, sizeof(path));
+  if (named && (h.saves.submit(path, data, size) || frontend::save_file_write(path, data, size))) {
     h.sram_hash = hash;
-    app::log_debug("battery save written (%zu bytes)", size);
+    app::log_debug("battery save taken (%zu bytes)", size);
   } else {
     app::log_info("battery save not written");
   }
+  if (force && !finish_saves(h)) {
+    h.sram_hash = 0;  // tried again at the next change or stop
+    app::log_info("battery save not written");
+  }
+}
+
+/* Waits for the writer, the heartbeat kept up. */
+static bool finish_saves(Host& h) {
+  return h.saves.finish(&keep_alive, &h);
 }
 
 bool load_game(Host& h, size_t index) {
@@ -172,9 +190,14 @@ bool save_state(Host& h) {
   void* data = size ? malloc(size) : NULL;
   char file[128], path[768];
   snprintf(file, sizeof(file), "%s.state%u", h.game, h.slot);
-  const bool ok = data && retro_serialize(data, size) &&
-                  data_path(h, "states", file, path, sizeof(path)) &&
-                  frontend::save_file_write(path, data, size);
+  // Megabytes on some cores: written on the writer's thread, awaited with the
+  // heartbeat kept up, so the answer is the real one.
+  bool ok = data && retro_serialize(data, size) && data_path(h, "states", file, path, sizeof(path));
+  if (ok && h.saves.submit(path, data, size)) {
+    ok = finish_saves(h);
+  } else if (ok) {
+    ok = frontend::save_file_write(path, data, size);
+  }
   free(data);
   return ok;
 }
@@ -184,6 +207,7 @@ bool load_state(Host& h) {
   char file[128], path[768];
   snprintf(file, sizeof(file), "%s.state%u", h.game, h.slot);
   size_t read = 0;
+  (void)finish_saves(h);
   void* data = size && data_path(h, "states", file, path, sizeof(path))
                    ? frontend::save_file_read(path, size * 2, &read)
                    : NULL;

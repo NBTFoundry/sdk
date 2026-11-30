@@ -4,6 +4,7 @@
 #include <dlfcn.h>
 #include <stddef.h>
 #include <stdlib.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "nbt/app/log.hpp"
@@ -71,8 +72,17 @@ bool a2i_endpoint_valid(const char* endpoint) {
 }
 
 A2iOutput::A2iOutput()
-    : lib_(NULL), handle_(NULL), cur_(NULL), cur_size_(0), cur_fill_(0), errors_(0) {
+    : lib_(NULL),
+      handle_(NULL),
+      cur_(NULL),
+      cur_size_(0),
+      cur_fill_(0),
+      errors_(0),
+      rate_(0),
+      buffer_bytes_(0),
+      buffers_(0) {
   memset(fn_, 0, sizeof(fn_));
+  endpoint_[0] = '\0';
 }
 
 A2iOutput::~A2iOutput() {
@@ -113,6 +123,10 @@ bool A2iOutput::open(const char* endpoint, int rate, int buffer_bytes, int buffe
   }
   handle_ = handle;
   errors_ = 0;
+  if (endpoint != endpoint_) snprintf(endpoint_, sizeof(endpoint_), "%s", endpoint);
+  rate_ = rate;
+  buffer_bytes_ = buffer_bytes;
+  buffers_ = buffers;
   /* As the head unit's own clients: every buffer queued with silence, then Start. */
   int primed = 0;
   while (primed < buffers && next_buffer(false)) {
@@ -172,6 +186,12 @@ bool A2iOutput::write(const int16_t* lr, int frames) {
     if (cur_fill_ == cur_size_ && !flush_buffer()) return false;
   }
   return true;
+}
+
+bool A2iOutput::reopen() {
+  if (!endpoint_[0]) return false;
+  close();
+  return open(endpoint_, rate_, buffer_bytes_, buffers_);
 }
 
 void A2iOutput::close() {

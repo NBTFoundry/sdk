@@ -295,6 +295,52 @@ void test_save_file() {
   ++g_suites;
 }
 
+static void count_idle(void* context) {
+  ++*static_cast<int*>(context);
+}
+
+/* Saves written off the caller's thread: the last one submitted for a file
+ * is what the file holds, finish() waits and tells of a failure. */
+void test_save_writer() {
+  char dir[] = "/tmp/nbt-frontend-writer-XXXXXX";
+  CHECK(mkdtemp(dir) != NULL);
+  char card[96], state[96], nowhere[128];
+  snprintf(card, sizeof(card), "%s/game.srm", dir);
+  snprintf(state, sizeof(state), "%s/game.state1", dir);
+  snprintf(nowhere, sizeof(nowhere), "%s/missing/game.srm", dir);
+  {
+    nbt::frontend::SaveWriter writer;
+    CHECK(!writer.busy() && writer.finish(NULL, NULL));
+    CHECK(!writer.submit(card, NULL, 4) && !writer.submit(NULL, "x", 1) &&
+          !writer.submit(card, "x", 0));
+    static char big[1 << 20];
+    for (int round = 0; round < 20; ++round) {
+      memset(big, 'a' + round, sizeof(big));
+      CHECK(writer.submit(card, big, sizeof(big))); /* the caller's bytes are free again */
+      memset(big, '!', sizeof(big));
+    }
+    CHECK(writer.submit(state, "state", 5)); /* another file: after the card */
+    int idles = 0;
+    CHECK(writer.finish(&count_idle, &idles) && !writer.busy());
+    size_t size = 0;
+    char* data = static_cast<char*>(save_file_read(card, sizeof(big), &size));
+    CHECK(data && size == sizeof(big) && data[0] == 'a' + 19 && data[size - 1] == 'a' + 19);
+    free(data);
+    char five[5];
+    CHECK(save_file_read_into(state, five, 5) && !memcmp(five, "state", 5));
+    /* A folder that is not there: told by finish(), once. */
+    CHECK(writer.submit(nowhere, "x", 1));
+    CHECK(!writer.finish(NULL, NULL) && writer.finish(NULL, NULL));
+    /* Left to the destructor: written before it returns. */
+    CHECK(writer.submit(state, "later", 5));
+  }
+  char five[5];
+  CHECK(save_file_read_into(state, five, 5) && !memcmp(five, "later", 5));
+  unlink(card);
+  unlink(state);
+  rmdir(dir);
+}
+
 void test_file_list() {
   char dir[64], sub[128], link[128];
   temp_dir(dir, sizeof(dir));
@@ -484,6 +530,7 @@ int main() {
   test_pad_mapper();
   test_hints();
   test_save_file();
+  test_save_writer();
   test_file_list();
   test_core_options();
   test_menu_and_placement();

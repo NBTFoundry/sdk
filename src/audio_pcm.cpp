@@ -24,6 +24,10 @@ namespace app {
 
 namespace {
 
+/* Failed writes in a row after which the output counts as off (the car in
+ * standby) rather than busy. */
+const int kOutageWrites = 50;
+
 #ifdef __QNXNTO__
 
 typedef int (*QnxOpenPreferredFn)(snd_pcm_t** handle, int* card, int* device, int mode);
@@ -368,6 +372,10 @@ void AudioPcm::playback_loop() {
     ssize_t written = g_audio_api.plugin_write(pcm, buf, bytes);
     if (written == static_cast<ssize_t>(bytes)) {
       paced(frames);
+      if (consecutive_errors >= kOutageWrites) {
+        log_info("qnx audio: the output plays again; the audio connection is built again");
+        route_.refresh();
+      }
       consecutive_errors = 0;
       if (++writes_ok == 1) {
         log_debug("qnx audio first write ok bytes=%u", static_cast<unsigned>(bytes));
@@ -377,10 +385,12 @@ void AudioPcm::playback_loop() {
     if (stop_requested_) break;
     if (written <= 0) {
       ++writes_err;
-      if (++consecutive_errors > 50) {
-        log_info("qnx audio stopped after repeated write errors (total=%llu)",
-                 static_cast<unsigned long long>(writes_err));
-        break;
+      // As a2i_loop: the car's sound off (standby) is waited out, never the end.
+      if (++consecutive_errors == kOutageWrites) {
+        log_info(
+            "qnx audio: the output takes nothing (the car's sound off?); trying until "
+            "it does (errors=%llu)",
+            static_cast<unsigned long long>(writes_err));
       }
       bool need_prepare = true;
       int st_val = -1;
@@ -403,7 +413,7 @@ void AudioPcm::playback_loop() {
       if (need_prepare) {
         g_audio_api.plugin_prepare(pcm, SND_PCM_CHANNEL_PLAYBACK);
       }
-      usleep(10000);
+      usleep(consecutive_errors < kOutageWrites ? 10000 : 100000);
     } else {
       consecutive_errors = 0;
     }
@@ -511,21 +521,32 @@ void audio_thread_priority() {
 #endif
 }
 
+/* The output takes nothing for a while when the head unit goes to standby
+ * (engine off, the car's sound system off): tried until it does again, opened
+ * anew now and then, and the audio connection built again once it plays, as
+ * the car dropped it. Car, 0.12.0: the loop ended after 50 failures, so an
+ * application found on screen after standby stayed silent. */
 void AudioPcm::a2i_loop(int16_t* buf, int frames) {
   int failures = 0;
   while (!stop_requested_) {
     render_(render_context_, buf, frames);
-    if (a2i_->write(buf, frames)) {
+    if (a2i_->is_open() && a2i_->write(buf, frames)) {
       paced(frames);
+      if (failures >= kOutageWrites) {
+        log_info("a2i: the output plays again; the audio connection is built again");
+        route_.refresh();
+      }
       failures = 0;
       continue;
     }
     if (stop_requested_) break;
-    if (++failures > 50) {
-      log_info("a2i audio stopped after repeated write failures");
-      break;
+    if (++failures == kOutageWrites) {
+      log_info("a2i: the output takes nothing (the car's sound off?); trying until it does");
     }
-    usleep(10000);
+    if (failures >= kOutageWrites && failures % kOutageWrites == 0) {
+      (void)a2i_->reopen();
+    }
+    usleep(failures < kOutageWrites ? 10000 : 100000);
   }
 }
 

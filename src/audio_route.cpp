@@ -105,6 +105,7 @@ AudioRoute::AudioRoute()
       thread_running_(false),
       stop_requested_(false),
       wanted_(false),
+      refresh_(false),
       built_(false),
       fail_streak_(0) {
   path_[0] = '\0';
@@ -203,6 +204,16 @@ void AudioRoute::set_wanted(bool wanted) {
   wanted_ = wanted;
   if (wanted) fail_streak_ = 0;
   pthread_cond_signal(&cond_);
+  pthread_mutex_unlock(&mu_);
+}
+
+void AudioRoute::refresh() {
+  pthread_mutex_lock(&mu_);
+  if (wanted_) {
+    refresh_ = true;
+    fail_streak_ = 0;
+    pthread_cond_signal(&cond_);
+  }
   pthread_mutex_unlock(&mu_);
 }
 
@@ -335,10 +346,12 @@ int AudioRoute::run_audioconn(const char* path, char op, uint32_t conn_id, char*
 void AudioRoute::worker_loop() {
   pthread_mutex_lock(&mu_);
   for (;;) {
-    while (!stop_requested_ &&
+    while (!stop_requested_ && !(refresh_ && wanted_ && built_) &&
            ((wanted_ && (built_ || fail_streak_ > kMaxRetries)) || (!wanted_ && !built_))) {
       pthread_cond_wait(&cond_, &mu_);
     }
+    const bool refresh = refresh_ && wanted_ && built_ && !stop_requested_;
+    refresh_ = false;
 
     if (stop_requested_) {
       if (built_) {
@@ -394,16 +407,22 @@ void AudioRoute::worker_loop() {
           (void)sleep_ms_interruptible_locked(delay);
         }
       }
-    } else if (!wanted_ && built_) {
+    } else if ((!wanted_ || refresh) && built_) {
       pthread_mutex_unlock(&mu_);
       char out[256];
       int rc = run_audioconn(path_copy, 'r', conn_copy, out, sizeof(out));
       trim_output(out);
-      note_route(conn_copy, false);
+      // Kept for a refresh: the build that follows must stay hidden too.
+      if (!refresh) note_route(conn_copy, false);
       pthread_mutex_lock(&mu_);
       built_ = false;
       fail_streak_ = 0;
-      log_debug("audio route 0x%x released rc=%d %s", static_cast<unsigned>(conn_copy), rc, out);
+      if (refresh) {
+        log_info("audio route 0x%x released to build it again (rc=%d)",
+                 static_cast<unsigned>(conn_copy), rc);
+      } else {
+        log_debug("audio route 0x%x released rc=%d %s", static_cast<unsigned>(conn_copy), rc, out);
+      }
     }
   }
   pthread_mutex_unlock(&mu_);

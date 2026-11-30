@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 /* The libretro host's state, shared by its parts: host.cpp (the loop and its
  * menus), session.cpp (a game: loading, saves, states), environment.cpp
- * (the core's callbacks) and phone_page.cpp (the page in the phone app). One per process: libretro's callbacks take no
- * context, so they reach it through host(). */
+ * (the core's callbacks) and phone_page.cpp (the page in the phone app). One per process:
+ * libretro's callbacks take no context, so they reach it through host(). */
 #ifndef NBT_RETRO_HOST_STATE_HPP
 #define NBT_RETRO_HOST_STATE_HPP
 
@@ -20,6 +20,7 @@
 #include "nbt/frontend/menu.hpp"
 #include "nbt/frontend/overlay.hpp"
 #include "nbt/frontend/pad_profiles.hpp"
+#include "nbt/frontend/save_file.hpp"
 #include "nbt/gamepad/input.hpp"
 #include "nbt/retro/core_options.hpp"
 #include "nbt/retro/host.hpp"
@@ -78,6 +79,7 @@ struct Host {
   void* content;
   uint64_t sram_hash;
   uint64_t sram_checked_ms;
+  frontend::SaveWriter saves; /* battery saves and states, written off the main loop */
   unsigned slot;
 
   /* The front end. */

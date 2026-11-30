@@ -25,6 +25,11 @@ class AudioRoute {
   bool configure();
   void start();
   void set_wanted(bool wanted);
+  /* Releases a built connection and builds it again, or tries again one that
+   * was given up: after the output stood still, as when the head unit comes
+   * back from standby, where it dropped the connection. Nothing while the
+   * connection is not wanted. */
+  void refresh();
   void stop();
 
   bool configured() const;
@@ -57,6 +62,7 @@ class AudioRoute {
   bool thread_running_;
   bool stop_requested_;
   bool wanted_;
+  bool refresh_;
   bool built_;
   int fail_streak_;
 };

@@ -3,6 +3,8 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <new>
+#include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -96,6 +98,114 @@ bool save_file_read_into(const char* path, void* data, size_t size) {
     free(copy);
   }
   close(fd);
+  return ok;
+}
+
+struct SaveWriter::Impl {
+  pthread_mutex_t mu;
+  pthread_cond_t cond;
+  pthread_t thread;
+  bool started, stop, writing, failed;
+  char path[1024];
+  void* data; /* what waits; NULL: nothing */
+  size_t size;
+
+  static void* entry(void* arg) {
+    static_cast<Impl*>(arg)->run();
+    return NULL;
+  }
+
+  void run() {
+    pthread_mutex_lock(&mu);
+    for (;;) {
+      while (!data && !stop) pthread_cond_wait(&cond, &mu);
+      if (!data) break; /* stopping, and nothing left */
+      char to[sizeof(path)];
+      memcpy(to, path, sizeof(to));
+      void* bytes = data;
+      const size_t length = size;
+      data = NULL;
+      writing = true;
+      pthread_mutex_unlock(&mu);
+      const bool ok = save_file_write(to, bytes, length);
+      free(bytes);
+      pthread_mutex_lock(&mu);
+      writing = false;
+      failed = failed || !ok;
+      pthread_cond_broadcast(&cond);
+    }
+    pthread_mutex_unlock(&mu);
+  }
+};
+
+SaveWriter::SaveWriter() : impl_(new (std::nothrow) Impl) {
+  if (!impl_) return;
+  pthread_mutex_init(&impl_->mu, NULL);
+  pthread_cond_init(&impl_->cond, NULL);
+  impl_->started = impl_->stop = impl_->writing = impl_->failed = false;
+  impl_->data = NULL;
+  impl_->size = 0;
+  impl_->path[0] = '\0';
+}
+
+SaveWriter::~SaveWriter() {
+  if (!impl_) return;
+  pthread_mutex_lock(&impl_->mu);
+  impl_->stop = true;
+  pthread_cond_broadcast(&impl_->cond);
+  const bool join = impl_->started;
+  pthread_mutex_unlock(&impl_->mu);
+  if (join) pthread_join(impl_->thread, NULL);
+  free(impl_->data);
+  pthread_cond_destroy(&impl_->cond);
+  pthread_mutex_destroy(&impl_->mu);
+  delete impl_;
+}
+
+bool SaveWriter::submit(const char* path, const void* data, size_t size) {
+  if (!impl_ || !path || !data || !size || strlen(path) >= sizeof(impl_->path)) return false;
+  void* copy = malloc(size);
+  if (!copy) return false;
+  memcpy(copy, data, size);
+  pthread_mutex_lock(&impl_->mu);
+  if (!impl_->started) {
+    impl_->started = pthread_create(&impl_->thread, NULL, &Impl::entry, impl_) == 0;
+  }
+  /* Another file still waits: its turn first. */
+  while (impl_->started && impl_->data && strcmp(impl_->path, path) != 0) {
+    pthread_cond_wait(&impl_->cond, &impl_->mu);
+  }
+  const bool taken = impl_->started;
+  if (taken) {
+    free(impl_->data);
+    impl_->data = copy;
+    impl_->size = size;
+    snprintf(impl_->path, sizeof(impl_->path), "%s", path);
+    pthread_cond_broadcast(&impl_->cond);
+  }
+  pthread_mutex_unlock(&impl_->mu);
+  if (!taken) free(copy);
+  return taken;
+}
+
+bool SaveWriter::busy() {
+  if (!impl_) return false;
+  pthread_mutex_lock(&impl_->mu);
+  const bool busy = impl_->data != NULL || impl_->writing;
+  pthread_mutex_unlock(&impl_->mu);
+  return busy;
+}
+
+bool SaveWriter::finish(void (*idle)(void* context), void* context) {
+  if (!impl_) return true;
+  while (busy()) {
+    if (idle) idle(context);
+    usleep(20000);
+  }
+  pthread_mutex_lock(&impl_->mu);
+  const bool ok = !impl_->failed;
+  impl_->failed = false;
+  pthread_mutex_unlock(&impl_->mu);
   return ok;
 }
 

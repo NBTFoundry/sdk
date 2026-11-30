@@ -59,6 +59,9 @@ class A2iOutput {
   /* Queues `frames` stereo frames, waiting while every buffer is queued. */
   bool write(const int16_t* lr, int frames);
   void close();
+  /* Closes and opens again as last opened: an output that stopped taking
+   * sound (the head unit's amplifier off in standby). */
+  bool reopen();
   bool is_open() const { return handle_ != 0; }
 
  private:
@@ -77,6 +80,8 @@ class A2iOutput {
   uint32_t cur_size_;
   uint32_t cur_fill_;
   uint32_t errors_;
+  char endpoint_[32]; /* as last opened, for reopen() */
+  int rate_, buffer_bytes_, buffers_;
 };
 
 }  // namespace app

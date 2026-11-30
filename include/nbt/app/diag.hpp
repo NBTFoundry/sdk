@@ -25,6 +25,12 @@ class Diag {
     kMalformed = 6,  // the request was not valid
     kNoChannel = 7,  // not granted, or the manager went away
   };
+  /* How the last answer travelled. */
+  enum Via {
+    kViaNone = 0,     // nothing was sent
+    kViaGateway = 1,  // the car's gateway
+    kViaMost = 2,     // the head unit's MOST tunnel, with no gateway in reach
+  };
   Diag();
   /* From NBT_DIAG_FD; false when the capability was not granted. */
   bool init();
@@ -42,10 +48,14 @@ class Diag {
                uint8_t* nrc = NULL);
   /* 14 FF FF FF: clears every fault code; only parked. *nrc set when refused. */
   Status clear(uint8_t ecu, uint8_t* nrc = NULL);
+  /* The path of the last request answered by NBT Manager, whatever its
+   * status: kNoRoute with kViaMost is a unit the tunnel does not reach. */
+  Via last_via() const { return via_; }
 
  private:
   int fd_;
   uint16_t next_id_;
+  Via via_;
 };
 
 }  // namespace app

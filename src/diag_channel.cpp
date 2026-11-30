@@ -24,6 +24,7 @@ Diag::Status Diag::request(uint8_t ecu, const uint8_t* uds, size_t uds_size, uin
                            size_t capacity, size_t* size, unsigned timeout_ms) {
   uint8_t wire[NBT_DIAG_WIRE_MAX];
   if (size) *size = 0;
+  via_ = kViaNone;
   if (fd_ < 0) return kNoChannel;
   const uint16_t id = next_id_++;
   const int n = nbt_diag_request_encode(ecu, id, static_cast<uint16_t>(timeout_ms), uds, uds_size,
@@ -47,6 +48,9 @@ Diag::Status Diag::request(uint8_t ecu, const uint8_t* uds, size_t uds_size, uin
     if (nbt_diag_reply_decode(wire, static_cast<size_t>(got), &reply) || reply.id != id) {
       continue;  // an answer to a request given up on
     }
+    via_ = reply.transport == NBT_DIAG_VIA_MOST   ? kViaMost
+           : reply.transport == NBT_DIAG_VIA_HSFZ ? kViaGateway
+                                                  : kViaNone;
     if (reply.status == NBT_DIAG_OK) {
       const size_t copy = reply.size < capacity ? reply.size : capacity;
       if (answer && copy) memcpy(answer, reply.uds, copy);

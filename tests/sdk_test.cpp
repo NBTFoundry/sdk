@@ -1143,6 +1143,7 @@ void test_diag() {
   size_t size = 0;
   CHECK(diag.read(0x12, 0xf40c, out, sizeof(out), &size, &nrc) == Diag::kOk);
   CHECK(size == 2 && out[0] == 0x1a && out[1] == 0xf8 && nrc == 0);
+  CHECK(diag.last_via() == Diag::kViaGateway);
   ssize_t got = recv(pair[1], wire, sizeof(wire), MSG_DONTWAIT);
   nbt_diag_request request;
   CHECK(got == 9 && !nbt_diag_request_decode(wire, static_cast<size_t>(got), &request));
@@ -1157,6 +1158,12 @@ void test_diag() {
   n = nbt_diag_reply_encode(0x40, 3, NBT_DIAG_REFUSED, NBT_DIAG_VIA_NONE, NULL, 0, wire, 64);
   CHECK(send(pair[1], wire, static_cast<size_t>(n), 0) == n);
   CHECK(diag.codes(0x40, 0xff, out, sizeof(out), &size) == Diag::kRefused && size == 0);
+  CHECK(diag.last_via() == Diag::kViaNone);
+  // A unit the MOST tunnel does not reach: no route, by that path.
+  n = nbt_diag_reply_encode(0x19, 4, NBT_DIAG_NO_ROUTE, NBT_DIAG_VIA_MOST, NULL, 0, wire, 64);
+  CHECK(send(pair[1], wire, static_cast<size_t>(n), 0) == n);
+  CHECK(diag.read(0x19, 0xf150, out, sizeof(out), &size) == Diag::kNoRoute);
+  CHECK(diag.last_via() == Diag::kViaMost);
   close(10);
   close(pair[0]);
   close(pair[1]);

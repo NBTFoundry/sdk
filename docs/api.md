@@ -264,6 +264,8 @@ tester (declared `--bridge 1.8 --bridge-optional diag --bridge-diag
 - Each call blocks until the answer: call it off the drawing thread. A
   negative answer is `kOk` with its code in `nrc`; `kRefused`, `kNoRoute`,
   `kNotParked`, `kBusy` say why nothing was asked.
+- `last_via()`: the gateway or the head unit's MOST tunnel, for the last
+  answer; `kNoRoute` with `kViaMost` is a unit the tunnel does not reach.
 - Native programs only: in modules and guests `init()` is false (`kNoChannel`).
 
 ## Background service — bridge 1.9

@@ -10,7 +10,7 @@
 namespace nbt {
 namespace app {
 
-Diag::Diag() : fd_(-1), next_id_(1) {}
+Diag::Diag() : fd_(-1), next_id_(1), via_(kViaNone) {}
 
 namespace {
 

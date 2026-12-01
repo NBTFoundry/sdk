@@ -49,7 +49,7 @@ NBT_SDK_QNX_LDLIBS := --dynamic-list=$(NBT_SDK_ROOT)/qnx/exports.list -lscreen -
 
 NBT_SDK_MAKE = $(MAKE) --no-print-directory -C $(NBT_SDK_ROOT) BUILD_DIR=$(NBT_SDK_BUILD_DIR) \
 	QNX_ENV="$(QNX_ENV)" QNX_SCREEN_LIBDIR="$(QNX_SCREEN_LIBDIR)" NBT_TOOLCHAIN="$(NBT_TOOLCHAIN)" \
-	NBT_MOD_UNALIGNED="$(NBT_MOD_UNALIGNED)"
+	NBT_MOD_UNALIGNED="$(NBT_MOD_UNALIGNED)" NBT_MOD_ALIGN_CHECK="$(NBT_MOD_ALIGN_CHECK)"
 
 .PHONY: nbt-sdk-host nbt-sdk-asan nbt-sdk-qnx
 nbt-sdk-host:

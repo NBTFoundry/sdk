@@ -115,6 +115,14 @@ with NBT Manager.
 - the lifecycle and settings through `nbt-runner`;
 - the guest GL stream and audio ring against direct calls, using the runner's recording fakes (`NBT_RUNNER_FAKE_GL=1`, `NBT_RUNNER_FAKE_AUDIO=1`).
 
+Set `NBT_MOD_ALIGN_CHECK=1` on a guest or module test build to trap misaligned
+C and C++ accesses. Run `make vm-test NBT_MOD_ALIGN_CHECK=1` with the QNX
+settings above to check a safe copy from an unaligned address and confirm
+that a typed access to the same address traps. A handwritten ARM load checks
+that the VM still reports a hardware alignment fault. The check uses the
+aligned runtime. Each application needs representative inputs to exercise
+its own assembly and volatile accesses.
+
 The VM has no GPU or sound card. Its kernel mishandles a thread's first FPU instruction in Thumb state, and on the car Thumb code in a guest died with SIGILL where ARM code runs (picolibc's Thumb `strcmp`). So modules, guests and the runner's own code are built in ARM state, the module runtime replaces picolibc's three Thumb functions (`strlen`, `strcmp`, `memchr`) and `tools/check_module.py` refuses any Thumb code. The VM loads guests from its boot image, not from a disk file, and did not show the car's fault.
 
 ## The car session

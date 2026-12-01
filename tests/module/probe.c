@@ -3,6 +3,7 @@
  * prints "ok" or "FAIL"; the last line is "probe: N/M ok". Arguments:
  *   --reload   only check that constructors ran (second load of the module)
  *   --unaligned  also try an unaligned 32-bit load (may fault on strict boards)
+ *   --unaligned-asm  use a handwritten ARM load for the VM alignment test
  *   --crash    fault at once; --hang  spin forever (runner fault detection)
  * The same source builds as a Mode A module and as a Mode B guest. */
 #include <errno.h>
@@ -338,13 +339,27 @@ static void check_portable(void) {
   check("cpu: no optional features reported", ok);
 }
 
-/* 10. unaligned access (only on request) */
-static void check_unaligned(void) {
-  static unsigned char bytes[8] = {0, 1, 2, 3, 4, 5, 6, 7};
-  volatile uint32_t* p = (volatile uint32_t*)(void*)(bytes + 1);
-  printf("unaligned: loading...\n");
+/* 10. unaligned copy, and a typed load on request */
+_Alignas(uint32_t) static unsigned char alignment_bytes[8] = {0, 1, 2, 3, 4, 5, 6, 7};
+
+static void check_unaligned_copy(void) {
+  volatile unsigned offset = 1;
+  uint32_t v;
+  memcpy(&v, alignment_bytes + offset, sizeof(v));
+  check("cpu: copy from unaligned bytes", v == 0x04030201u);
+}
+
+static void check_unaligned(int assembly) {
+  // Keep the offset dynamic. The sanitizer skips a volatile pointee.
+  volatile unsigned offset = 1;
+  const void* p = alignment_bytes + offset;
+  printf("unaligned: loading%s...\n", assembly ? " in assembly" : " from C");
   fflush(stdout);
-  uint32_t v = *p;
+  uint32_t v;
+  if (assembly)
+    __asm__ volatile("ldr %0, [%1]" : "=r"(v) : "r"(p) : "memory");
+  else
+    v = *(const uint32_t*)p;
   check("cpu: unaligned 32-bit load", v == 0x04030201u);
 }
 
@@ -377,8 +392,11 @@ int main(int argc, char** argv) {
   check_exec_memory();
   check_exec_mman();
   check_portable();
+  check_unaligned_copy();
   probe_cxx();
-  for (int i = 1; i < argc; ++i)
-    if (strcmp(argv[i], "--unaligned") == 0) check_unaligned();
+  for (int i = 1; i < argc; ++i) {
+    if (strcmp(argv[i], "--unaligned") == 0) check_unaligned(0);
+    if (strcmp(argv[i], "--unaligned-asm") == 0) check_unaligned(1);
+  }
   return check_summary();
 }

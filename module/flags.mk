@@ -9,6 +9,7 @@
 #   NBT_TOOLCHAIN        the NBT toolchain (default: the release below, where
 #                        "make toolchain" in the SDK installs it)
 #   NBT_MOD_UNALIGNED    1 to allow unaligned accesses (see below)
+#   NBT_MOD_ALIGN_CHECK  1 to trap misaligned C and C++ accesses in test builds
 
 # The NBT toolchain (github.com/NBTFoundry/toolchains): clang, lld and the
 # runtime every module and guest links statically (picolibc, compiler-rt,
@@ -28,6 +29,10 @@ NBT_PYTHON ?= python3
 # boards with strict alignment (the QEMU VM); whether the head unit allows
 # them is a car-session result.
 NBT_MOD_UNALIGNED ?= 0
+NBT_MOD_ALIGN_CHECK ?= 0
+ifeq ($(NBT_MOD_ALIGN_CHECK)$(NBT_MOD_UNALIGNED),11)
+$(error NBT_MOD_ALIGN_CHECK=1 requires the aligned runtime (NBT_MOD_UNALIGNED=0))
+endif
 NBT_MOD_SYSROOT := $(NBT_TOOLCHAIN)/armv7a-nbt
 NBT_MOD_RUNTIME := $(NBT_MOD_SYSROOT)/$(if $(filter 1,$(NBT_MOD_UNALIGNED)),unaligned,aligned)
 # What the runtime was compiled with, which code linking it must match:
@@ -37,6 +42,9 @@ NBT_MOD_RUNTIME := $(NBT_MOD_SYSROOT)/$(if $(filter 1,$(NBT_MOD_UNALIGNED)),unal
 -include $(NBT_MOD_RUNTIME)/target.mk
 NBT_MOD_ARCH := $(NBT_TARGET_ARCH)
 
+# Toolchain 1.2.0 supports the flags but predates the target.mk variable.
+NBT_TARGET_ALIGN_CHECK_FLAGS ?= -fsanitize=alignment -fsanitize-trap=alignment
+NBT_MOD_ALIGN_FLAGS := $(if $(filter 1,$(NBT_MOD_ALIGN_CHECK)),$(NBT_TARGET_ALIGN_CHECK_FLAGS))
 NBT_MOD_COMMON := $(NBT_MOD_ARCH) $(NBT_TARGET_CODEGEN) -fvisibility=hidden -ffunction-sections -fdata-sections
 # Khronos headers without platform types.
 NBT_MOD_DEFS := $(NBT_TARGET_DEFS) -DEGL_NO_PLATFORM_SPECIFIC_TYPES
@@ -47,8 +55,8 @@ NBT_MOD_C_INC := -nostdlibinc $(NBT_MOD_LIBC_INC) $(NBT_MOD_SDK_INC)
 # libc++ wraps the C headers: its directory comes first.
 NBT_MOD_CXX_INC := -nostdlibinc -nostdinc++ -isystem $(NBT_MOD_RUNTIME)/cxx/include/c++/v1 \
 	$(NBT_MOD_LIBC_INC) $(NBT_MOD_SDK_INC)
-NBT_MOD_CFLAGS := $(NBT_MOD_COMMON) $(NBT_MOD_DEFS) $(NBT_MOD_C_INC)
-NBT_MOD_CXXFLAGS := $(NBT_MOD_COMMON) -fvisibility-inlines-hidden $(NBT_MOD_DEFS) $(NBT_MOD_CXX_INC)
+NBT_MOD_CFLAGS := $(NBT_MOD_COMMON) $(NBT_MOD_ALIGN_FLAGS) $(NBT_MOD_DEFS) $(NBT_MOD_C_INC)
+NBT_MOD_CXXFLAGS := $(NBT_MOD_COMMON) $(NBT_MOD_ALIGN_FLAGS) -fvisibility-inlines-hidden $(NBT_MOD_DEFS) $(NBT_MOD_CXX_INC)
 
 # Modules: one export, only relative relocations, no loader-run constructors.
 NBT_MOD_LDFLAGS := -shared -Bsymbolic --no-undefined --target2=got-rel -z text -z noexecstack \

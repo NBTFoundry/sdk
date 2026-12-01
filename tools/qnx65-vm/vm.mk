@@ -26,6 +26,14 @@ VM_SMOKE := NBT_LAUNCH=check NBT_SETTING_SPEED=fast $(VM_ENV) nbt-runner --stop-
 VM_GL_RECORD := fake-gl: closed: 600 frames, 600 draws \(2400 vertices\), 2 shaders \(230 bytes\), \
 	1 buffers \(32 bytes, sum ebee6df8\)
 
+ifeq ($(NBT_MOD_ALIGN_CHECK),1)
+VM_ALIGNMENT := -c "$(VM_ENV) runner-probe-qnx --guest --expect-fault /proc/boot/probe.guest --unaligned" \
+	-c "$(VM_ENV) runner-probe-qnx --guest --expect-fault /proc/boot/probe.guest --unaligned-asm" \
+	-x 'cpu: copy from unaligned bytes +ok' -x 'unaligned: loading from C' \
+	-x 'probe\.guest\) terminated SIG(TRAP|ILL)' -x 'unaligned: loading in assembly' \
+	-x 'probe\.guest\) terminated SIGBUS code=1'
+endif
+
 # vm_background(command, seconds): run it, then stop it as the manager would.
 vm_background = -c "$(1) &" -c "waitfor /none $(2)" -c "slay -s TERM nbt-runner" -c "waitfor /none 2"
 
@@ -37,6 +45,7 @@ vm-test: $(RUNNER_PROBE_QNX) $(NBT_RUNNER) $(PROBE_MODULE) $(PROBE_GUEST) $(SMOK
 		-c "$(VM_ENV) runner-probe-qnx --guest /proc/boot/probe.guest" \
 		-c "runner-probe-qnx --guest --expect-fault /proc/boot/probe.guest --crash" \
 		-c "runner-probe-qnx --guest --expect-fault --timeout 3 /proc/boot/probe.guest --hang" \
+		$(VM_ALIGNMENT) \
 		-c "$(VM_SMOKE) /proc/boot/smoke.so" \
 		-c "$(VM_SMOKE) /proc/boot/smoke.guest" \
 		-c "$(call VM_PAGE,module,so)" \

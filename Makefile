@@ -81,6 +81,8 @@ MIXER_SRC := mixer/audio_mixer.cpp
 GLES2_SRC := $(sort $(wildcard gles2/*.c))
 FRONTEND_SRC := $(sort $(wildcard frontend/*.cpp frontend/*.c))
 RETRO_SRC := $(sort $(wildcard retro/*.cpp))
+# nbt-asound.so: libasound's PCM playback API over AudioPcm (asound/).
+ASOUND_SRC := asound/asound_front.cpp asound/asound_queue.cpp
 
 objs = $(patsubst %.cpp,$(OBJ_DIR)/$(1)/%.o,$(filter %.cpp,$(2))) \
 	$(patsubst %.c,$(OBJ_DIR)/$(1)/%.o,$(filter %.c,$(2)))
@@ -104,9 +106,13 @@ RETRO_APP := $(BUILD_DIR)/nbt-retro-fake
 GL_LOOPBACK := $(BUILD_DIR)/sdk-gl-loopback
 # The head unit's liba2i_client, faked for AudioPcm's A2I output (tests/sdk_test.cpp).
 FAKE_A2I := $(BUILD_DIR)/fake/liba2i_client.so
+ASOUND_SO := $(LIB_DIR)/nbt-asound.so
+ASOUND_TEST := $(BUILD_DIR)/sdk-asound-test
+# The host build of asound/ reads the toolchain's QNX <sys/asoundlib.h> alone.
+ASOUND_HOST_INC := $(BUILD_DIR)/asound-inc
 
-.PHONY: all host libs-host libs-asan libs-qnx test test-asan check-static-init check-generic \
-	check-readers qnx qnx-check qnx-env format clean
+.PHONY: all host libs-host libs-asan libs-qnx test test-asan test-asound check-static-init \
+	check-generic check-readers qnx qnx-check qnx-env asound-qnx format clean
 
 all: host
 
@@ -183,6 +189,23 @@ $(LIB_DIR)/libnbt-sdk-qnx-sdp.a: $(call objs,qnx-sdp,$(SDK_SRC)) | qnx-env
 	@mkdir -p $(dir $@)
 	rm -f $@
 	. "$(QNX_ENV)" && $(QNX_AR) rcs $@ $(filter %.o,$^)
+
+# --- nbt-asound.so ---
+$(ASOUND_SO): $(call objs,qnx,$(ASOUND_SRC)) $(LIB_DIR)/libnbt-sdk-qnx.a asound/exports.map
+	@mkdir -p $(dir $@)
+	$(call nbt_qnx_shared_link,$@,$(filter %.o %.a,$^),-lsocket -lm,nbt-asound.so,asound/exports.map)
+
+asound-qnx: $(ASOUND_SO)
+
+$(call objs,host,$(ASOUND_SRC) tests/asound_test.cpp): INC += -I$(ASOUND_HOST_INC)
+$(call objs,host,$(ASOUND_SRC) tests/asound_test.cpp): | $(ASOUND_HOST_INC)/sys/asoundlib.h
+
+$(ASOUND_TEST): $(call objs,host,tests/asound_test.cpp $(ASOUND_SRC)) $(LIB_DIR)/libnbt-sdk-host.a
+	$(CXX) $^ $(LDFLAGS) -lm -ldl -lpthread -o $@
+
+# Needs the toolchain (make toolchain) for the QNX header.
+test-asound: $(ASOUND_TEST)
+	$(ASOUND_TEST)
 
 # --- Host tests ---
 $(FAKE_A2I): tests/fake_a2i_client.cpp include/nbt/app/audio_a2i.hpp $(call stamp,host)
@@ -268,7 +291,7 @@ qnx-env:
 $(SMOKE_QNX): $(OBJ_DIR)/qnx/tests/smoke_app.o $(QNX_LIBS) qnx/exports.list
 	$(call nbt_qnx_link,$@,$(filter %.o %.a,$^),$(QNX_LDLIBS))
 
-qnx: libs-qnx $(SMOKE_QNX)
+qnx: libs-qnx $(SMOKE_QNX) $(ASOUND_SO)
 
 # The car runs QNX 6.5.0 SP1: imports must exist there, not just in the 6.6 SDP.
 QNX65_SP1_SYSROOT ?= $(HOME)/src/tools/qnx-6.5sp1-tools/sdk/target/qnx6
@@ -284,6 +307,9 @@ qnx-check: qnx
 	@$(NBT_LLVM_BIN)/llvm-nm -D --defined-only $(SMOKE_QNX) | grep -qw kdMain || { echo "kdMain is not exported"; exit 1; }
 	@echo "OK: kdMain exported"
 	$(call qnx_import_check,$(SMOKE_QNX))
+	$(PYTHON) tools/check_shared_lib.py --readelf $(NBT_MOD_READELF) --nm $(NBT_LLVM_BIN)/llvm-nm \
+		--exports 'snd_' $(ASOUND_SO)
+	$(call qnx_import_check,$(ASOUND_SO))
 
 # --- Housekeeping ---
 FORMAT_FILES = $(filter-out src/readers/% $(foreach p,$(READER_FILES),$(firstword $(subst :, ,$(p)))), \
@@ -304,6 +330,11 @@ include guest/guest.mk
 include runner/runner.mk
 include tools/qnx65-vm/vm.mk
 include tests/loopback.mk
+
+# The toolchain's QNX header for the host build of asound/ (NBT_QNX: module/flags.mk).
+$(ASOUND_HOST_INC)/sys/asoundlib.h: $(NBT_QNX)/include/sys/asoundlib.h
+	@mkdir -p $(dir $@)
+	cp $< $@
 
 # The stamps, now that every flag is set.
 $(call nbt_stamp,$(call stamp,host),$(CC) $(INC) $(HOST_CFLAGS) | $(CXX) $(INC) $(HOST_CXXFLAGS),$(CC) $(CXX))

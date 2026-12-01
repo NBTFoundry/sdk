@@ -106,6 +106,16 @@ define nbt_qnx_link
 	$(NBT_MOD_LD) $(NBT_QNX_LDFLAGS) -Map $(1).map -o $(1) $(2) $(3) $(NBT_QNX_LDLIBS)
 endef
 
+# $(call nbt_qnx_shared_link,output,objects,libraries,soname,version script)
+# A shared library the car's loader opens for a QNX 6.5 program (dlopen):
+# the program's link flags without its start file, entry and load address.
+define nbt_qnx_shared_link
+	@test -n "$(NBT_QNX_LDFLAGS)" || { echo "No QNX target in the NBT toolchain at $(NBT_TOOLCHAIN): run \"make toolchain\" in the SDK or set NBT_TOOLCHAIN"; exit 1; }
+	$(NBT_MOD_LD) -shared -soname $(4) --version-script $(5) --no-undefined -z text \
+		$(filter-out $(NBT_QNX)/lib/crt1.o -e _start --image-base=%,$(NBT_QNX_LDFLAGS)) \
+		-Map $(1).map -o $(1) $(2) $(3) $(NBT_QNX_LDLIBS)
+endef
+
 # Payload checks: shape, ABI note, no Thumb code and, from the link
 # map, licences (GPL/LGPL objects only in a guest).
 NBT_MOD_CHECK := $(NBT_PYTHON) $(NBT_MOD_ROOT)/tools/check_module.py --readelf $(NBT_MOD_READELF) \

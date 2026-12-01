@@ -57,3 +57,14 @@ vm-test: $(RUNNER_PROBE_QNX) $(NBT_RUNNER) $(PROBE_MODULE) $(PROBE_GUEST) $(SMOK
 		-x 'companion smoke-module event go' -x 'companion smoke-module published rows from 20' \
 		-x 'companion smoke-guest event go' -x 'companion smoke-guest published rows from 20' \
 		$^
+
+# nbt-asound.so under the car's loader: dlopen, the functions a program asks
+# for, and an open without output (tests/asound_probe.c).
+ASOUND_PROBE := $(BUILD_DIR)/asound-probe
+$(ASOUND_PROBE): $(OBJ_DIR)/qnx/tests/asound_probe.o
+	$(call nbt_qnx_link,$@,$<,)
+
+.PHONY: vm-asound
+vm-asound: $(ASOUND_PROBE) $(ASOUND_SO)
+	tools/qnx65-vm/run.sh -c "asound-probe /proc/boot/nbt-asound.so" \
+		-x 'asound-probe: 11 functions, open without output: -19 ' $^

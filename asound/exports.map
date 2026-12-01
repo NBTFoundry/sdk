@@ -1,0 +1,9 @@
+/* SPDX-License-Identifier: MPL-2.0 */
+/* nbt-asound.so exports libasound's API and nothing else: the SDK, the C++
+ * runtime and the toolchain's helpers stay inside it. */
+{
+  global:
+    snd_*;
+  local:
+    *;
+};

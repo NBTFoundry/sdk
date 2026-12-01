@@ -96,12 +96,21 @@ NBT_SDK_VM_RUN = $(NBT_SDK_ROOT)/tools/qnx65-vm/run.sh
 #   $(NBT_SDK_APPEND) app companion app-with-companion
 NBT_SDK_APPEND = $(NBT_PYTHON) $(NBT_SDK_ROOT)/tools/nbt_payload.py
 
-.PHONY: nbt-sdk-runner nbt-sdk-mod
+# nbt-asound.so: libasound's PCM playback API over the SDK's audio output (the
+# manager's mixer, else the Native audio output), for a program an application
+# carries that loads its libasound at run time (docs/api.md, "Audio"). Built
+# with the NBT toolchain; the program is pointed at it, not linked with it.
+NBT_SDK_ASOUND = $(NBT_SDK_LIB_DIR)/nbt-asound.so
+
+.PHONY: nbt-sdk-runner nbt-sdk-mod nbt-sdk-asound
 nbt-sdk-runner:
 	+@$(NBT_SDK_MAKE) nbt-runner
 $(NBT_SDK_RUNNER): nbt-sdk-runner ;
 nbt-sdk-mod:
 	+@$(NBT_SDK_MAKE) libs-mod guest-runtime
+nbt-sdk-asound:
+	+@$(NBT_SDK_MAKE) asound-qnx
+$(NBT_SDK_ASOUND): nbt-sdk-asound ;
 # (the toolchain's own files are not the SDK's to make: module/flags.mk)
 $(filter-out $(NBT_MOD_SYSROOT)/%,$(NBT_SDK_MOD_DEPS)): nbt-sdk-mod ;
 

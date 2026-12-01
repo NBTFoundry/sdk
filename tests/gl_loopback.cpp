@@ -323,6 +323,23 @@ void check_opaque_texture(bool stream) {
   CHECK(nbtgl_fn.GetError() == GL_NO_ERROR);
 }
 
+void GL_APIENTRY single_string_shader_source(GLuint shader, GLsizei count, const GLchar* const* source,
+                                            const GLint* lengths) {
+  // Model the older head-unit driver at the runner's GL boundary.
+  if (count != 1) return;
+  const auto driver = reinterpret_cast<decltype(nbtgl_fn.ShaderSource)>(driver_proc("glShaderSource"));
+  driver(shader, count, source, lengths);
+}
+
+void check_legacy_driver_shader_startup() {
+  const auto driver = nbtgl_fn.ShaderSource;
+  nbtgl_fn.ShaderSource = single_string_shader_source;
+  CHECK(gles2_batch_init());
+  gles2_batch_shutdown();
+  flush(true);
+  nbtgl_fn.ShaderSource = driver;
+}
+
 /* A frame red above, blue below, stretched over the display at each
  * rotation: row 0 (red) at the top, then on the left, at the bottom, on the
  * right. True when every turn puts it there. */
@@ -429,6 +446,7 @@ int main() {
   CHECK(streamed.error == GL_NO_ERROR);
   check_legacy_uniforms(true);
   check_opaque_texture(true);
+  check_legacy_driver_shader_startup();
   printf("stream: %d batches, %d refused\n", runs, failed_runs);
   CHECK(runs > 0);
   CHECK(failed_runs == 0);

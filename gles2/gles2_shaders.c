@@ -4,7 +4,11 @@
 #include <stdio.h>
 #include <string.h>
 
-static const char* kVertexShader =
+#define GLSL_VERSION "#version 100\n"
+#define GLSL_NO_ALPHA_TEST "#define NO_ALPHA_TEST\n"
+
+static const char kVertexShader[] =
+    GLSL_VERSION
     "attribute vec3 a_pos;\n"
     "attribute vec2 a_tc;\n"
     "attribute vec4 a_color;\n"
@@ -28,7 +32,7 @@ static const char* kVertexShader =
     "  gl_Position = u_mvp * pos4;\n"
     "}\n";
 
-static const char* kFragmentShader =
+static const char kFragmentShader[] =
     "precision mediump float;\n"
     "uniform sampler2D u_tex;\n"
     "uniform int u_tex_enabled;\n"
@@ -78,12 +82,13 @@ static const char* kFragmentShader =
     "  gl_FragColor = col;\n"
     "}\n";
 
-static GLuint compile_shader(GLenum type, const char* defines, const char* src) {
+static GLuint compile_shader(GLenum type, const char* src) {
   GLuint sh = glCreateShader(type);
   GLint ok = 0;
   if (!sh) return 0;
-  const char* parts[] = {"#version 100\n", defines, src};
-  glShaderSource(sh, 3, parts, NULL);
+  // The head-unit driver needs one source string with an explicit length.
+  const GLint length = (GLint)strlen(src);
+  glShaderSource(sh, 1, &src, &length);
   glCompileShader(sh);
   glGetShaderiv(sh, GL_COMPILE_STATUS, &ok);
   if (!ok) {
@@ -102,9 +107,11 @@ int gles2_shaders_init(Gles2Program* prog, Gles2ShaderVariant variant) {
   if (!prog) return 0;
   memset(prog, 0, sizeof(*prog));
 
-  const char* defines = variant == GLES2_SHADER_NO_ALPHA_TEST ? "#define NO_ALPHA_TEST\n" : "";
-  vs = compile_shader(GL_VERTEX_SHADER, "", kVertexShader);
-  fs = compile_shader(GL_FRAGMENT_SHADER, defines, kFragmentShader);
+  const char* defines = variant == GLES2_SHADER_NO_ALPHA_TEST ? GLSL_NO_ALPHA_TEST : "";
+  char fragment[sizeof(GLSL_VERSION GLSL_NO_ALPHA_TEST) + sizeof(kFragmentShader) - 1];
+  snprintf(fragment, sizeof(fragment), "%s%s%s", GLSL_VERSION, defines, kFragmentShader);
+  vs = compile_shader(GL_VERTEX_SHADER, kVertexShader);
+  fs = compile_shader(GL_FRAGMENT_SHADER, fragment);
   if (!vs || !fs) {
     if (vs) glDeleteShader(vs);
     if (fs) glDeleteShader(fs);

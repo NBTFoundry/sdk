@@ -117,6 +117,13 @@ bool Companion::progress(const char* label, unsigned percent) {
                        snprintf(line, sizeof(line), "progress\t%s\t%u\n", label, percent)));
 }
 
+bool Companion::search(const char* label, const char* query) {
+  char line[256];
+  return text_valid(label) && text_valid(query) &&
+         add(line, static_cast<size_t>(
+                       snprintf(line, sizeof(line), "search\t%s\t%s\n", label, query)));
+}
+
 int Companion::list(const char* id, const char* label, unsigned total, unsigned first,
                     const Row* rows, size_t count) {
   if (!id_valid(id) || !text_valid(label) || (count && !rows) || first > total ||

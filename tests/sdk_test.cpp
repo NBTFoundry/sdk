@@ -1106,13 +1106,15 @@ void test_companion() {
   c.begin();
   CHECK(c.title("Boost") && c.text("1.2 bar") && c.button("go", "Go"));
   CHECK(c.toggle("log", "Log", true) && c.choice("mode", "Mode", "sport", modes, 2));
-  CHECK(c.progress("Oil", 75));
+  CHECK(c.progress("Oil", 75) && c.search("Search the web", "BMW P0171"));
   CHECK(!c.title("") && !c.text("a\tb") && !c.button("Go", "Go") && !c.progress("Oil", 101));
+  CHECK(!c.search("", "P0171") && !c.search("Search", "a\tb") && !c.search("Search", NULL));
   CHECK(!c.choice("mode", "Mode", "race", modes, 2) && !c.choice("mode", "Mode", "eco", modes, 0));
   CHECK(c.publish());
   const char expected[] =
       "1\ntitle\tBoost\ntext\t1.2 bar\nbutton\tgo\tGo\ntoggle\tlog\tLog\t1\n"
-      "choice\tmode\tMode\tsport\teco,sport\nprogress\tOil\t75\n";
+      "choice\tmode\tMode\tsport\teco,sport\nprogress\tOil\t75\n"
+      "search\tSearch the web\tBMW P0171\n";
   memset(text, 0, sizeof(text));
   CHECK(pread(11, text, sizeof(text) - 1, 0) == static_cast<ssize_t>(strlen(expected)) &&
         !strcmp(text, expected));
@@ -1121,7 +1123,7 @@ void test_companion() {
   c.begin();
   CHECK(c.title("Boost") && c.text("1.2 bar") && c.button("go", "Go"));
   CHECK(c.toggle("log", "Log", true) && c.choice("mode", "Mode", "sport", modes, 2));
-  CHECK(c.progress("Oil", 75) && c.publish());
+  CHECK(c.progress("Oil", 75) && c.search("Search the web", "BMW P0171") && c.publish());
   CHECK(pread(11, text, 2, 0) == 2 && !memcmp(text, "1\n", 2)); /* unchanged, not rewritten */
   c.begin();
   CHECK(c.title("Done") && c.publish());

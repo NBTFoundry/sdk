@@ -47,6 +47,10 @@ class Companion {
   bool choice(const char* id, const char* label, const char* value, const char* const* choices,
               size_t count);
   bool progress(const char* label, unsigned percent);
+  /* A button that opens a web search for `query` in the phone's browser
+   * (texts as above). The phone does it alone: no event comes back. A phone
+   * app without it leaves it out. */
+  bool search(const char* label, const char* query);
   /* A list of `total` rows the phone pages through (bridge 1.11; an older
    * phone app leaves it out). `rows` are rows `first`, `first` + 1, ...: as
    * many as fit in the page are written, at most NBT_COMPANION_ROWS_MAX.

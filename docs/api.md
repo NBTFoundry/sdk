@@ -297,8 +297,10 @@ The driver sees "phone screen" before install.
 
 - `nbt::app::Companion`, `init()` (false when not granted, or under an older
   runner); then, from the main loop, `begin()`, widgets (`title`, `text`,
-  `button`, `toggle`, `choice`, `progress`, `list`) and `publish()`, written
-  only when the page changed. At most 32 widgets, 4 KiB.
+  `button`, `toggle`, `choice`, `progress`, `list`, `search`) and `publish()`,
+  written only when the page changed. At most 32 widgets, 4 KiB.
+- `search(label, query)`: a button that opens a web search for `query` in
+  the phone's browser; no event comes back. An older phone app leaves it out.
 - `list(id, label, total, first, rows, count)` (bridge 1.11): a long list the
   phone pages through, rows `first` on, as many as fit (at most 50). A tap
   sends the row's key; `Companion::window(event, &first)` tells a request for

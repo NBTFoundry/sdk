@@ -21,12 +21,16 @@ $(LOOPBACK_OBJ)/runner.o: runner/gl_runner.c $(GL_STREAM_GEN) $(call stamp,loopb
 $(LOOPBACK_OBJ)/%.o: frontend/%.cpp $(GL_STREAM_GEN) $(call stamp,loopback)
 	@mkdir -p $(dir $@)
 	$(CXX) $(INC) $(HOST_CXXFLAGS) -I$(GL_STREAM_DIR) -include gl_redirect.h -MMD -MP -c $< -o $@
+$(LOOPBACK_OBJ)/%.o: gles2/%.c $(GL_STREAM_GEN) $(call stamp,loopback)
+	@mkdir -p $(dir $@)
+	$(CC) $(INC) $(LOOPBACK_CFLAGS) -include gl_redirect.h -MMD -MP -c $< -o $@
 $(LOOPBACK_OBJ)/font8x8.o: frontend/font8x8.c $(call stamp,loopback)
 	@mkdir -p $(dir $@)
 	$(CC) $(INC) $(HOST_CFLAGS) -MMD -MP -c $< -o $@
 $(LOOPBACK_OBJ)/gl_loopback.o: tests/gl_loopback.cpp $(GL_STREAM_GEN) $(call stamp,loopback)
 	@mkdir -p $(dir $@)
 	$(CXX) $(INC) $(HOST_CXXFLAGS) -I$(GL_STREAM_DIR) -MMD -MP -c $< -o $@
-$(GL_LOOPBACK): $(addprefix $(LOOPBACK_OBJ)/,gl_loopback.o frame_video.o overlay.o font8x8.o guest.o runner.o) \
+$(GL_LOOPBACK): $(addprefix $(LOOPBACK_OBJ)/,gl_loopback.o frame_video.o overlay.o font8x8.o \
+		gles2_batch.o gles2_shaders.o guest.o runner.o) \
 		$(HOST_LIBS)
 	$(CXX) $^ $(LDFLAGS) $(HOST_LDLIBS) -o $@

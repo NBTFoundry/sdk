@@ -21,8 +21,16 @@ typedef struct {
   const void* ptr;
 } ArrayBinding;
 
+typedef struct {
+  int valid;
+  float projection[16], modelview[16], mvp[16], texture[16];
+  GLint tex_enabled, texgen_enabled, tex_env_mode, alpha_test, fog_enabled;
+  float alpha_ref, fog_color[4], fog_density, gamma;
+} UniformCache;
+
 static Gles2Program g_prog;
 static int g_prog_ready = 0;
+static UniformCache g_uniforms;
 
 static BatchVertex* g_verts = NULL;
 static size_t g_verts_cap = 0;
@@ -88,24 +96,57 @@ int gles2_batch_init(void) {
   return ensure_shader();
 }
 
+static int remember_floats(float* saved, const float* value, size_t count) {
+  const size_t bytes = count * sizeof(*saved);
+  if (g_uniforms.valid && memcmp(saved, value, bytes) == 0) return 0;
+  memcpy(saved, value, bytes);
+  return 1;
+}
+
+static void upload_matrix(GLint loc, float* saved, const float* value) {
+  if (remember_floats(saved, value, 16)) glUniformMatrix4fv(loc, 1, GL_FALSE, value);
+}
+
+static void upload_int(GLint loc, GLint* saved, GLint value) {
+  if (g_uniforms.valid && *saved == value) return;
+  *saved = value;
+  glUniform1i(loc, value);
+}
+
+static void upload_float(GLint loc, float* saved, float value) {
+  if (remember_floats(saved, &value, 1)) glUniform1f(loc, value);
+}
+
 static int upload_uniforms(void) {
-  float mvp[16];
   if (!ensure_shader()) return 0;
+  /* The uniforms belong to our program. Other draws can change the binding. */
   glUseProgram(g_prog.program);
-  gles2_mat_mvp(mvp);
-  glUniformMatrix4fv(g_prog.u_mvp, 1, GL_FALSE, mvp);
-  glUniformMatrix4fv(g_prog.u_mv, 1, GL_FALSE, gles2_mat_top(NBT_GL_MODELVIEW));
-  glUniformMatrix4fv(g_prog.u_texmat, 1, GL_FALSE, gles2_mat_top(NBT_GL_TEXTURE));
-  glUniform1i(g_prog.u_tex, 0);
-  glUniform1i(g_prog.u_tex_enabled, g_tex_enabled ? 1 : 0);
-  glUniform1i(g_prog.u_texgen_enabled, (g_texgen_bits & 7) == 7 ? 1 : 0);
-  glUniform1i(g_prog.u_tex_env_mode, compute_tex_env_mode());
-  glUniform1i(g_prog.u_alpha_test, compute_alpha_mode());
-  glUniform1f(g_prog.u_alpha_ref, g_alpha_ref);
-  glUniform1i(g_prog.u_fog_enabled, g_fog_enabled ? 1 : 0);
-  glUniform4fv(g_prog.u_fog_color, 1, g_fog_color);
-  glUniform1f(g_prog.u_fog_density, g_fog_density);
-  glUniform1f(g_prog.u_gamma, g_gamma);
+
+  const float* projection = gles2_mat_top(NBT_GL_PROJECTION);
+  const float* modelview = gles2_mat_top(NBT_GL_MODELVIEW);
+  const int projection_changed = remember_floats(g_uniforms.projection, projection, 16);
+  const int modelview_changed = remember_floats(g_uniforms.modelview, modelview, 16);
+  if (projection_changed || modelview_changed) {
+    float mvp[16];
+    gles2_mat_mul(mvp, projection, modelview);
+    upload_matrix(g_prog.u_mvp, g_uniforms.mvp, mvp);
+  }
+  if (modelview_changed) glUniformMatrix4fv(g_prog.u_mv, 1, GL_FALSE, modelview);
+  upload_matrix(g_prog.u_texmat, g_uniforms.texture, gles2_mat_top(NBT_GL_TEXTURE));
+
+  if (!g_uniforms.valid) glUniform1i(g_prog.u_tex, 0);
+  upload_int(g_prog.u_tex_enabled, &g_uniforms.tex_enabled, g_tex_enabled != 0);
+  upload_int(g_prog.u_texgen_enabled, &g_uniforms.texgen_enabled, (g_texgen_bits & 7) == 7);
+  upload_int(g_prog.u_tex_env_mode, &g_uniforms.tex_env_mode, compute_tex_env_mode());
+  upload_int(g_prog.u_alpha_test, &g_uniforms.alpha_test, compute_alpha_mode());
+  upload_float(g_prog.u_alpha_ref, &g_uniforms.alpha_ref, g_alpha_ref);
+  upload_int(g_prog.u_fog_enabled, &g_uniforms.fog_enabled, g_fog_enabled != 0);
+  if (remember_floats(g_uniforms.fog_color, g_fog_color, 4)) {
+    glUniform4fv(g_prog.u_fog_color, 1, g_fog_color);
+  }
+  upload_float(g_prog.u_fog_density, &g_uniforms.fog_density, g_fog_density);
+  upload_float(g_prog.u_gamma, &g_uniforms.gamma, g_gamma);
+  g_uniforms.valid = 1;
   return 1;
 }
 
@@ -583,6 +624,7 @@ void nbt_glScissor(GLint x, GLint y, GLsizei w, GLsizei h) {
 void gles2_batch_shutdown(void) {
   gles2_shaders_destroy(&g_prog);
   g_prog_ready = 0;
+  g_uniforms.valid = 0;
   free(g_verts);
   g_verts = NULL;
   g_verts_cap = g_verts_count = 0;

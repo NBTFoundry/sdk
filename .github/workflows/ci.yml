@@ -41,4 +41,5 @@ jobs:
       - run: make toolchain
       - run: make -j"$(nproc)" module-probe guest-probe car-probe smoke-module
       - run: make -j"$(nproc)" BUILD_DIR=build/unaligned NBT_MOD_UNALIGNED=1 module-probe guest-probe car-probe smoke-module
+      - run: make -j"$(nproc)" BUILD_DIR=build/alignment NBT_MOD_ALIGN_CHECK=1 module-probe guest-probe
       - run: make -j"$(nproc)" qnx qnx-check

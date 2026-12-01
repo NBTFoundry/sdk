@@ -19,6 +19,8 @@ extern const struct nbtgl_entry nbtgl_entries[NBTGL_ID_END - 1]; /* generated */
 /* The arena and the call that runs the commands (set by guest/host.c):
  * run(bytes) executes them in the runner and waits; < 0 when it failed. */
 void nbtgl_attach(volatile uint8_t* arena, int (*run)(uint32_t bytes));
+/* A failed submission may have applied only part of the batch. */
+void nbtgl_invalidate_state(void);
 /* Commands written since the last run, for video_swap to carry. */
 uint32_t nbtgl_take(void);
 void* nbtgl_proc(const char* name);
@@ -30,5 +32,9 @@ size_t nbtgl_put(uint32_t* w, size_t at, const void* data, size_t bytes);
 void nbtgl_end(uint32_t* w, size_t at);
 /* Runs everything written so far and waits: the result area, or NULL. */
 const uint8_t* nbtgl_sync(void);
+
+/* Known state can be read locally. Otherwise, use the normal runner query. */
+int nbtgl_cached_is_enabled(GLenum cap, GLboolean* out);
+int nbtgl_cached_attrib_enabled(GLuint index, GLenum pname, GLint* out);
 
 #endif

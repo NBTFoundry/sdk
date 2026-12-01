@@ -25,7 +25,9 @@ typedef struct {
   GLint u_gamma;
 } Gles2Program;
 
-int gles2_shaders_init(Gles2Program* prog);
+typedef enum { GLES2_SHADER_GENERAL, GLES2_SHADER_NO_ALPHA_TEST } Gles2ShaderVariant;
+
+int gles2_shaders_init(Gles2Program* prog, Gles2ShaderVariant variant);
 void gles2_shaders_destroy(Gles2Program* prog);
 
 #ifdef __cplusplus

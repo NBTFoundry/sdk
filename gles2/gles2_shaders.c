@@ -5,7 +5,6 @@
 #include <string.h>
 
 static const char* kVertexShader =
-    "#version 100\n"
     "attribute vec3 a_pos;\n"
     "attribute vec2 a_tc;\n"
     "attribute vec4 a_color;\n"
@@ -30,13 +29,14 @@ static const char* kVertexShader =
     "}\n";
 
 static const char* kFragmentShader =
-    "#version 100\n"
     "precision mediump float;\n"
     "uniform sampler2D u_tex;\n"
     "uniform int u_tex_enabled;\n"
     "uniform int u_tex_env_mode;\n"
+    "#ifndef NO_ALPHA_TEST\n"
     "uniform int u_alpha_test;\n"
     "uniform float u_alpha_ref;\n"
+    "#endif\n"
     "uniform int u_fog_enabled;\n"
     "uniform vec4 u_fog_color;\n"
     "uniform float u_fog_density;\n"
@@ -65,25 +65,25 @@ static const char* kFragmentShader =
     "      col = tex * v_color;\n"
     "    }\n"
     "  }\n"
+    "#ifndef NO_ALPHA_TEST\n"
     "  if (u_alpha_test == 1 && col.a < u_alpha_ref) discard;\n"
     "  if (u_alpha_test == 2 && col.a <= u_alpha_ref) discard;\n"
+    "#endif\n"
     "  if (u_fog_enabled != 0) {\n"
     "    float f = clamp(exp(-u_fog_density * abs(v_eye_z)), 0.0, 1.0);\n"
     "    col.rgb = mix(u_fog_color.rgb, col.rgb, f);\n"
     "  }\n"
-    "  if (abs(u_gamma - 1.0) > 0.01) {\n"
-    "    col.rgb = pow(max(clamp(col.rgb, 0.0, 1.0), vec3(1e-3)), vec3(1.0 / u_gamma));\n"
-    "  }\n"
+    "  vec3 corrected = pow(max(clamp(col.rgb, 0.0, 1.0), vec3(1e-3)), vec3(1.0 / u_gamma));\n"
+    "  col.rgb = mix(col.rgb, corrected, float(abs(u_gamma - 1.0) > 0.01));\n"
     "  gl_FragColor = col;\n"
     "}\n";
 
-static GLuint compile_shader(GLenum type, const char* src) {
+static GLuint compile_shader(GLenum type, const char* defines, const char* src) {
   GLuint sh = glCreateShader(type);
   GLint ok = 0;
-  GLint len;
   if (!sh) return 0;
-  len = (GLint)strlen(src);
-  glShaderSource(sh, 1, &src, &len);
+  const char* parts[] = {"#version 100\n", defines, src};
+  glShaderSource(sh, 3, parts, NULL);
   glCompileShader(sh);
   glGetShaderiv(sh, GL_COMPILE_STATUS, &ok);
   if (!ok) {
@@ -96,14 +96,15 @@ static GLuint compile_shader(GLenum type, const char* src) {
   return sh;
 }
 
-int gles2_shaders_init(Gles2Program* prog) {
+int gles2_shaders_init(Gles2Program* prog, Gles2ShaderVariant variant) {
   GLuint vs, fs, p;
   GLint ok = 0;
   if (!prog) return 0;
   memset(prog, 0, sizeof(*prog));
 
-  vs = compile_shader(GL_VERTEX_SHADER, kVertexShader);
-  fs = compile_shader(GL_FRAGMENT_SHADER, kFragmentShader);
+  const char* defines = variant == GLES2_SHADER_NO_ALPHA_TEST ? "#define NO_ALPHA_TEST\n" : "";
+  vs = compile_shader(GL_VERTEX_SHADER, "", kVertexShader);
+  fs = compile_shader(GL_FRAGMENT_SHADER, defines, kFragmentShader);
   if (!vs || !fs) {
     if (vs) glDeleteShader(vs);
     if (fs) glDeleteShader(fs);
@@ -111,6 +112,11 @@ int gles2_shaders_init(Gles2Program* prog) {
   }
 
   p = glCreateProgram();
+  if (!p) {
+    glDeleteShader(vs);
+    glDeleteShader(fs);
+    return 0;
+  }
   glAttachShader(p, vs);
   glAttachShader(p, fs);
   glBindAttribLocation(p, 0, "a_pos");
@@ -137,8 +143,10 @@ int gles2_shaders_init(Gles2Program* prog) {
   prog->u_tex_enabled = glGetUniformLocation(p, "u_tex_enabled");
   prog->u_texgen_enabled = glGetUniformLocation(p, "u_texgen_enabled");
   prog->u_tex_env_mode = glGetUniformLocation(p, "u_tex_env_mode");
-  prog->u_alpha_test = glGetUniformLocation(p, "u_alpha_test");
-  prog->u_alpha_ref = glGetUniformLocation(p, "u_alpha_ref");
+  if (variant == GLES2_SHADER_GENERAL) {
+    prog->u_alpha_test = glGetUniformLocation(p, "u_alpha_test");
+    prog->u_alpha_ref = glGetUniformLocation(p, "u_alpha_ref");
+  }
   prog->u_fog_enabled = glGetUniformLocation(p, "u_fog_enabled");
   prog->u_fog_color = glGetUniformLocation(p, "u_fog_color");
   prog->u_fog_density = glGetUniformLocation(p, "u_fog_density");

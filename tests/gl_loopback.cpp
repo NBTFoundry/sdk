@@ -196,9 +196,13 @@ void check_streamed_state() {
 
 uint32_t draw_legacy_quad(bool stream) {
   nbt_glBegin(GL_TRIANGLE_STRIP);
+  nbt_glTexCoord2f(0.0f, 0.0f);
   nbt_glVertex2f(-0.75f, -0.25f);
+  nbt_glTexCoord2f(1.0f, 0.0f);
   nbt_glVertex2f(-0.25f, -0.25f);
+  nbt_glTexCoord2f(0.0f, 1.0f);
   nbt_glVertex2f(-0.75f, 0.25f);
+  nbt_glTexCoord2f(1.0f, 1.0f);
   nbt_glVertex2f(-0.25f, 0.25f);
   nbt_glEnd();
   return flush(stream);
@@ -213,6 +217,8 @@ void check_legacy_uniforms(bool stream) {
   gles2_mat_reset();
   gles2_set_gamma(1.0f);
   nbt_glColor3f(0.5f, 0.25f, 0.125f);
+  nbt_glEnable(GL_ALPHA_TEST);
+  nbt_glAlphaFunc(GL_GEQUAL, 0.5f);
   for (GLuint i = 0; i < 3; ++i) glEnableVertexAttribArray(i);
   flush(stream);
   nbtgl_fn.Viewport(0, 0, kWidth, kHeight);
@@ -255,7 +261,66 @@ void check_legacy_uniforms(bool stream) {
   CHECK(read_pixel(kWidth / 4, kHeight / 2) == left);
   CHECK(nbtgl_fn.GetError() == GL_NO_ERROR);
   gles2_batch_shutdown();
+  nbt_glDisable(GL_ALPHA_TEST);
   flush(stream);
+}
+
+void check_opaque_texture(bool stream) {
+  CHECK(gles2_batch_init());
+  gles2_mat_reset();
+  gles2_set_gamma(1.0f);
+  nbt_glColor3f(1.0f, 1.0f, 1.0f);
+  nbt_glEnable(GL_TEXTURE_2D);
+  nbt_glDisable(GL_ALPHA_TEST);
+  glDisable(GL_BLEND);
+  glActiveTexture(GL_TEXTURE0);
+  GLuint texture = 0;
+  glGenTextures(1, &texture);
+  glBindTexture(GL_TEXTURE_2D, texture);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  const unsigned char pixels[] = {255, 0, 0, 255, 0, 255, 0, 0};
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 2, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+  flush(stream);
+
+  nbtgl_fn.Viewport(0, 0, kWidth, kHeight);
+  nbtgl_fn.ClearColor(0, 0, 1, 1);
+  nbtgl_fn.Clear(GL_COLOR_BUFFER_BIT);
+  draw_legacy_quad(stream);
+  GLint opaque = 0;
+  nbtgl_fn.GetIntegerv(GL_CURRENT_PROGRAM, &opaque);
+  CHECK(opaque != 0);
+  CHECK(read_pixel(kWidth / 5, kHeight / 2) == (Pixel{255, 0, 0}));
+  CHECK(read_pixel(kWidth * 3 / 10, kHeight / 2) == (Pixel{0, 255, 0}));
+
+  nbt_glEnable(GL_ALPHA_TEST);
+  nbt_glAlphaFunc(GL_GEQUAL, 0.5f);
+  nbtgl_fn.Clear(GL_COLOR_BUFFER_BIT);
+  draw_legacy_quad(stream);
+  GLint masked = 0;
+  nbtgl_fn.GetIntegerv(GL_CURRENT_PROGRAM, &masked);
+  CHECK(masked != 0 && masked != opaque);
+  CHECK(read_pixel(kWidth / 5, kHeight / 2) == (Pixel{255, 0, 0}));
+  CHECK(read_pixel(kWidth * 3 / 10, kHeight / 2) == (Pixel{0, 0, 255}));
+
+  nbt_glDisable(GL_ALPHA_TEST);
+  draw_legacy_quad(stream);
+  CHECK(read_pixel(kWidth * 3 / 10, kHeight / 2) == (Pixel{0, 255, 0}));
+
+  gles2_set_gamma(1.15f);
+  draw_legacy_quad(stream);
+  GLint gamma_program = 0;
+  nbtgl_fn.GetIntegerv(GL_CURRENT_PROGRAM, &gamma_program);
+  CHECK(gamma_program == opaque);
+  gles2_set_gamma(1.0f);
+
+  nbt_glDisable(GL_TEXTURE_2D);
+  glDeleteTextures(1, &texture);
+  gles2_batch_shutdown();
+  flush(stream);
+  CHECK(nbtgl_fn.GetError() == GL_NO_ERROR);
 }
 
 /* A frame red above, blue below, stretched over the display at each
@@ -347,6 +412,7 @@ int main() {
   CHECK(direct.error == GL_NO_ERROR);
   CHECK(turned());
   check_legacy_uniforms(false);
+  check_opaque_texture(false);
 
   arena = static_cast<uint8_t*>(calloc(1, kArenaBytes));
   CHECK(arena != NULL);
@@ -362,6 +428,7 @@ int main() {
   CHECK(streamed.background == direct.background);
   CHECK(streamed.error == GL_NO_ERROR);
   check_legacy_uniforms(true);
+  check_opaque_texture(true);
   printf("stream: %d batches, %d refused\n", runs, failed_runs);
   CHECK(runs > 0);
   CHECK(failed_runs == 0);

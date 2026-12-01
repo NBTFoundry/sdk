@@ -28,9 +28,13 @@ typedef struct {
   float alpha_ref, fog_color[4], fog_density, gamma;
 } UniformCache;
 
-static Gles2Program g_prog;
-static int g_prog_ready = 0;
-static UniformCache g_uniforms;
+typedef struct {
+  Gles2Program shader;
+  UniformCache uniforms;
+} BatchProgram;
+
+static BatchProgram g_general;
+static BatchProgram g_no_alpha_test;
 
 static BatchVertex* g_verts = NULL;
 static size_t g_verts_cap = 0;
@@ -86,67 +90,78 @@ static int compute_alpha_mode(void) {
 }
 
 static int ensure_shader(void) {
-  if (!g_prog_ready) {
-    g_prog_ready = gles2_shaders_init(&g_prog);
+  if (!g_general.shader.program) {
+    if (!gles2_shaders_init(&g_general.shader, GLES2_SHADER_GENERAL)) return 0;
+    // Drivers that reject the specialized shader can run every draw on the general one.
+    gles2_shaders_init(&g_no_alpha_test.shader, GLES2_SHADER_NO_ALPHA_TEST);
   }
-  return g_prog_ready;
+  return 1;
 }
 
 int gles2_batch_init(void) {
   return ensure_shader();
 }
 
-static int remember_floats(float* saved, const float* value, size_t count) {
+static int remember_floats(int valid, float* saved, const float* value, size_t count) {
   const size_t bytes = count * sizeof(*saved);
-  if (g_uniforms.valid && memcmp(saved, value, bytes) == 0) return 0;
+  if (valid && memcmp(saved, value, bytes) == 0) return 0;
   memcpy(saved, value, bytes);
   return 1;
 }
 
-static void upload_matrix(GLint loc, float* saved, const float* value) {
-  if (remember_floats(saved, value, 16)) glUniformMatrix4fv(loc, 1, GL_FALSE, value);
+static void upload_matrix(int valid, GLint loc, float* saved, const float* value) {
+  if (remember_floats(valid, saved, value, 16)) glUniformMatrix4fv(loc, 1, GL_FALSE, value);
 }
 
-static void upload_int(GLint loc, GLint* saved, GLint value) {
-  if (g_uniforms.valid && *saved == value) return;
+static void upload_int(int valid, GLint loc, GLint* saved, GLint value) {
+  if (valid && *saved == value) return;
   *saved = value;
   glUniform1i(loc, value);
 }
 
-static void upload_float(GLint loc, float* saved, float value) {
-  if (remember_floats(saved, &value, 1)) glUniform1f(loc, value);
+static void upload_float(int valid, GLint loc, float* saved, float value) {
+  if (remember_floats(valid, saved, &value, 1)) glUniform1f(loc, value);
 }
 
 static int upload_uniforms(void) {
   if (!ensure_shader()) return 0;
-  /* The uniforms belong to our program. Other draws can change the binding. */
-  glUseProgram(g_prog.program);
+
+  const int alpha = compute_alpha_mode();
+  // A shader without discard lets the GPU do opaque depth processing earlier.
+  const int no_alpha_test = g_no_alpha_test.shader.program && alpha == 0;
+  BatchProgram* batch = no_alpha_test ? &g_no_alpha_test : &g_general;
+  const Gles2Program* prog = &batch->shader;
+  UniformCache* cache = &batch->uniforms;
+  const int valid = cache->valid;
+  glUseProgram(prog->program);
 
   const float* projection = gles2_mat_top(NBT_GL_PROJECTION);
   const float* modelview = gles2_mat_top(NBT_GL_MODELVIEW);
-  const int projection_changed = remember_floats(g_uniforms.projection, projection, 16);
-  const int modelview_changed = remember_floats(g_uniforms.modelview, modelview, 16);
+  const int projection_changed = remember_floats(valid, cache->projection, projection, 16);
+  const int modelview_changed = remember_floats(valid, cache->modelview, modelview, 16);
   if (projection_changed || modelview_changed) {
     float mvp[16];
     gles2_mat_mul(mvp, projection, modelview);
-    upload_matrix(g_prog.u_mvp, g_uniforms.mvp, mvp);
+    upload_matrix(valid, prog->u_mvp, cache->mvp, mvp);
   }
-  if (modelview_changed) glUniformMatrix4fv(g_prog.u_mv, 1, GL_FALSE, modelview);
-  upload_matrix(g_prog.u_texmat, g_uniforms.texture, gles2_mat_top(NBT_GL_TEXTURE));
 
-  if (!g_uniforms.valid) glUniform1i(g_prog.u_tex, 0);
-  upload_int(g_prog.u_tex_enabled, &g_uniforms.tex_enabled, g_tex_enabled != 0);
-  upload_int(g_prog.u_texgen_enabled, &g_uniforms.texgen_enabled, (g_texgen_bits & 7) == 7);
-  upload_int(g_prog.u_tex_env_mode, &g_uniforms.tex_env_mode, compute_tex_env_mode());
-  upload_int(g_prog.u_alpha_test, &g_uniforms.alpha_test, compute_alpha_mode());
-  upload_float(g_prog.u_alpha_ref, &g_uniforms.alpha_ref, g_alpha_ref);
-  upload_int(g_prog.u_fog_enabled, &g_uniforms.fog_enabled, g_fog_enabled != 0);
-  if (remember_floats(g_uniforms.fog_color, g_fog_color, 4)) {
-    glUniform4fv(g_prog.u_fog_color, 1, g_fog_color);
+  if (!valid) glUniform1i(prog->u_tex, 0);
+  if (modelview_changed) glUniformMatrix4fv(prog->u_mv, 1, GL_FALSE, modelview);
+  upload_matrix(valid, prog->u_texmat, cache->texture, gles2_mat_top(NBT_GL_TEXTURE));
+  upload_int(valid, prog->u_tex_enabled, &cache->tex_enabled, g_tex_enabled != 0);
+  upload_int(valid, prog->u_texgen_enabled, &cache->texgen_enabled, (g_texgen_bits & 7) == 7);
+  upload_int(valid, prog->u_tex_env_mode, &cache->tex_env_mode, compute_tex_env_mode());
+  if (!no_alpha_test) {
+    upload_int(valid, prog->u_alpha_test, &cache->alpha_test, alpha);
+    upload_float(valid, prog->u_alpha_ref, &cache->alpha_ref, g_alpha_ref);
   }
-  upload_float(g_prog.u_fog_density, &g_uniforms.fog_density, g_fog_density);
-  upload_float(g_prog.u_gamma, &g_uniforms.gamma, g_gamma);
-  g_uniforms.valid = 1;
+  upload_int(valid, prog->u_fog_enabled, &cache->fog_enabled, g_fog_enabled != 0);
+  if (remember_floats(valid, cache->fog_color, g_fog_color, 4)) {
+    glUniform4fv(prog->u_fog_color, 1, g_fog_color);
+  }
+  upload_float(valid, prog->u_fog_density, &cache->fog_density, g_fog_density);
+  upload_float(valid, prog->u_gamma, &cache->gamma, g_gamma);
+  cache->valid = 1;
   return 1;
 }
 
@@ -622,9 +637,9 @@ void nbt_glScissor(GLint x, GLint y, GLsizei w, GLsizei h) {
 }
 
 void gles2_batch_shutdown(void) {
-  gles2_shaders_destroy(&g_prog);
-  g_prog_ready = 0;
-  g_uniforms.valid = 0;
+  gles2_shaders_destroy(&g_general.shader);
+  gles2_shaders_destroy(&g_no_alpha_test.shader);
+  g_general.uniforms.valid = g_no_alpha_test.uniforms.valid = 0;
   free(g_verts);
   g_verts = NULL;
   g_verts_cap = g_verts_count = 0;

@@ -13,12 +13,6 @@ static volatile uint8_t* arena;
 static int (*run_commands)(uint32_t bytes);
 static uint32_t used; /* bytes written in the command area */
 
-void nbtgl_attach(volatile uint8_t* a, int (*run)(uint32_t bytes)) {
-  arena = a;
-  run_commands = run;
-  used = 0;
-}
-
 static int by_name(const void* key, const void* entry) {
   return strcmp((const char*)key, ((const struct nbtgl_entry*)entry)->name);
 }
@@ -38,7 +32,9 @@ uint32_t nbtgl_take(void) {
 uint32_t* nbtgl_begin(uint32_t id, uint64_t bytes) {
   bytes = NBTGL_PAD(bytes);
   if (!arena || bytes > NBTGL_CMD_SIZE) return NULL;
-  if (used + bytes > NBTGL_CMD_SIZE && run_commands) run_commands(nbtgl_take());
+  if (used + bytes > NBTGL_CMD_SIZE && run_commands && run_commands(nbtgl_take()) < 0) {
+    nbtgl_invalidate_state();
+  }
   uint32_t* w = (uint32_t*)(void*)(arena + NBTGL_CMD_OFF + used);
   w[0] = id << 16;
   return w;
@@ -58,7 +54,10 @@ void nbtgl_end(uint32_t* w, size_t at) {
 }
 
 const uint8_t* nbtgl_sync(void) {
-  if (!run_commands || run_commands(nbtgl_take()) < 0) return NULL;
+  if (!run_commands || run_commands(nbtgl_take()) < 0) {
+    nbtgl_invalidate_state();
+    return NULL;
+  }
   return (const uint8_t*)(arena + NBTGL_RESULT_OFF);
 }
 
@@ -72,7 +71,9 @@ static void send_words(uint32_t id, const uint32_t* args, size_t count) {
 
 /* --- tracked state --- */
 
-enum { kAttribs = NBTGL_ATTRIBS };
+/* Every GLES 2 context supports at least these slots. Calls beyond them
+ * still travel to the runner, where the driver can validate them. */
+enum { kAttribs = NBTGL_ATTRIBS, kGuaranteedAttribs = 8, kGuaranteedTextureUnits = 8 };
 static struct {
   int enabled, client;
   GLint size;
@@ -83,6 +84,24 @@ static struct {
 } attribs[kAttribs];
 static GLuint array_buffer, element_buffer;
 static GLint unpack_alignment = 4, pack_alignment = 4;
+static unsigned attrib_known, caps_known, caps_enabled;
+static GLenum active_texture;
+/* Source RGB, destination RGB, source alpha, destination alpha. */
+static GLenum blend[4];
+static int blend_known;
+
+void nbtgl_attach(volatile uint8_t* a, int (*run)(uint32_t bytes)) {
+  arena = a;
+  run_commands = run;
+  used = 0;
+  nbtgl_invalidate_state();
+}
+
+void nbtgl_invalidate_state(void) {
+  attrib_known = caps_known = caps_enabled = 0;
+  active_texture = 0;
+  blend_known = 0;
+}
 
 void nbtgl_track_glBindBuffer(GLenum target, GLuint buffer) {
   if (target == GL_ARRAY_BUFFER) array_buffer = buffer;
@@ -99,11 +118,89 @@ void nbtgl_track_glPixelStorei(GLenum pname, GLint param) {
   if (pname == GL_UNPACK_ALIGNMENT) unpack_alignment = param;
   if (pname == GL_PACK_ALIGNMENT) pack_alignment = param;
 }
-void nbtgl_track_glEnableVertexAttribArray(GLuint index) {
-  if (index < kAttribs) attribs[index].enabled = 1;
+
+static int set_attrib_enabled(GLuint index, int enabled) {
+  if (index >= kAttribs) return 0;
+  const unsigned bit = 1u << index;
+  const int redundant = index < kGuaranteedAttribs && (attrib_known & bit) &&
+                        attribs[index].enabled == enabled;
+  attrib_known |= bit;
+  attribs[index].enabled = enabled;
+  return redundant;
 }
-void nbtgl_track_glDisableVertexAttribArray(GLuint index) {
-  if (index < kAttribs) attribs[index].enabled = 0;
+
+int nbtgl_redundant_glEnableVertexAttribArray(GLuint index) { return set_attrib_enabled(index, 1); }
+int nbtgl_redundant_glDisableVertexAttribArray(GLuint index) { return set_attrib_enabled(index, 0); }
+
+int nbtgl_cached_attrib_enabled(GLuint index, GLenum pname, GLint* out) {
+  if (!out || pname != GL_VERTEX_ATTRIB_ARRAY_ENABLED || index >= kGuaranteedAttribs ||
+      !(attrib_known & (1u << index))) return 0;
+  *out = attribs[index].enabled;
+  return 1;
+}
+
+static unsigned cap_bit(GLenum cap) {
+  switch (cap) {
+    case GL_BLEND: return 1u << 0;
+    case GL_DEPTH_TEST: return 1u << 1;
+    case GL_SCISSOR_TEST: return 1u << 2;
+    case GL_CULL_FACE: return 1u << 3;
+    default: return 0;
+  }
+}
+
+static int set_cap_enabled(GLenum cap, int enabled) {
+  const unsigned bit = cap_bit(cap);
+  const unsigned next = enabled ? caps_enabled | bit : caps_enabled & ~bit;
+  const int redundant = (caps_known & bit) && caps_enabled == next;
+  caps_enabled = next;
+  caps_known |= bit;
+  return redundant;
+}
+
+int nbtgl_redundant_glEnable(GLenum cap) { return set_cap_enabled(cap, 1); }
+int nbtgl_redundant_glDisable(GLenum cap) { return set_cap_enabled(cap, 0); }
+
+int nbtgl_cached_is_enabled(GLenum cap, GLboolean* out) {
+  const unsigned bit = cap_bit(cap);
+  if (!(caps_known & bit)) return 0;
+  *out = (caps_enabled & bit) != 0;
+  return 1;
+}
+
+int nbtgl_redundant_glActiveTexture(GLenum texture) {
+  if (texture < GL_TEXTURE0 || texture >= GL_TEXTURE0 + kGuaranteedTextureUnits) {
+    active_texture = 0;
+    return 0;
+  }
+  const int redundant = active_texture == texture;
+  active_texture = texture;
+  return redundant;
+}
+
+/* Common factors that are legal in every argument position. The driver
+ * still receives and validates other combinations. */
+static int simple_blend_factor(GLenum factor) {
+  return factor == GL_ZERO || factor == GL_ONE || factor == GL_SRC_ALPHA ||
+         factor == GL_ONE_MINUS_SRC_ALPHA;
+}
+
+int nbtgl_redundant_glBlendFuncSeparate(GLenum src_rgb, GLenum dst_rgb, GLenum src_alpha,
+                                       GLenum dst_alpha) {
+  if (!simple_blend_factor(src_rgb) || !simple_blend_factor(dst_rgb) ||
+      !simple_blend_factor(src_alpha) || !simple_blend_factor(dst_alpha)) {
+    blend_known = 0;
+    return 0;
+  }
+  const GLenum next[] = {src_rgb, dst_rgb, src_alpha, dst_alpha};
+  const int redundant = blend_known && memcmp(blend, next, sizeof(blend)) == 0;
+  memcpy(blend, next, sizeof(blend));
+  blend_known = 1;
+  return redundant;
+}
+
+int nbtgl_redundant_glBlendFunc(GLenum src, GLenum dst) {
+  return nbtgl_redundant_glBlendFuncSeparate(src, dst, src, dst);
 }
 
 /* --- vertex data: client arrays travel with each draw --- */
@@ -240,6 +337,18 @@ static void get_values(uint32_t id, GLenum pname, void* out, size_t elem) {
 }
 
 void nbtgl_special_glGetIntegerv(GLenum pname, GLint* data) {
+  if (data && active_texture && pname == GL_ACTIVE_TEXTURE) {
+    *data = (GLint)active_texture;
+    return;
+  }
+  if (data && blend_known) {
+    switch (pname) {
+      case GL_BLEND_SRC_RGB: *data = (GLint)blend[0]; return;
+      case GL_BLEND_DST_RGB: *data = (GLint)blend[1]; return;
+      case GL_BLEND_SRC_ALPHA: *data = (GLint)blend[2]; return;
+      case GL_BLEND_DST_ALPHA: *data = (GLint)blend[3]; return;
+    }
+  }
   get_values(NBTGL_ID_glGetIntegerv, pname, data, sizeof(*data));
 }
 void nbtgl_special_glGetFloatv(GLenum pname, GLfloat* data) {

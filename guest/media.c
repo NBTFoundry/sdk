@@ -27,7 +27,9 @@ static int32_t g_video_open(int32_t surface_id, int32_t* width, int32_t* height)
   return 0;
 }
 static void g_video_swap(void) {
-  guest_call(NBT_GUEST_VIDEO_SWAP, (int32_t)nbtgl_take(), 0, NULL, 0, NULL, 0);
+  if (guest_call(NBT_GUEST_VIDEO_SWAP, (int32_t)nbtgl_take(), 0, NULL, 0, NULL, 0) < 0) {
+    nbtgl_invalidate_state();
+  }
 }
 static void g_video_close(void) {
   nbtgl_take(); /* unrun commands of a closed context: dropped */

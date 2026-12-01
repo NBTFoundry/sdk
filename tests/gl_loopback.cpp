@@ -103,11 +103,18 @@ Scene draw(bool stream) {
   for (int frame = 0; frame < 3; ++frame) {
     video.upload(image, 256, 224, 512, kRgb565);
     video.draw(kWidth, kHeight, options);
+    const int before_overlay = runs;
     overlay.begin(kWidth, kHeight);
     overlay.box(20, 20, 100, 40, 0x00ff00ffu);
     overlay.text(20, 100, 4, "H", 0xffffffffu);
     overlay.end();
-    if (stream) run(nbtgl_take());
+    if (stream) {
+      if (frame == 2) {
+        printf("stream: %d synchronous queries for a steady overlay frame\n", runs - before_overlay);
+        CHECK(runs - before_overlay == 4);
+      }
+      run(nbtgl_take());
+    }
   }
   nbtgl_fn.Finish();
   Scene s;
@@ -129,6 +136,64 @@ uint32_t flush(bool stream) {
   return bytes;
 }
 
+void check_streamed_state() {
+  const int before = runs;
+  CHECK(glIsEnabled(GL_BLEND) == nbtgl_fn.IsEnabled(GL_BLEND));
+  CHECK(runs == before + 1);
+
+  glEnable(GL_BLEND);
+  glEnable(GL_BLEND);
+  CHECK(glIsEnabled(GL_BLEND) == GL_TRUE);
+  CHECK(runs == before + 1);
+  CHECK(flush(true) == 2 * sizeof(uint32_t));
+  CHECK(nbtgl_fn.IsEnabled(GL_BLEND) == GL_TRUE);
+  glDisable(GL_BLEND);
+  CHECK(glIsEnabled(GL_BLEND) == GL_FALSE);
+
+  GLint value = -1;
+  glEnableVertexAttribArray(0);
+  glEnableVertexAttribArray(0);
+  glGetVertexAttribiv(0, GL_VERTEX_ATTRIB_ARRAY_ENABLED, &value);
+  CHECK(value == GL_TRUE);
+  const int before_flush = runs;
+  CHECK(flush(true) == 4 * sizeof(uint32_t)); // blend disable and attribute enable
+  CHECK(runs == before_flush + 1);
+  nbtgl_fn.GetVertexAttribiv(0, GL_VERTEX_ATTRIB_ARRAY_ENABLED, &value);
+  CHECK(value == GL_TRUE);
+  glDisableVertexAttribArray(0);
+
+  const int before_queries = runs;
+  glActiveTexture(GL_TEXTURE1);
+  glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+  glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+  glGetIntegerv(GL_ACTIVE_TEXTURE, &value);
+  CHECK(value == GL_TEXTURE1);
+  glGetIntegerv(GL_BLEND_SRC_ALPHA, &value);
+  CHECK(value == GL_SRC_ALPHA);
+  glGetIntegerv(GL_BLEND_DST_RGB, &value);
+  CHECK(value == GL_ONE_MINUS_SRC_ALPHA);
+  CHECK(runs == before_queries);
+  CHECK(flush(true) == 7 * sizeof(uint32_t)); // attribute disable, active texture and blend func
+  nbtgl_fn.GetIntegerv(GL_BLEND_DST_RGB, &value);
+  CHECK(value == GL_ONE_MINUS_SRC_ALPHA);
+
+  glBlendFunc(GL_ONE_MINUS_DST_ALPHA, GL_ONE);
+  glGetIntegerv(GL_BLEND_SRC_RGB, &value);
+  CHECK(value == GL_ONE_MINUS_DST_ALPHA);
+  glEnable(GL_TEXTURE_2D);
+  CHECK(glGetError() == GL_INVALID_ENUM);
+  glActiveTexture(GL_TEXTURE0);
+  glBlendFunc(GL_ONE, GL_ZERO);
+  flush(true);
+
+  // A new connection must read the state of its context before assuming any value.
+  nbtgl_attach(arena, run);
+  nbtgl_fn.Enable(GL_BLEND);
+  CHECK(glIsEnabled(GL_BLEND) == GL_TRUE);
+  glDisable(GL_BLEND);
+  flush(true);
+}
+
 uint32_t draw_legacy_quad(bool stream) {
   nbt_glBegin(GL_TRIANGLE_STRIP);
   nbt_glVertex2f(-0.75f, -0.25f);
@@ -148,6 +213,8 @@ void check_legacy_uniforms(bool stream) {
   gles2_mat_reset();
   gles2_set_gamma(1.0f);
   nbt_glColor3f(0.5f, 0.25f, 0.125f);
+  for (GLuint i = 0; i < 3; ++i) glEnableVertexAttribArray(i);
+  flush(stream);
   nbtgl_fn.Viewport(0, 0, kWidth, kHeight);
   nbtgl_fn.ClearColor(0, 0, 0, 1);
   nbtgl_fn.Clear(GL_COLOR_BUFFER_BIT);
@@ -286,6 +353,7 @@ int main() {
   if (!arena) return 1;
   nbtgl_attach(arena, run);
   point_front_end(nbtgl_proc);
+  check_streamed_state();
   const Scene streamed = draw(true);
   print("stream", streamed);
   CHECK(streamed.frame == direct.frame);

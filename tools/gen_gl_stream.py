@@ -33,8 +33,10 @@ SPECIAL = {
 GUEST_ONLY = {"glGetVertexAttribPointerv", "glGetUniformfv", "glGetUniformiv"}
 # State the hand-written commands need: the guest records it before encoding
 # (nbtgl_track_*), the runner after executing.
-GUEST_TRACKED = {"glBindBuffer", "glDeleteBuffers", "glPixelStorei", "glEnableVertexAttribArray",
-                 "glDisableVertexAttribArray"}
+GUEST_TRACKED = {"glBindBuffer", "glDeleteBuffers", "glPixelStorei"}
+# These setters can skip the command when the guest already knows its value.
+GUEST_FILTERED = {"glEnable", "glDisable", "glEnableVertexAttribArray", "glDisableVertexAttribArray",
+                  "glActiveTexture", "glBlendFunc", "glBlendFuncSeparate"}
 RUNNER_TRACKED = {"glEnableVertexAttribArray", "glDisableVertexAttribArray"}
 # COMPSIZE(pname) parameters that are always one value in OpenGL ES 2.0.
 ONE_VALUE = {"glGetBufferParameteriv", "glGetFramebufferAttachmentParameteriv", "glGetProgramiv",
@@ -94,6 +96,12 @@ def encoder(cmd, s):
     b = []
     if cmd.name in GUEST_TRACKED:
         b.append("  nbtgl_track_%s(%s);" % (cmd.name, cmd.args()))
+    if cmd.name in GUEST_FILTERED:
+        b.append("  if (nbtgl_redundant_%s(%s)) return;" % (cmd.name, cmd.args()))
+    if cmd.name == "glIsEnabled":
+        b += ["  GLboolean cached;", "  if (nbtgl_cached_is_enabled(cap, &cached)) return cached;"]
+    if cmd.name == "glGetVertexAttribiv":
+        b.append("  if (nbtgl_cached_attrib_enabled(index, pname, params)) return;")
     b.append("  const uint64_t nbt_bytes = %d * 4%s;" % (
         1 + len(s.scalars) + len(s.outs), "".join(" + 4 + NBTGL_PAD(%s)" % s.bytes_of(p) for p in s.ins)))
     b.append("  uint32_t* nbt_w = nbtgl_begin(%s, nbt_bytes);" % ident(cmd))
@@ -197,6 +205,8 @@ def generate(commands):
         s = Shape(c)
         if c.name in GUEST_TRACKED:
             enc.append("void nbtgl_track_%s(%s);" % (c.name, c.decl()))
+        if c.name in GUEST_FILTERED:
+            enc.append("int nbtgl_redundant_%s(%s);" % (c.name, c.decl()))
         if c.name in RUNNER_TRACKED:
             dec.append("void nbtgl_track_%s(%s);" % (c.name, c.decl()))
         enc.append(encoder(c, s))

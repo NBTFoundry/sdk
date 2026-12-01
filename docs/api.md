@@ -312,6 +312,15 @@ The driver sees "phone screen" before install.
 - The service has the page when the application declares one; the phone shows
   it while that process runs.
 
+## MOST — `nbt/most_wire.h`, bridge 1.2
+
+With capability `most` (and a signed `bridge-most` policy), NBT Manager runs
+one MOST client for the application and relays its messages over the
+datagram socket `NBT_MOST_FD`: one record per datagram (STATE, REGISTRY,
+MESSAGE, RESULT from the host; SEND to it). `nbt/most_wire.h` decodes and
+encodes them (`src/readers/most_wire.cpp`, the manager's own codec, READERS).
+The contract is NBT Manager's `docs/most-bridge.md`.
+
 ## Other programs — `nbt/app/child.hpp`, `nbt/app/payload.h`
 
 An application may start the head unit's tools, or a companion program it

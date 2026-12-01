@@ -17,6 +17,8 @@ same code. Change them in the manager first, then copy them here.
   src/readers/gamepad_input.cpp       src/sdk/gamepad_input.cpp
   include/nbt/bridge_hold.h           include/nbt/bridge_hold.h
   src/readers/bridge_hold.cpp         src/sdk/bridge_hold.cpp
+  include/nbt/most_wire.h             include/nbt/most_wire.h
+  src/readers/most_wire.cpp           src/sdk/most_wire.cpp
 
 Check that they match:
 

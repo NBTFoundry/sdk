@@ -74,7 +74,9 @@ READER_FILES := \
 	include/nbt/diag_wire.h:include/nbt/diag_wire.h \
 	src/readers/diag_wire.cpp:src/sdk/diag_wire.cpp \
 	include/nbt/companion_wire.h:include/nbt/companion_wire.h \
-	src/readers/companion_wire.cpp:src/sdk/companion_wire.cpp
+	src/readers/companion_wire.cpp:src/sdk/companion_wire.cpp \
+	include/nbt/most_wire.h:include/nbt/most_wire.h \
+	src/readers/most_wire.cpp:src/sdk/most_wire.cpp
 
 SDK_SRC := $(sort $(wildcard src/*.cpp src/*.c src/readers/*.cpp))
 MIXER_SRC := mixer/audio_mixer.cpp

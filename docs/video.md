@@ -27,17 +27,26 @@ switch (video.decode(au, size)) {
   on the program's LayerManager surface. No picture passes through the
   program; the client libraries are the car's, opened at run time.
 - **A channel of its own.** The access units go to the pipeline's push input
-  as QNX messages on `/dev/name/local/nbt-video-<pid>-<n>`, from the
-  caller's buffer (no copy). Nothing is shared with CarPlay's `mdev`.
+  as QNX messages on `/dev/name/local/nbt-video-<pid>-<n>`. Nothing is
+  shared with CarPlay's `mdev`.
+- **The caller never waits on the head unit.** The input answers a send only
+  once it has queued the record, and a stalled input holds a send for
+  seconds (it releases one only when it gets to it): `decode()` copies the
+  access unit into a ring of six reused buffers and returns; the decoder's
+  own thread sends them. A full ring is `kBusy`.
 - **Live video.** Each picture is shown as it is decoded (the decoder's
   low-latency mode, no prefetch, no cadence or media clock in the writer);
-  the input holds at most 8 pictures. A send waits at most 100 ms
-  (`set_send_timeout_ms`): an access unit not taken in time is dropped, and
-  every following one until the next IDR picture, so no damaged picture is
-  shown and no delay builds up.
+  the input holds at most 8 pictures. After 100 ms (`set_send_timeout_ms`)
+  a send asks the input to give it up: an access unit not taken in time is
+  dropped, and every following one until the next IDR picture, so no damaged
+  picture is shown and no delay builds up.
+- **Normal speed before the input.** The context's speed is set to 1000
+  before the input is attached: at 0 the input stays buffering, taking
+  records until its queue is full and never playing them (car, video-probe
+  0.0.1). mm-renderer's events (state, speed, errors) go to the log.
 - **Parameter sets** from the stream or `set_parameter_sets()` go to the
   decoder as its configuration, and in front of an IDR picture that lacks
-  them (the same message, still no copy of the picture).
+  them.
 
 ## Placement
 

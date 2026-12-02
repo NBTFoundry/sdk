@@ -80,6 +80,7 @@ struct MmrApi {
   int (*stop)(void*);
   int (*speed_set)(void*, unsigned);
   const uint32_t* (*error_info)(void*); /* its first field: the error code */
+  const int* (*event_get)(void*);       /* its first fields: type, state, speed */
   void* (*dict_new)();
   void* (*dict_set)(void*, const char*, const char*);
   bool ready;
@@ -128,7 +129,8 @@ void load_mmr() {
             find(client, "mmr_play", &a.play) && find(client, "mmr_stop", &a.stop) &&
             find(client, "mmr_error_info", &a.error_info) &&
             find(strm, "strm_dict_new", &a.dict_new) && find(strm, "strm_dict_set", &a.dict_set);
-  (void)find(client, "mmr_speed_set", &a.speed_set); /* optional */
+  a.ready = a.ready && find(client, "mmr_speed_set", &a.speed_set);
+  (void)find(client, "mmr_event_get", &a.event_get); /* diagnostics only */
   if (!a.ready) log_info("video: the mm-renderer client lacks a function");
 }
 
@@ -146,9 +148,14 @@ unsigned g_sequence = 0;
 MmrPipeline::MmrPipeline()
     : connection_(NULL), context_(NULL), screen_(NULL), window_(NULL), output_(-1), input_(-1) {
   name_[0] = 0;
+  memset(last_event_, 0, sizeof(last_event_));
+  pthread_mutex_init(&events_, NULL);
 }
 
-MmrPipeline::~MmrPipeline() { close(); }
+MmrPipeline::~MmrPipeline() {
+  close();
+  pthread_mutex_destroy(&events_);
+}
 
 /* The window the screen writer's window joins (its group), on the surface:
  * posted once, then hidden, as CarPlay's. */
@@ -244,9 +251,15 @@ bool MmrPipeline::open(const char* mdev_path, const VideoStream& stream,
   output_ = ok ? g_mmr.output_attach(context_, out_url, "video") : -1;
   ok = output_ >= 0 &&
        g_mmr.output_parameters(context_, static_cast<unsigned>(output_), dict(kWriter)) == 0;
+  /* Normal speed before the input: the track engine takes the context's
+   * speed when the input is attached, and at 0 the streamer stays in its
+   * buffering state, taking records until its queue is full and never
+   * playing them (car, video-probe 0.0.1, 2 Dec). */
+  const int seeded = ok ? g_mmr.speed_set(context_, 1000) : -1;
+  if (ok && seeded != 0) log_info("video: speed before the input: %d", seeded);
   input_ = ok ? g_mmr.input_attach(context_, in_url, "track") : -1;
   ok = input_ >= 0 && g_mmr.input_parameters(context_, dict(kDecoder)) == 0;
-  if (ok && g_mmr.speed_set) (void)g_mmr.speed_set(context_, 1000);
+  if (ok) (void)g_mmr.speed_set(context_, 1000);
   ok = ok && g_mmr.play(context_) == 0;
   if (!ok) {
     const uint32_t* error = g_mmr.error_info(context_);
@@ -258,7 +271,20 @@ bool MmrPipeline::open(const char* mdev_path, const VideoStream& stream,
   return true;
 }
 
+void MmrPipeline::log_events() {
+  pthread_mutex_lock(&events_);
+  for (int n = 0; context_ && g_mmr.event_get && n < 16; ++n) {
+    const int* event = g_mmr.event_get(context_);
+    if (!event || event[0] == 0) break; /* none waiting */
+    if (memcmp(event, last_event_, sizeof(last_event_)) == 0) continue;
+    memcpy(last_event_, event, sizeof(last_event_));
+    log_info("video: mm-renderer event %d, state %d, speed %d", event[0], event[1], event[2]);
+  }
+  pthread_mutex_unlock(&events_);
+}
+
 void MmrPipeline::close() {
+  pthread_mutex_lock(&events_);
   if (context_) {
     (void)g_mmr.stop(context_);
     if (input_ >= 0) (void)g_mmr.input_detach(context_);
@@ -270,6 +296,7 @@ void MmrPipeline::close() {
   if (screen_) screen_destroy_context(static_cast<screen_context_t>(screen_));
   connection_ = context_ = screen_ = window_ = NULL;
   output_ = input_ = -1;
+  pthread_mutex_unlock(&events_);
 }
 
 }  // namespace app
@@ -285,6 +312,7 @@ MmrPipeline::MmrPipeline()
   name_[0] = 0;
 }
 MmrPipeline::~MmrPipeline() {}
+void MmrPipeline::log_events() {}
 bool MmrPipeline::open(const char*, const VideoStream&, const VideoPlacement&, unsigned) {
   return false;
 }

@@ -123,8 +123,8 @@ void test_decoder_gating() {
   VCHECK(d.decode(idr.data(), idr.size(), 1234) == VideoDecoder::kDecoded);
   VCHECK(!d.wants_keyframe());
   VCHECK(d.decode(p.data(), p.size(), 1250) == VideoDecoder::kDecoded);
+  d.close(); /* its sending thread done */
   VCHECK(d.stats().decoded == 2 && d.stats().skipped == 1 && d.stats().busy == 0);
-  d.close();
   VCHECK(d.decode(p.data(), p.size()) == VideoDecoder::kFailed);
   unsetenv("NBT_VIDEO_CAPTURE");
 
@@ -185,14 +185,26 @@ void test_clip() {
   for (size_t i = 5; i + 1 < starts.size(); ++i) { /* joined at the 6th picture */
     const VideoDecoder::Result r = d.decode(&clip[starts[i]], starts[i + 1] - starts[i]);
     VCHECK(r == (i < 30 ? VideoDecoder::kSkipped : VideoDecoder::kDecoded));
+    /* A live source: the next picture once this one is sent. */
+    for (int wait = 0; wait < 1000 && d.stats().queued; ++wait) usleep(1000);
   }
-  VCHECK(d.stats().skipped == 25 && d.stats().decoded == 30);
+  /* Faster than the sending thread: the ring fills, and what it cannot take
+   * is dropped until the next IDR picture. */
+  unsigned busy = 0;
+  for (int k = 0; k < 2; ++k) {
+    for (size_t i = 0; i + 1 < starts.size(); ++i) {
+      busy += d.decode(&clip[starts[i]], starts[i + 1] - starts[i]) == VideoDecoder::kBusy;
+    }
+  }
+  VCHECK(d.stats().busy == busy);
   d.close();
+  const nbt::app::VideoStats st = d.stats();
+  VCHECK(st.skipped >= 25 && st.decoded >= 30 && st.decoded + st.skipped + st.busy == 55 + 120);
   unsetenv("NBT_VIDEO_CAPTURE");
   const std::vector<Record> r = records(path);
   unlink(path);
-  /* reset, format, the IDR's parameter sets (config), 30 pictures */
-  VCHECK(r.size() == 3 + 30 && r[2].code == nbt::app::kMdevConfig);
+  /* reset, format, the IDR's parameter sets (config), the pictures taken */
+  VCHECK(r.size() == 3 + st.decoded && r[2].code == nbt::app::kMdevConfig);
   VCHECK(r[3].payload.size() == 8 + (starts[31] - starts[30]));
   ++g_run;
 }

@@ -8,6 +8,7 @@
  * own (NBT Manager's docs/head-unit-interfaces.md, "Video decoding"). Head
  * unit only; the client libraries are the car's, opened at run time. */
 
+#include <pthread.h>
 #include <stddef.h>
 
 #include "nbt/app/video_decoder.hpp"
@@ -23,6 +24,9 @@ class MmrPipeline {
   bool open(const char* mdev_path, const VideoStream& stream, const VideoPlacement& where,
             unsigned queue_capacity);
   void close();
+  /* Logs mm-renderer's events since the last call (its state, speed and
+   * errors, as numbers), each change once. Not while open() or close() runs. */
+  void log_events();
 
  private:
   MmrPipeline(const MmrPipeline&);
@@ -34,6 +38,8 @@ class MmrPipeline {
   void* screen_;
   void* window_;
   int output_, input_;
+  int last_event_[3];
+  pthread_mutex_t events_; /* log_events() from the sending thread, close() */
   char name_[48];
 };
 

@@ -19,8 +19,9 @@
  * that no damaged picture is ever shown. wants_keyframe() then says to ask
  * the source for one.
  *
- * One thread uses a decoder; it may block for up to `send_timeout_ms` per
- * access unit. */
+ * One thread uses a decoder, and never waits on the head unit: decode()
+ * copies the access unit for the decoder's own sending thread (the head
+ * unit's input may hold a send for seconds when it stalls). */
 
 #include <stddef.h>
 #include <stdint.h>
@@ -44,10 +45,12 @@ struct VideoPlacement {
 };
 
 struct VideoStats {
-  unsigned decoded;   /* access units the decoder took */
-  unsigned skipped;   /* dropped while waiting for an IDR picture */
-  unsigned busy;      /* not taken in time (each starts a wait for an IDR) */
+  unsigned decoded;    /* access units the decoder took */
+  unsigned skipped;    /* dropped while waiting for an IDR picture */
+  unsigned busy;       /* not taken in time (each starts a wait for an IDR) */
   unsigned max_send_us, last_send_us;
+  unsigned queued;     /* records waiting for the sending thread */
+  unsigned stalled_ms; /* how long the send under way has waited (0: none) */
 };
 
 class VideoDecoder {
@@ -72,16 +75,19 @@ class VideoDecoder {
    * carry them. Sent before the next IDR picture that lacks them. */
   bool set_parameter_sets(const uint8_t* annexb, size_t size);
 
-  /* One access unit, Annex B. `pts_us` 0: shown as soon as decoded. */
+  /* One access unit, Annex B. `pts_us` 0: shown as soon as decoded.
+   * kDecoded: handed to the decoder (its sending thread). */
   Result decode(const uint8_t* au, size_t size, uint64_t pts_us = 0);
 
   /* Since open() or a drop, until an IDR picture went to the decoder. */
   bool wants_keyframe() const { return state_ == kAwaitIdr; }
 
-  const VideoStats& stats() const { return stats_; }
+  /* Kept after close(). */
+  VideoStats stats() const;
   void close();
 
-  /* Per access unit; 100 ms by default. */
+  /* How long a send may wait before the decoder's input is asked to give
+   * it up; 100 ms by default. Before open(). */
   void set_send_timeout_ms(unsigned ms) { send_timeout_ms_ = ms; }
 
   enum { kParameterSetsMax = 512 };
@@ -89,8 +95,6 @@ class VideoDecoder {
  private:
   VideoDecoder(const VideoDecoder&);
   VideoDecoder& operator=(const VideoDecoder&);
-  Result send(const uint8_t* au, size_t size, uint64_t pts_us, bool prepend);
-
   enum State { kClosed, kAwaitIdr, kRunning };
   State state_;
   void* backend_;
@@ -98,7 +102,8 @@ class VideoDecoder {
   size_t sets_size_;
   bool sets_sent_;
   unsigned send_timeout_ms_;
-  VideoStats stats_;
+  unsigned skipped_;
+  VideoStats last_; /* the closed backend's */
 };
 
 }  // namespace app

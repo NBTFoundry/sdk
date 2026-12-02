@@ -104,7 +104,7 @@ int main(int argc, char** argv) {
     log_info("sound: no output");
   }
   const uint64_t start = monotonic_ms();
-  uint64_t report = start + 5000, retry = 0;
+  uint64_t report = start + 2000, retry = 0;
   unsigned shown = 0; /* pictures due since `start` */
   char status[64];
   while (!lc.stopping()) {
@@ -113,8 +113,10 @@ int main(int argc, char** argv) {
       open = decoder.open(stream, where);
       retry = now + 2000;
     }
-    /* Picture n at start + n/30 s exactly, the sound's timeline too. */
-    while (now >= start + static_cast<uint64_t>(shown) * 1000u / kFps) {
+    /* Picture n at start + n/30 s exactly, the sound's timeline too; a few
+     * at most per turn, so the heartbeat goes on whatever happens. */
+    for (int turn = 0; turn < 4 && now >= start + static_cast<uint64_t>(shown) * 1000u / kFps;
+         ++turn) {
       const unsigned i = (kFirstUnit + shown) % units;
       if (open && decoder.decode(nbt_video_clip + starts[i], starts[i + 1] - starts[i]) ==
                       VideoDecoder::kFailed) {
@@ -123,11 +125,12 @@ int main(int argc, char** argv) {
       ++shown;
     }
     if (now >= report) {
-      const nbt::app::VideoStats& s = decoder.stats();
-      log_info("decoder: %u taken, %u skipped, %u not in time, send %u us (longest %u), %u s",
-               s.decoded, s.skipped, s.busy, s.last_send_us, s.max_send_us,
-               static_cast<unsigned>((now - start) / 1000u));
-      report = now + 5000;
+      const nbt::app::VideoStats s = decoder.stats();
+      log_info("decoder: %u taken, %u skipped, %u not in time, %u queued, send %u us (longest %u, "
+               "waiting %u ms), %u s",
+               s.decoded, s.skipped, s.busy, s.queued, s.last_send_us, s.max_send_us,
+               s.stalled_ms, static_cast<unsigned>((now - start) / 1000u));
+      report = now + 2000;
     }
     snprintf(status, sizeof(status), open ? "%u pictures" : "No decoder", decoder.stats().decoded);
     lc.tick(now, status, NULL);

@@ -68,3 +68,15 @@ $(ASOUND_PROBE): $(OBJ_DIR)/qnx/tests/asound_probe.o
 vm-asound: $(ASOUND_PROBE) $(ASOUND_SO)
 	tools/qnx65-vm/run.sh -c "asound-probe /proc/boot/nbt-asound.so" \
 		-x 'asound-probe: 11 functions, open without output: -19 ' $^
+
+# The video decoder's input channel against a fake streamer under the car's
+# kernel (tests/video_mdev_probe.cpp): records whole, a stalled streamer
+# leaves the sender within its timeout, a gone one is reported.
+VIDEO_PROBE := $(BUILD_DIR)/video-mdev-probe
+$(VIDEO_PROBE): $(OBJ_DIR)/qnx/tests/video_mdev_probe.o $(OBJ_DIR)/qnx/src/video_mdev.o
+	$(call nbt_qnx_link,$@,$^,)
+
+.PHONY: vm-video
+vm-video: $(VIDEO_PROBE)
+	tools/qnx65-vm/run.sh -c "video-mdev-probe" \
+		-x 'video-mdev-probe: records ok, stalled errno (11|260) after the timeout, gone errno [1-9]' $^

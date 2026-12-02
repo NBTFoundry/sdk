@@ -1966,7 +1966,10 @@ static void test_audio_mix_steps() {
   g_tests_run++;
 }
 
+int video_tests(); /* tests/video_test.cpp */
+
 int main() {
+  g_tests_run += video_tests();
   test_audio_mix();
   test_audio_mix_hold();
   test_audio_mix_steady();

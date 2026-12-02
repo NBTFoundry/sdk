@@ -1,0 +1,107 @@
+// SPDX-License-Identifier: MPL-2.0
+#ifndef NBT_APP_VIDEO_DECODER_HPP
+#define NBT_APP_VIDEO_DECODER_HPP
+
+/* H.264 to the panel through the head unit's hardware decoder (docs/video.md).
+ *
+ * The application hands over access units as they arrive (a phone's stream,
+ * a camera, a file); the head unit decodes them and shows the pictures in a
+ * window on the LayerManager surface the application names, without a copy
+ * of a picture through the application. On the head unit the pipeline is
+ * mm-renderer's (its H.264 decoder on the video accelerator and its screen
+ * writer), fed through a channel of the application's own: nothing is shared
+ * with iDrive's CarPlay. On the desktop the stream is checked and, with
+ * NBT_VIDEO_CAPTURE=<file>, written there as it would be decoded (tests).
+ *
+ * Live video: each picture is shown as soon as it is decoded. The decoder
+ * never queues more than a few pictures; an access unit it cannot take at
+ * once is dropped, and every following one until the next IDR picture, so
+ * that no damaged picture is ever shown. wants_keyframe() then says to ask
+ * the source for one.
+ *
+ * One thread uses a decoder; it may block for up to `send_timeout_ms` per
+ * access unit. */
+
+#include <stddef.h>
+#include <stdint.h>
+
+namespace nbt {
+namespace app {
+
+struct VideoStream {
+  int width, height; /* the coded picture size (the stream's SPS) */
+  int fps;           /* its nominal rate, 1..60 */
+};
+
+/* Where the pictures go: a window of `width` x `height` (0 x 0: the panel's
+ * size) on the LayerManager surface `surface` (e.g. NBT_SURFACE), the
+ * picture scaled to fill it. Where
+ * the surface sits on the panel is the surface's placement (the manager's for
+ * a shown application). */
+struct VideoPlacement {
+  int surface;
+  int width, height;
+};
+
+struct VideoStats {
+  unsigned decoded;   /* access units the decoder took */
+  unsigned skipped;   /* dropped while waiting for an IDR picture */
+  unsigned busy;      /* not taken in time (each starts a wait for an IDR) */
+  unsigned max_send_us, last_send_us;
+};
+
+class VideoDecoder {
+ public:
+  enum Result {
+    kDecoded, /* taken by the decoder */
+    kSkipped, /* dropped: waiting for an IDR picture (wants_keyframe()) */
+    kBusy,    /* the decoder did not take it in time: dropped, an IDR is wanted */
+    kFailed   /* the pipeline is gone: close() and open() again */
+  };
+
+  VideoDecoder();
+  ~VideoDecoder();
+
+  /* Builds the pipeline for `stream`, shown at `where`. False when the head
+   * unit's decoder is not there or refuses (logged). */
+  bool open(const VideoStream& stream, const VideoPlacement& where);
+  bool is_open() const { return state_ != kClosed; }
+
+  /* Sequence and picture parameter sets (Annex B, start codes) given out of
+   * band, as some sources do; they are also taken from the access units that
+   * carry them. Sent before the next IDR picture that lacks them. */
+  bool set_parameter_sets(const uint8_t* annexb, size_t size);
+
+  /* One access unit, Annex B. `pts_us` 0: shown as soon as decoded. */
+  Result decode(const uint8_t* au, size_t size, uint64_t pts_us = 0);
+
+  /* Since open() or a drop, until an IDR picture went to the decoder. */
+  bool wants_keyframe() const { return state_ == kAwaitIdr; }
+
+  const VideoStats& stats() const { return stats_; }
+  void close();
+
+  /* Per access unit; 100 ms by default. */
+  void set_send_timeout_ms(unsigned ms) { send_timeout_ms_ = ms; }
+
+  enum { kParameterSetsMax = 512 };
+
+ private:
+  VideoDecoder(const VideoDecoder&);
+  VideoDecoder& operator=(const VideoDecoder&);
+  Result send(const uint8_t* au, size_t size, uint64_t pts_us, bool prepend);
+
+  enum State { kClosed, kAwaitIdr, kRunning };
+  State state_;
+  void* backend_;
+  uint8_t sets_[kParameterSetsMax];
+  size_t sets_size_;
+  bool sets_sent_;
+  unsigned send_timeout_ms_;
+  VideoStats stats_;
+};
+
+}  // namespace app
+}  // namespace nbt
+
+#endif

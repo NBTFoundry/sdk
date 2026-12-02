@@ -166,6 +166,16 @@ context current, then shows a black frame so the manager can bind the surface.
   `poll_event()` reports key presses as `HostKey` values (printable ASCII
   lower-cased, or a named key), window resizes and the close button.
 
+## Video decoding — `nbt/app/video_decoder.hpp`
+
+`VideoDecoder::open(stream, placement)` builds the head unit's hardware H.264
+pipeline onto a LayerManager surface (`placement.surface`, a size of 0: the
+panel); `decode(au, size)` hands it one access unit (Annex B), shown as soon
+as it is decoded. Until an IDR picture, and after one it could not take in
+time, it drops pictures (`kSkipped`, `kBusy`) and `wants_keyframe()` says to
+ask the source for one; `kFailed`: open again. Native programs only;
+[video.md](video.md).
+
 ## Audio
 
 | Header | API |

@@ -214,7 +214,7 @@ $(FAKE_A2I): tests/fake_a2i_client.cpp include/nbt/app/audio_a2i.hpp $(call stam
 	@mkdir -p $(dir $@)
 	$(CXX) $(INC) $(HOST_CXXFLAGS) -fPIC -shared -fvisibility=hidden $< -o $@
 
-$(UNIT_TEST): $(OBJ_DIR)/host/tests/sdk_test.o $(HOST_LIBS)
+$(UNIT_TEST): $(OBJ_DIR)/host/tests/sdk_test.o $(OBJ_DIR)/host/tests/video_test.o $(HOST_LIBS)
 	$(CXX) $^ $(LDFLAGS) $(HOST_LDLIBS) -o $@
 
 $(SMOKE): $(OBJ_DIR)/host/tests/smoke_app.o $(HOST_LIBS)
@@ -231,7 +231,7 @@ $(RETRO_APP): $(OBJ_DIR)/host/tests/retro_app.o $(OBJ_DIR)/host/tests/fake_core.
 		$(call front_libs,host) $(HOST_LIBS)
 	$(CXX) $^ $(LDFLAGS) $(HOST_LDLIBS) -o $@
 
-$(UNIT_ASAN): $(OBJ_DIR)/asan/tests/sdk_test.o $(ASAN_LIBS)
+$(UNIT_ASAN): $(OBJ_DIR)/asan/tests/sdk_test.o $(OBJ_DIR)/asan/tests/video_test.o $(ASAN_LIBS)
 	$(CXX) $(ASAN_FLAGS) $^ $(LDFLAGS) $(HOST_LDLIBS) -o $@
 
 $(SMOKE_ASAN): $(OBJ_DIR)/asan/tests/smoke_app.o $(ASAN_LIBS)
@@ -292,6 +292,17 @@ qnx-env:
 
 $(SMOKE_QNX): $(OBJ_DIR)/qnx/tests/smoke_app.o $(QNX_LIBS) qnx/exports.list
 	$(call nbt_qnx_link,$@,$(filter %.o %.a,$^),$(QNX_LDLIBS))
+
+# video-probe: the video decoder in the car on a test pattern
+# (tests/video_probe_app.cpp); `make video-probe-qnx`, then packaged for a kit.
+VIDEO_PROBE_QNX := $(BUILD_DIR)/video-probe-qnx
+$(VIDEO_PROBE_QNX): $(OBJ_DIR)/qnx/tests/video_probe_app.o $(OBJ_DIR)/qnx/tests/video_clip.o \
+		$(QNX_LIBS) qnx/exports.list
+	$(call nbt_qnx_link,$@,$(filter %.o %.a,$^),$(QNX_LDLIBS))
+$(OBJ_DIR)/qnx/tests/video_clip.o: tests/data/avsync-800x480.h264 tests/data/avsync-48k-mono.s16
+.PHONY: video-probe-qnx
+video-probe-qnx: $(VIDEO_PROBE_QNX)
+	$(call qnx_import_check,$(VIDEO_PROBE_QNX))
 
 qnx: libs-qnx $(SMOKE_QNX) $(ASOUND_SO)
 

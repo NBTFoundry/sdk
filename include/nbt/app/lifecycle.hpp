@@ -52,6 +52,9 @@ class Lifecycle {
   /* NBT_ASSETS_DIR, the files the package carries besides the executable
    * (NBT Manager 0.20.1 and later; read only), or "" without them. */
   const char* assets_dir() const;
+  /* Manager's effective screen language at launch (0.21.0+): en, fr, de,
+   * it, es, zh or ja. English when absent or unknown. */
+  const char* language() const;
 
   int surface_id() const { return surface_id_; }
   int status_fd() const { return status_fd_; }

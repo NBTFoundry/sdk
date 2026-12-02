@@ -60,5 +60,14 @@ const char* Lifecycle::assets_dir() const {
   return dir ? dir : "";
 }
 
+const char* Lifecycle::language() const {
+  const char* value = getenv("NBT_LANGUAGE");
+  static const char* const codes[] = {"en", "fr", "de", "it", "es", "zh", "ja"};
+  for (unsigned i = 0; value && i < sizeof(codes) / sizeof(codes[0]); ++i) {
+    if (!strcmp(value, codes[i])) return codes[i];
+  }
+  return "en";
+}
+
 }  // namespace app
 }  // namespace nbt

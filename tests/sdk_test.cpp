@@ -514,6 +514,18 @@ void test_lifecycle() {
     CHECK(lc.touch_fd() == touch[1]);
     CHECK(lc.gamepad_fd() == gamepad[1] && lc.has_cap("live-settings") && !lc.has_cap("most"));
     CHECK(!strcmp(lc.data_dir(), dir));
+    unsetenv("NBT_LANGUAGE");
+    CHECK(!strcmp(lc.language(), "en"));
+    const char* languages[] = {"en", "fr", "de", "it", "es", "zh", "ja"};
+    for (unsigned i = 0; i < sizeof(languages) / sizeof(languages[0]); ++i) {
+      setenv("NBT_LANGUAGE", languages[i], 1);
+      CHECK(!strcmp(lc.language(), languages[i]));
+    }
+    setenv("NBT_LANGUAGE", "auto", 1);
+    CHECK(!strcmp(lc.language(), "en"));
+    setenv("NBT_LANGUAGE", "../../fr", 1);
+    CHECK(!strcmp(lc.language(), "en"));
+    unsetenv("NBT_LANGUAGE");
     /* The file overlays the environment. */
     CHECK(!strcmp(lc.settings().get("sound"), "off") &&
           !strcmp(lc.settings().get("brightness"), "2"));

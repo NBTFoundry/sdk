@@ -99,6 +99,7 @@ The application's side of the bridge described in
 | `surface_id()`, `status_fd()`, `controller_fd()`, `gamepad_fd()` | Descriptors of granted capabilities, or -1. Input descriptors are validated datagram sockets, made non-blocking. |
 | `data_dir()` | `NBT_DATA_DIR`, the application's private folder. |
 | `assets_dir()` | `NBT_ASSETS_DIR`, the files the package carries besides the executable (`package.py --assets`, NBT Manager 0.20.1 and later), read only; `""` without them. Modules and guests read them there too. |
+| `language()` | Manager's effective screen language at launch (`en`, `fr`, `de`, `it`, `es`, `zh`, `ja`, Manager 0.21.0+). Automatic follows iDrive, a manual choice overrides it. Defaults to `en` on older managers or invalid values. Restart the app after changing Manager's language. |
 | `settings()`, `settings_generation()` | `NBT_SETTING_*` values overlaid with `NBT_SETTINGS_FILE` (capability `live-settings`). |
 | `send_ready()` | Writes the readiness byte. |
 | `tick(now_ms, status, &changed)` | At most once a second: heartbeat, settings reload, status line. A failed heartbeat (the manager went away) stops the application. |

@@ -237,6 +237,10 @@ declared optional in its package (`tools/package.py --bridge 1.6
 - **Network** (`net`, signed `--bridge-net tcp:<port>@uap0+wfd0`): NBT Manager
   lets those connections in while the application runs;
   `Lifecycle::net_rules()` is the rules when they are open, else empty.
+- **Controller** (`controller`, `--bridge 1.15`): the decoded iDrive
+  controller on `Lifecycle::controller_fd()` while iDrive is held for it (the
+  answer 1), read with `nbt::controller::Input` as on a surface; a released,
+  disconnected state when it is aside. An older declaration gets nothing.
 
 The wire formats are the manager's (`nbt/bridge_hold.h`, READERS); the
 manager's `docs/app-bridge.md`, components 5-7, describes the rest.

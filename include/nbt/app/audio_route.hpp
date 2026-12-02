@@ -16,7 +16,14 @@ namespace app {
  * LD_PRELOAD removed so the child does not load the HMI's graphics stack.
  * NBT_AUDIO_CONN overrides the connection (0 disables routing) and
  * NBT_AUDIOCONN the audioconn binary. NBT_AUDIO_ROUTE_NOTE names a file the
- * connection is noted in while it is built, for the manager. */
+ * connection is noted in while it is built, for the manager.
+ *
+ * NBT_AUDIO_TABLE names ConnectionMaster's table as NBT Manager publishes it.
+ * An entertainment connection takes the place of the one playing (the
+ * driver's music: Bluetooth, USB, radio), and iDrive never builds that one
+ * again by itself: the route reads which one its own displaced and, when it
+ * releases its own for good, builds that one again, as iDrive does when the
+ * driver picks a source. Not when another source has taken its place since. */
 class AudioRoute {
  public:
   AudioRoute();
@@ -39,6 +46,17 @@ class AudioRoute {
 
   /* Exposed for unit tests. */
   static uint32_t parse_conn_env(const char* val, uint32_t fallback);
+  /* At most this many rows in ConnectionMaster's table. */
+  static const size_t kTableRows = 20;
+  /* "NBTTABLE1[ <connection, hex>]...\n" (what follows the line is ignored):
+   * the rows' count, or -1. */
+  static int parse_table(const char* text, size_t size, uint16_t* rows, size_t max);
+  /* The table at `path` (a regular file): the rows' count, or -1. */
+  static int read_table(const char* path, uint16_t* rows, size_t max);
+  /* The rows of `before` missing from `after`, `conn` aside: what building
+   * `conn` took the place of. Their count, in `out`. */
+  static size_t displaced(const uint16_t* before, size_t before_count, const uint16_t* after,
+                          size_t after_count, uint32_t conn, uint16_t* out, size_t max);
   /* The connection named in <data_dir>/audio-conn (one number, e.g. 0x9a), or
    * `fallback`: selects another of the head unit's audio sources, whose
    * minimum volume may differ from the browser source's. Regular files only. */
@@ -52,11 +70,18 @@ class AudioRoute {
   void worker_loop();
   bool sleep_ms_interruptible_locked(unsigned ms);
   int run_audioconn(const char* path, char op, uint32_t conn_id, char* out_buf, size_t out_size);
+  size_t took_place_of(const char* table, const uint16_t* before, int before_count, uint32_t conn,
+                       uint16_t* out);
+  void build_again(const char* path, uint32_t conn, const uint16_t* rows, size_t count);
+  void release(const char* path, uint32_t conn, bool for_good);
 
   mutable pthread_mutex_t mu_;
   pthread_cond_t cond_;
   pthread_t thread_;
   char path_[128];
+  char table_[128];
+  uint16_t displaced_[kTableRows];
+  size_t displaced_count_;
   uint32_t conn_id_;
   bool configured_;
   bool thread_running_;

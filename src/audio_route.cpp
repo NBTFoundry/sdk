@@ -29,6 +29,9 @@ const int kChildTimeoutMs = 5000;
 const int kMaxRetries = 5;
 const unsigned kRetryDelaysMs[kMaxRetries] = {2000u, 3000u, 5000u, 5000u, 5000u};
 const size_t kChildEnvMax = 512;
+/* How long a build waits for the table to show its connection. */
+const unsigned kTableWaitMs = 1000;
+const unsigned kTablePollMs = 25;
 
 void trim_output(char* s) {
   if (!s) return;
@@ -67,7 +70,110 @@ void note_route(uint32_t conn, bool held) {
   if (fd >= 0) close(fd);
 }
 
+bool has_row(const uint16_t* rows, size_t count, uint32_t conn) {
+  for (size_t i = 0; i < count; ++i) {
+    if (rows[i] == conn) return true;
+  }
+  return false;
+}
+
+void sleep_ms(unsigned ms) {
+  struct timespec ts;
+  ts.tv_sec = static_cast<time_t>(ms / 1000u);
+  ts.tv_nsec = static_cast<long>((ms % 1000u) * 1000000ul);
+  while (nanosleep(&ts, &ts) != 0 && errno == EINTR) {
+  }
+}
+
+/* "0xc7, 0x1" for the log. */
+void rows_text(const uint16_t* rows, size_t count, char* out, size_t size) {
+  size_t used = 0;
+  out[0] = '\0';
+  for (size_t i = 0; i < count && used < size; ++i) {
+    const int n = snprintf(out + used, size - used, "%s0x%x", i ? ", " : "",
+                           static_cast<unsigned>(rows[i]));
+    if (n < 0) break;
+    used += static_cast<size_t>(n);
+  }
+}
+
+/* Before its own goes: the rows still to build again, none when its own is no
+ * longer in the table (another source took its place since: the driver's
+ * choice, kept) or the table is not there. */
+size_t still_to_build(const char* table, uint32_t conn, uint16_t* rows, size_t count) {
+  uint16_t now[AudioRoute::kTableRows];
+  const int n = AudioRoute::read_table(table, now, AudioRoute::kTableRows);
+  char list[96];
+  rows_text(rows, count, list, sizeof(list));
+  if (n < 0 || !has_row(now, static_cast<size_t>(n), conn)) {
+    log_info("audio route 0x%x: %s; %s not built again", static_cast<unsigned>(conn),
+             n < 0 ? "no connection table" : "another source took its place", list);
+    return 0;
+  }
+  size_t kept = 0;
+  for (size_t i = 0; i < count; ++i) {
+    if (!has_row(now, static_cast<size_t>(n), rows[i])) rows[kept++] = rows[i];
+  }
+  return kept;
+}
+
 }  // namespace
+
+const size_t AudioRoute::kTableRows;
+
+int AudioRoute::parse_table(const char* text, size_t size, uint16_t* rows, size_t max) {
+  static const char kMagic[] = "NBTTABLE1";
+  const size_t magic = sizeof(kMagic) - 1;
+  if (!text || !rows || size <= magic || memcmp(text, kMagic, magic) != 0) return -1;
+  size_t i = magic, count = 0;
+  while (i < size && text[i] == ' ') {
+    uint32_t value = 0;
+    size_t digits = 0;
+    for (++i; i < size && digits < 4; ++i, ++digits) {
+      const char ch = text[i];
+      if (ch >= '0' && ch <= '9') {
+        value = value * 16u + static_cast<uint32_t>(ch - '0');
+      } else if (ch >= 'a' && ch <= 'f') {
+        value = value * 16u + static_cast<uint32_t>(ch - 'a') + 10u;
+      } else {
+        break;
+      }
+    }
+    if (!digits || count >= max) return -1;
+    rows[count++] = static_cast<uint16_t>(value);
+  }
+  return i < size && text[i] == '\n' ? static_cast<int>(count) : -1;
+}
+
+int AudioRoute::read_table(const char* path, uint16_t* rows, size_t max) {
+  struct stat st;
+  if (!path || path[0] != '/' || lstat(path, &st) != 0 || !S_ISREG(st.st_mode)) return -1;
+  int flags = O_RDONLY;
+#ifdef O_NOFOLLOW
+  flags |= O_NOFOLLOW;
+#endif
+  const int fd = open(path, flags);
+  if (fd < 0) return -1;
+  char text[128];
+  ssize_t n;
+  do {
+    n = read(fd, text, sizeof(text));
+  } while (n < 0 && errno == EINTR);
+  close(fd);
+  return n > 0 ? parse_table(text, static_cast<size_t>(n), rows, max) : -1;
+}
+
+size_t AudioRoute::displaced(const uint16_t* before, size_t before_count, const uint16_t* after,
+                             size_t after_count, uint32_t conn, uint16_t* out, size_t max) {
+  size_t count = 0;
+  for (size_t i = 0; i < before_count && count < max; ++i) {
+    if (before[i] != conn && !has_row(after, after_count, before[i]) &&
+        !has_row(out, count, before[i])) {
+      out[count++] = before[i];
+    }
+  }
+  return count;
+}
 
 uint32_t AudioRoute::parse_conn_env(const char* val, uint32_t fallback) {
   if (!val || !val[0]) return fallback;
@@ -100,6 +206,7 @@ uint32_t AudioRoute::conn_file(const char* data_dir, uint32_t fallback) {
 
 AudioRoute::AudioRoute()
     : thread_(),
+      displaced_count_(0),
       conn_id_(kDefaultConnId),
       configured_(false),
       thread_running_(false),
@@ -109,6 +216,7 @@ AudioRoute::AudioRoute()
       built_(false),
       fail_streak_(0) {
   path_[0] = '\0';
+  table_[0] = '\0';
   pthread_mutex_init(&mu_, NULL);
   pthread_cond_init(&cond_, NULL);
 }
@@ -164,6 +272,9 @@ bool AudioRoute::configure() {
   }
 
   configured_ = (path_[0] != '\0');
+  const char* table = getenv("NBT_AUDIO_TABLE");
+  snprintf(table_, sizeof(table_), "%s",
+           table && table[0] == '/' && strlen(table) < sizeof(table_) ? table : "");
   const uint32_t conn = conn_id_;
   pthread_mutex_unlock(&mu_);
   if (from_file != kDefaultConnId) {
@@ -343,6 +454,64 @@ int AudioRoute::run_audioconn(const char* path, char op, uint32_t conn_id, char*
   return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
 }
 
+/* After its own was built: the rows it took the place of, once the table
+ * shows it (none without a table, or when it does not within a second). */
+size_t AudioRoute::took_place_of(const char* table, const uint16_t* before, int before_count,
+                                 uint32_t conn, uint16_t* out) {
+  if (!table[0] || before_count < 0) return 0;
+  uint16_t after[kTableRows];
+  for (unsigned waited = 0; waited <= kTableWaitMs; waited += kTablePollMs) {
+    const int n = read_table(table, after, kTableRows);
+    if (n >= 0 && has_row(after, static_cast<size_t>(n), conn)) {
+      return displaced(before, static_cast<size_t>(before_count), after, static_cast<size_t>(n),
+                       conn, out, kTableRows);
+    }
+    sleep_ms(kTablePollMs);
+  }
+  return 0;
+}
+
+/* What its own took the place of, built again as iDrive builds a source the
+ * driver picks (ConnectionMaster's BuildHighSyncConnection). */
+void AudioRoute::build_again(const char* path, uint32_t conn, const uint16_t* rows, size_t count) {
+  for (size_t i = 0; i < count; ++i) {
+    char out[256];
+    const int rc = run_audioconn(path, 'b', rows[i], out, sizeof(out));
+    trim_output(out);
+    log_info("audio route 0x%x released; 0x%x, which played before it, built again (rc=%d)%s%s",
+             static_cast<unsigned>(conn), static_cast<unsigned>(rows[i]), rc, out[0] ? ": " : "",
+             out);
+  }
+}
+
+/* Called with mu_ held and built_ set; returns with it held. A release for
+ * good builds again what its own took the place of. */
+void AudioRoute::release(const char* path, uint32_t conn, bool for_good) {
+  char table[sizeof(table_)];
+  snprintf(table, sizeof(table), "%s", table_);
+  uint16_t again[kTableRows];
+  size_t again_count = 0;
+  if (for_good) {
+    again_count = displaced_count_;
+    memcpy(again, displaced_, again_count * sizeof(again[0]));
+    displaced_count_ = 0;
+  }
+  pthread_mutex_unlock(&mu_);
+  if (again_count) again_count = still_to_build(table, conn, again, again_count);
+  char out[256];
+  const int rc = run_audioconn(path, 'r', conn, out, sizeof(out));
+  trim_output(out);
+  if (for_good) {
+    note_route(conn, false);  // kept for a refresh: the build that follows stays hidden too
+    log_debug("audio route 0x%x released rc=%d %s", static_cast<unsigned>(conn), rc, out);
+  } else {
+    log_info("audio route 0x%x released to build it again (rc=%d)", static_cast<unsigned>(conn), rc);
+  }
+  build_again(path, conn, again, again_count);
+  pthread_mutex_lock(&mu_);
+  built_ = false;
+}
+
 void AudioRoute::worker_loop() {
   pthread_mutex_lock(&mu_);
   for (;;) {
@@ -353,37 +522,37 @@ void AudioRoute::worker_loop() {
     const bool refresh = refresh_ && wanted_ && built_ && !stop_requested_;
     refresh_ = false;
 
-    if (stop_requested_) {
-      if (built_) {
-        char path_copy[sizeof(path_)];
-        snprintf(path_copy, sizeof(path_copy), "%s", path_);
-        uint32_t conn_copy = conn_id_;
-        pthread_mutex_unlock(&mu_);
-
-        char out[256];
-        int rc = run_audioconn(path_copy, 'r', conn_copy, out, sizeof(out));
-        trim_output(out);
-        note_route(conn_copy, false);
-        log_debug("audio route -r 0x%x rc=%d %s", static_cast<unsigned>(conn_copy), rc, out);
-
-        pthread_mutex_lock(&mu_);
-        built_ = false;
-      }
-      break;
-    }
-
     char path_copy[sizeof(path_)];
     snprintf(path_copy, sizeof(path_copy), "%s", path_);
     uint32_t conn_copy = conn_id_;
 
+    if (stop_requested_) {
+      if (built_) release(path_copy, conn_copy, true);
+      break;
+    }
+
     if (wanted_ && !built_) {
+      char table[sizeof(table_)];
+      snprintf(table, sizeof(table), "%s", table_);
       pthread_mutex_unlock(&mu_);
+      uint16_t before[kTableRows], took[kTableRows];
+      const int before_count = table[0] ? read_table(table, before, kTableRows) : -1;
       char out[256];
       note_route(conn_copy, true);  // before the car announces the connection
       int rc = run_audioconn(path_copy, 'b', conn_copy, out, sizeof(out));
       trim_output(out);
       if (rc != 0) note_route(conn_copy, false);
+      const size_t took_count =
+          rc == 0 ? took_place_of(table, before, before_count, conn_copy, took) : 0;
       pthread_mutex_lock(&mu_);
+      if (took_count) {  // a refresh that displaced nothing keeps what was
+        memcpy(displaced_, took, took_count * sizeof(took[0]));
+        displaced_count_ = took_count;
+        char list[96];
+        rows_text(took, took_count, list, sizeof(list));
+        log_info("audio route 0x%x took the place of %s, built again when it is released",
+                 static_cast<unsigned>(conn_copy), list);
+      }
       if (rc == 0) {
         built_ = true;
         fail_streak_ = 0;
@@ -408,21 +577,8 @@ void AudioRoute::worker_loop() {
         }
       }
     } else if ((!wanted_ || refresh) && built_) {
-      pthread_mutex_unlock(&mu_);
-      char out[256];
-      int rc = run_audioconn(path_copy, 'r', conn_copy, out, sizeof(out));
-      trim_output(out);
-      // Kept for a refresh: the build that follows must stay hidden too.
-      if (!refresh) note_route(conn_copy, false);
-      pthread_mutex_lock(&mu_);
-      built_ = false;
+      release(path_copy, conn_copy, !refresh);
       fail_streak_ = 0;
-      if (refresh) {
-        log_info("audio route 0x%x released to build it again (rc=%d)",
-                 static_cast<unsigned>(conn_copy), rc);
-      } else {
-        log_debug("audio route 0x%x released rc=%d %s", static_cast<unsigned>(conn_copy), rc, out);
-      }
     }
   }
   pthread_mutex_unlock(&mu_);

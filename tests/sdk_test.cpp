@@ -992,6 +992,134 @@ void test_audio_route() {
   g_tests_run++;
 }
 
+/* `path`'s text, at most size - 1 bytes; "" when missing. */
+void read_text(const char* path, char* out, size_t size) {
+  out[0] = '\0';
+  FILE* fp = fopen(path, "r");
+  if (!fp) return;
+  const size_t n = fread(out, 1, size - 1, fp);
+  fclose(fp);
+  out[n] = '\0';
+}
+
+/* Waits up to 3 s for `path` to read `text`. */
+bool wait_text(const char* path, const char* text) {
+  char got[512];
+  for (int i = 0; i < 120; ++i) {
+    read_text(path, got, sizeof(got));
+    if (!strcmp(got, text)) return true;
+    usleep(25000);
+  }
+  fprintf(stderr, "  %s: \"%s\", expected \"%s\"\n", path, got, text);
+  return false;
+}
+
+/* The media connection takes the place of the driver's music (ConnectionMaster
+ * keeps one entertainment source): released for good, the route builds that
+ * one again, unless another source has taken its place since. */
+void test_audio_route_builds_again() {
+  uint16_t rows[AudioRoute::kTableRows];
+  static const char kTable[] = "NBTTABLE1 1c1 c7\n";
+  CHECK(AudioRoute::parse_table(kTable, sizeof(kTable) - 1, rows, 20) == 2 && rows[0] == 0x1c1 &&
+        rows[1] == 0xc7);
+  CHECK(AudioRoute::parse_table("NBTTABLE1\n", 10, rows, 20) == 0);
+  CHECK(AudioRoute::parse_table("NBTTABLE1 1c1\nNBTTABLE1 1c1 c7\n", 32, rows, 20) == 1);
+  static const char* const bad[] = {"NBTTABLE1 1c1", "NBTTABLE2 1c1\n", "NBTTABLE1  1c1\n",
+                                    "NBTTABLE1 1C1\n", "NBTTABLE1 12345\n", "NBTTABLE1 1c1 \n",
+                                    "NBTTABLE11c1\n", ""};
+  for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); ++i) {
+    CHECK(AudioRoute::parse_table(bad[i], strlen(bad[i]), rows, 20) < 0);
+  }
+  CHECK(AudioRoute::parse_table(kTable, sizeof(kTable) - 1, rows, 1) < 0);
+  const uint16_t before[] = {0x1c1, 0xc7, 0x90}, after[] = {0x1c1, 0x1d0, 0x90};
+  uint16_t out[4];
+  CHECK(AudioRoute::displaced(before, 3, after, 3, 0x1d0, out, 4) == 1 && out[0] == 0xc7);
+  CHECK(AudioRoute::displaced(after, 3, after, 3, 0x1d0, out, 4) == 0);
+
+  char dir[64], script[128], calls[128], table[128];
+  make_temp_dir(dir, sizeof(dir), "again");
+  snprintf(script, sizeof(script), "%s/audioconn", dir);
+  snprintf(calls, sizeof(calls), "%s/calls", dir);
+  snprintf(table, sizeof(table), "%s/table", dir);
+  /* ConnectionMaster as the capture shim publishes its table. */
+  FILE* sf = fopen(script, "w");
+  CHECK(sf != NULL);
+  fprintf(sf,
+          "#!/bin/sh\necho \"$*\" >> \"%s\"\ncase \"$1 $2\" in\n"
+          "\"-b 0x1d0\") echo 'NBTTABLE1 1c1 1d0' > \"%s\" ;;\n"
+          "\"-r 0x1d0\") echo 'NBTTABLE1 1c1' > \"%s\" ;;\n"
+          "\"-b 0xc7\") echo 'NBTTABLE1 1c1 c7' > \"%s\" ;;\nesac\nexit 0\n",
+          calls, table, table, table);
+  fclose(sf);
+  CHECK(chmod(script, 0700) == 0);
+  setenv("NBT_AUDIOCONN", script, 1);
+  setenv("NBT_AUDIO_CONN", "0x1d0", 1);
+  setenv("NBT_AUDIO_TABLE", table, 1);
+
+  /* Bluetooth audio playing: built again after the route's own. */
+  write_file(table, kTable, 0600);
+  {
+    AudioRoute route;
+    CHECK(route.configure());
+    route.start();
+    route.set_wanted(true);
+    CHECK(wait_text(table, "NBTTABLE1 1c1 1d0\n"));
+    usleep(100000);  // the build reads the table again
+    route.stop();
+    CHECK(wait_text(calls, "-b 0x1d0\n-r 0x1d0\n-b 0xc7\n"));
+    CHECK(wait_text(table, kTable));
+  }
+  /* Built again (a refresh) displacing nothing: what it took first is kept. */
+  unlink(calls);
+  {
+    AudioRoute route;
+    CHECK(route.configure());
+    route.start();
+    route.set_wanted(true);
+    CHECK(wait_text(calls, "-b 0x1d0\n"));
+    usleep(100000);
+    route.refresh();
+    CHECK(wait_text(calls, "-b 0x1d0\n-r 0x1d0\n-b 0x1d0\n"));
+    usleep(100000);
+    route.set_wanted(false);
+    CHECK(wait_text(calls, "-b 0x1d0\n-r 0x1d0\n-b 0x1d0\n-r 0x1d0\n-b 0xc7\n"));
+    route.stop();
+  }
+  /* The driver picked the radio since: kept, nothing built again. */
+  unlink(calls);
+  {
+    AudioRoute route;
+    CHECK(route.configure());
+    route.start();
+    route.set_wanted(true);
+    CHECK(wait_text(calls, "-b 0x1d0\n"));
+    usleep(100000);
+    write_file(table, "NBTTABLE1 1c1 1\n", 0600);
+    route.stop();
+    CHECK(wait_text(calls, "-b 0x1d0\n-r 0x1d0\n"));
+  }
+  /* No table (an older manager): released as before. */
+  unlink(calls);
+  unlink(table);
+  {
+    AudioRoute route;
+    CHECK(route.configure());
+    route.start();
+    route.set_wanted(true);
+    CHECK(wait_text(calls, "-b 0x1d0\n"));
+    route.stop();
+    CHECK(wait_text(calls, "-b 0x1d0\n-r 0x1d0\n"));
+  }
+  unsetenv("NBT_AUDIOCONN");
+  unsetenv("NBT_AUDIO_CONN");
+  unsetenv("NBT_AUDIO_TABLE");
+  unlink(calls);
+  unlink(table);
+  unlink(script);
+  rmdir(dir);
+  g_tests_run++;
+}
+
 /* The output a child wrote to `fd` until it closed it. */
 void read_all(int fd, char* out, size_t size) {
   size_t used = 0;
@@ -1860,6 +1988,7 @@ int main() {
   test_audio_a2i();
   test_log();
   test_audio_route();
+  test_audio_route_builds_again();
   test_child();
   test_host_keys();
   printf("ALL %d SDK UNIT TEST SUITES PASSED\n", g_tests_run);

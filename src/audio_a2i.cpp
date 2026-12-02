@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 #include "nbt/app/log.hpp"
 
@@ -32,9 +33,16 @@ typedef char A2iEndpointOffset[offsetof(A2iParams, endpoint) == 0x24 ? 1 : -1];
 typedef char A2iParamsSize[sizeof(A2iParams) == 0x50 ? 1 : -1];
 #endif
 
-/* GetNotification waits at most the params' timeout: give up on a buffer
- * after this many waits (several seconds without one coming free). */
-const int kMaxWaits = 20;
+/* Give up on a buffer after half a second without one coming free (each
+ * GetNotification waits at most the params' timeout, 185 ms at least), so a
+ * stopped input is taken back at once. */
+const uint64_t kMaxWaitUs = 500000;
+
+uint64_t now_us() {
+  struct timespec t;
+  clock_gettime(CLOCK_MONOTONIC, &t);
+  return static_cast<uint64_t>(t.tv_sec) * 1000000u + static_cast<uint64_t>(t.tv_nsec) / 1000u;
+}
 
 }  // namespace
 
@@ -142,7 +150,8 @@ bool A2iOutput::open(const char* endpoint, int rate, int buffer_bytes, int buffe
 }
 
 bool A2iOutput::next_buffer(bool wait) {
-  for (int waits = 0; waits <= kMaxWaits; ++waits) {
+  const uint64_t since = wait ? now_us() : 0;
+  for (;;) {
     void* buffer = NULL;
     uint32_t bytes = 0;
     const int rc = reinterpret_cast<GetBufferFn>(fn_[F_GET_BUFFER])(handle_, &buffer, &bytes);
@@ -157,6 +166,7 @@ bool A2iOutput::next_buffer(bool wait) {
       return false;
     }
     if (!wait) return false;
+    if (now_us() - since >= kMaxWaitUs) break;
     reinterpret_cast<HandleFn>(fn_[F_NOTIFY])(handle_);
   }
   if (++errors_ <= 5) log_info("a2i: no buffer came free");
@@ -186,6 +196,12 @@ bool A2iOutput::write(const int16_t* lr, int frames) {
     if (cur_fill_ == cur_size_ && !flush_buffer()) return false;
   }
   return true;
+}
+
+bool A2iOutput::restart() {
+  if (!handle_) return false;
+  const int rc = reinterpret_cast<HandleFn>(fn_[F_START])(handle_);
+  return rc == 0;
 }
 
 bool A2iOutput::reopen() {

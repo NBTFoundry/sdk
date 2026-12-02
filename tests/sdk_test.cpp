@@ -716,9 +716,37 @@ void test_audio_a2i() {
   CHECK(c[0] == 2 && c[1] == 2 && c[2] == 2 && c[3] == 2);
   params(&p);
   CHECK(p.buffer_bytes == 1024 && p.buffers == 3);
-  /* The head unit in standby: the output takes nothing, for longer than 50
-   * writes. Sound goes on when it is back (car, 0.12.0: it never did), the
-   * output is opened anew meanwhile and the connection built again after. */
+  /* Another client stopped the input (iDrive's media player, stopped when
+   * the connection is built; car, video-probe 0.0.4 and 0.0.7: silent for
+   * minutes): it is started again at once, without opening it anew. */
+  {
+    typedef void (*StopFn)();
+    typedef unsigned (*WritesFn)();
+    StopFn stop_device = reinterpret_cast<StopFn>(dlsym(lib, "fake_a2i_stop_device"));
+    WritesFn writes = reinterpret_cast<WritesFn>(dlsym(lib, "fake_a2i_writes"));
+    CHECK(stop_device && writes);
+    AudioPcm pcm;
+    pcm.set_fragment_frames(256);
+    pcm.set_a2i_buffers(3);
+    CHECK(pcm.open(44100, ramp_render, &next, false));
+    usleep(30000);
+    counts(c);
+    const int opens = c[0], starts = c[1];
+    stop_device();
+    for (int i = 0; i < 500; ++i) {
+      counts(c);
+      if (c[1] > starts) break;
+      usleep(2000);
+    }
+    CHECK(c[1] == starts + 1 && c[0] == opens);
+    const unsigned back = writes();
+    usleep(100000);
+    CHECK(writes() > back + 20); /* sound flows again */
+    pcm.close();
+  }
+  /* The head unit in standby: the output takes nothing. Sound goes on when
+   * it is back (car, 0.12.0: it never did), the output is opened anew
+   * meanwhile and the connection built again after. */
   {
     char dir[64], off[96], script[96], calls[96];
     make_temp_dir(dir, sizeof(dir), "standby");
@@ -747,12 +775,12 @@ void test_audio_a2i() {
     write_file(off, "", 0600);
     usleep(200000); /* what was under way is through */
     const unsigned at_standby = writes();
-    for (int i = 0; i < 1000; ++i) { /* until the output was opened anew */
+    for (int i = 0; i < 1000; ++i) { /* until the output was opened anew twice */
       counts(c);
-      if (c[0] >= opens_before + 2) break;
+      if (c[0] >= opens_before + 3) break;
       usleep(10000);
     }
-    CHECK(c[0] >= opens_before + 2);
+    CHECK(c[0] >= opens_before + 3);
     CHECK(writes() == at_standby);
     CHECK(unlink(off) == 0);
     for (int i = 0; i < 600 && !file_contains(calls, "-b 0x1d0\n-r 0x1d0\n-b 0x1d0"); ++i) {

@@ -59,6 +59,9 @@ class A2iOutput {
   /* Queues `frames` stereo frames, waiting while every buffer is queued. */
   bool write(const int16_t* lr, int frames);
   void close();
+  /* Starts the input again: another client of it (iDrive's media player)
+   * stopped it, which stops every client's stream. */
+  bool restart();
   /* Closes and opens again as last opened: an output that stopped taking
    * sound (the head unit's amplifier off in standby). */
   bool reopen();

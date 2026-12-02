@@ -7,7 +7,9 @@
  * output also stands still for 12 ms every n ms, and whenever it has nothing
  * queued (an underrun).
  * While the file NBT_FAKE_A2I_OFF names exists, no buffer comes free and none
- * is taken: the head unit in standby, its sound system off. */
+ * is taken: the head unit in standby, its sound system off.
+ * fake_a2i_stop_device(): another client stopped the input, which stops this
+ * stream too: no buffer comes free until the next Start or Open. */
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -30,7 +32,7 @@ struct FakeA2i {
   unsigned char captured[65536];
   unsigned captured_bytes;
   unsigned writes; /* buffers written, all opens */
-  bool paced, started_this_open;
+  bool paced, started_this_open, device_stopped;
   uint64_t gap_period_us, start_us, lost_us, written_bytes;
 };
 
@@ -83,6 +85,10 @@ __attribute__((visibility("default"))) unsigned fake_a2i_captured(const unsigned
   return __atomic_load_n(&g_fake.captured_bytes, __ATOMIC_ACQUIRE);
 }
 
+__attribute__((visibility("default"))) void fake_a2i_stop_device() {
+  __atomic_store_n(&g_fake.device_stopped, true, __ATOMIC_RELEASE);
+}
+
 __attribute__((visibility("default"))) unsigned fake_a2i_writes() {
   return __atomic_load_n(&g_fake.writes, __ATOMIC_ACQUIRE);
 }
@@ -101,6 +107,7 @@ __attribute__((visibility("default"))) int A2I_Client_Open(void** handle, const 
   g_fake.gap_period_us = gap ? strtoul(gap, NULL, 10) * 1000u : 0;
   g_fake.lost_us = g_fake.written_bytes = 0;
   g_fake.started_this_open = false;
+  __atomic_store_n(&g_fake.device_stopped, false, __ATOMIC_RELEASE);
   *handle = &g_fake;
   return 0;
 }
@@ -109,6 +116,7 @@ __attribute__((visibility("default"))) int A2I_Client_Start(void*) {
   g_fake.starts++;
   g_fake.start_us = now_us();
   g_fake.started_this_open = true;
+  __atomic_store_n(&g_fake.device_stopped, false, __ATOMIC_RELEASE);
   return 0;
 }
 
@@ -139,6 +147,7 @@ __attribute__((visibility("default"))) int A2I_Client_GetBuffer(void*, void** bu
                                                                 uint32_t* bytes) {
   const char* off = getenv("NBT_FAKE_A2I_OFF");
   if (off && off[0] && access(off, F_OK) == 0) return nbt::app::kA2iNoBuffer;
+  if (__atomic_load_n(&g_fake.device_stopped, __ATOMIC_ACQUIRE)) return nbt::app::kA2iNoBuffer;
   if (g_fake.started_this_open) play();
   if (g_fake.queued >= g_fake.params.buffers) return nbt::app::kA2iNoBuffer;
   const unsigned slot = g_fake.taken++ % g_fake.params.buffers;

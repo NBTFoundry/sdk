@@ -27,6 +27,11 @@ namespace {
 /* Failed writes in a row after which the output counts as off (the car in
  * standby) rather than busy. */
 const int kOutageWrites = 50;
+/* The A2I input: failed writes (each half a second without a free buffer)
+ * after which it counts as off, and openings without sound after which the
+ * audio connection is built again once it plays. */
+const int kA2iOffWrites = 8;
+const int kA2iRefreshAfter = 2;
 
 #ifdef __QNXNTO__
 
@@ -521,32 +526,45 @@ void audio_thread_priority() {
 #endif
 }
 
-/* The output takes nothing for a while when the head unit goes to standby
- * (engine off, the car's sound system off): tried until it does again, opened
- * anew now and then, and the audio connection built again once it plays, as
- * the car dropped it. Car, 0.12.0: the loop ended after 50 failures, so an
- * application found on screen after standby stayed silent. */
+/* The input is ours: whatever stops it is overridden, never waited out.
+ * Another client of the input stopping (iDrive's media player, told to stop
+ * when the connection is built, stops every client's stream: car,
+ * video-probe 0.0.4 and 0.0.7, silent for minutes) or the head unit in
+ * standby (engine off, the car's sound system off; car 0.12.0: an
+ * application found on screen after it stayed silent) leaves no buffer coming
+ * free. A write that waited half a second for one starts the input again; the
+ * next opens it anew, then again after 2, 4, 8 and 16 failed writes and every
+ * 16 after, until it plays. After an outage that opening did not end at once,
+ * the audio connection is built again too, as the car dropped it. */
 void AudioPcm::a2i_loop(int16_t* buf, int frames) {
-  int failures = 0;
+  int failures = 0, reopened = 0;
   while (!stop_requested_) {
     render_(render_context_, buf, frames);
     if (a2i_->is_open() && a2i_->write(buf, frames)) {
       paced(frames);
-      if (failures >= kOutageWrites) {
+      if (reopened >= kA2iRefreshAfter) {
         log_info("a2i: the output plays again; the audio connection is built again");
         route_.refresh();
+      } else if (failures) {
+        log_info("a2i: the input plays again (%s)", reopened ? "opened anew" : "started again");
       }
-      failures = 0;
+      failures = reopened = 0;
       continue;
     }
     if (stop_requested_) break;
-    if (++failures == kOutageWrites) {
-      log_info("a2i: the output takes nothing (the car's sound off?); trying until it does");
-    }
-    if (failures >= kOutageWrites && failures % kOutageWrites == 0) {
+    ++failures;
+    if (failures == 1) {
+      log_info("a2i: the input stopped (another player?); starting it again");
+      (void)a2i_->restart();
+    } else if (failures == 2 || (failures <= 16 && !(failures & (failures - 1))) ||
+               failures % 16 == 0) {
+      if (failures == kA2iOffWrites) {
+        log_info("a2i: the output takes nothing (the car's sound off?); trying until it does");
+      }
       (void)a2i_->reopen();
+      ++reopened;
     }
-    usleep(failures < kOutageWrites ? 10000 : 100000);
+    usleep(failures < kA2iOffWrites ? 10000 : 100000);
   }
 }
 

@@ -265,6 +265,14 @@ bool MmrPipeline::open(const char* mdev_path, const VideoStream& stream,
    * playing them (car, video-probe 0.0.1, 2 Dec). */
   const int seeded = ok ? g_mmr.speed_set(context_, 1000) : -1;
   if (ok && seeded != 0) log_info("video: speed before the input: %d", seeded);
+  /* The decoder's parameters also before the input: the track engine takes
+   * the input parameters it finds when the input is attached, and the
+   * decoder opens with those; given only after, it opened without its
+   * low-latency mode (car, video-probe 0.0.4: "VideoDecoderLowLatencyMode:
+   * disabled", 16 pictures held, the screen writer's queue never filled). */
+  if (ok && g_mmr.input_parameters(context_, dict(kDecoder)) != 0) {
+    log_info("video: decoder parameters before the input refused");
+  }
   input_ = ok ? g_mmr.input_attach(context_, in_url, "track") : -1;
   /* Again once the input is there: the decoder opens with what the track
    * engine has then; given only before, it opened without its low-latency

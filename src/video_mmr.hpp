@@ -32,7 +32,8 @@ class MmrPipeline {
  private:
   MmrPipeline(const MmrPipeline&);
   MmrPipeline& operator=(const MmrPipeline&);
-  bool parent_window(VideoPlacement& where); /* fills a size of 0 with the panel's */
+  /* Fills a size of 0 with the panel's; `dest` where the picture goes. */
+  bool parent_window(VideoPlacement& where, const VideoStream& stream, int dest[4]);
   void window_events(); /* under events_ */
 
   void* connection_;

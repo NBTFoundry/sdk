@@ -34,15 +34,31 @@ struct VideoStream {
   int fps;           /* its nominal rate, 1..60 */
 };
 
+/* How the picture fills its window. */
+enum VideoFit {
+  kVideoStretch = 0, /* the whole window; the picture's shape is lost */
+  kVideoFit = 1,     /* the whole picture, its shape kept, centred, black beside it */
+  /* The whole window, the picture's shape kept and what lies beyond the
+   * window's right and bottom edges cut: for a source that draws its content
+   * into the top left of a larger canvas (Android Auto's margins). */
+  kVideoCover = 2
+};
+
 /* Where the pictures go: a window of `width` x `height` (0 x 0: the panel's
- * size) on the LayerManager surface `surface` (e.g. NBT_SURFACE), the
- * picture scaled to fill it. Where
- * the surface sits on the panel is the surface's placement (the manager's for
- * a shown application). */
+ * size) on the LayerManager surface `surface` (e.g. NBT_SURFACE), filled as
+ * `fit` says (VideoFit; left out, stretched). Where the surface sits on the
+ * panel is the surface's placement (the manager's for a shown application). */
 struct VideoPlacement {
   int surface;
   int width, height;
+  int fit;
 };
+
+/* Where a picture_w x picture_h picture goes in a window_w x window_h window
+ * for `fit`: x, y, width, height, all even (beyond the window for
+ * kVideoCover). */
+void video_destination(int window_w, int window_h, int picture_w, int picture_h, int fit,
+                       int out[4]);
 
 struct VideoStats {
   unsigned decoded;    /* access units the decoder took */

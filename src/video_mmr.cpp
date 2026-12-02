@@ -59,6 +59,10 @@ enum {
   kEventCreate = 1,
   kEventClose = 3,
   kBlitEnd = 0,
+  kBlitDestinationX = 5,
+  kBlitDestinationY = 6,
+  kBlitDestinationWidth = 7,
+  kBlitDestinationHeight = 8,
   kBlitColor = 12,
   kPropBufferSize = 5,
   kPropDisplay = 11,
@@ -182,10 +186,11 @@ MmrPipeline::~MmrPipeline() {
 
 /* The window the screen writer's window joins (its group), on the surface,
  * made as iDrive's CarPlay and NBT-AAD make theirs: a video window, one
- * buffer filled with (almost transparent) black, posted once. Its visibility
- * and order are LayerManager's, as for any window on a surface: it shows the
- * surface when the manager places it. */
-bool MmrPipeline::parent_window(VideoPlacement& where) {
+ * buffer filled with (almost transparent) black, posted once; for a fitted
+ * picture, opaque black beside it. Its visibility and order are
+ * LayerManager's, as for any window on a surface: it shows the surface when
+ * the manager places it. */
+bool MmrPipeline::parent_window(VideoPlacement& where, const VideoStream& stream, int dest[4]) {
   screen_context_t ctx = NULL;
   screen_window_t win = NULL;
   screen_event_t event = NULL;
@@ -231,9 +236,16 @@ bool MmrPipeline::parent_window(VideoPlacement& where) {
     return false;
   }
   /* A video buffer may have no CPU mapping: the blitter fills it. */
-  const int fill[] = {kBlitColor, 0x01000000, kBlitEnd};
+  video_destination(where.width, where.height, stream.width, stream.height, where.fit, dest);
+  const bool bars = where.fit == kVideoFit && (dest[2] < where.width || dest[3] < where.height);
+  const int black[] = {kBlitColor, static_cast<int>(0xff000000u), kBlitEnd};
+  const int clear[] = {kBlitDestinationX, dest[0], kBlitDestinationY, dest[1],
+                       kBlitDestinationWidth, bars ? dest[2] : where.width,
+                       kBlitDestinationHeight, bars ? dest[3] : where.height,
+                       kBlitColor, 0x01000000, kBlitEnd};
   const int dirty[4] = {0, 0, where.width, where.height};
-  return screen_fill(ctx, buffer, fill) == 0 && screen_post_window(win, buffer, 1, dirty, 0) == 0;
+  return (!bars || screen_fill(ctx, buffer, black) == 0) && screen_fill(ctx, buffer, clear) == 0 &&
+         screen_post_window(win, buffer, 1, dirty, 0) == 0;
 }
 
 /* The windows that join the group: the screen writer's, once the output is
@@ -286,7 +298,8 @@ bool MmrPipeline::open(const char* mdev_path, const VideoStream& stream,
     return false;
   }
   context_ = g_mmr.context_create(connection_, name_, 0, S_IRUSR | S_IWUSR);
-  if (!context_ || !parent_window(where)) {
+  int dest[4] = {0, 0, 0, 0};
+  if (!context_ || !parent_window(where, stream, dest)) {
     log_info("video: no %s", context_ ? "window for the screen writer" : "mm-renderer context");
     close();
     return false;
@@ -305,8 +318,10 @@ bool MmrPipeline::open(const char* mdev_path, const VideoStream& stream,
                                         "mmf.SCREEN_WRITER_POST_BUFFER_NOSYNC", "1", NULL};
   char out_url[192], in_url[256];
   snprintf(out_url, sizeof(out_url),
-           "screen:/any?winid=%d&nodstviewport=0&dstx=0&dsty=0&dstw=%d&dsth=%d&wingrp=%s",
-           where.surface, where.width, where.height, name_);
+           "screen:/any?winid=%d&nodstviewport=0&dstx=%d&dsty=%d&dstw=%d&dsth=%d&wingrp=%s",
+           where.surface, dest[0], dest[1], dest[2], dest[3], name_);
+  log_info("video: pictures at %d,%d, %dx%d in the %dx%d window", dest[0], dest[1], dest[2],
+           dest[3], where.width, where.height);
   snprintf(in_url, sizeof(in_url),
            "mdevpush:%s?fourcc=H264&queue_capacity=%u&video.frame_rate=%d&video.depth=16"
            "&video.width=%d&video.height=%d",

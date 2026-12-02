@@ -8,7 +8,8 @@
 // between flash and beep is the two outputs' difference in delay. The first
 // loop starts mid-stream, so the wait for an IDR picture shows too. Its status
 // line and log give what the decoder took, skipped and could not take in time.
-// BACK on the iDrive controller ends it.
+// Pressing the iDrive controller cycles the picture's fit (stretched,
+// fitted with black bars, covering with the bottom cut); BACK ends it.
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
@@ -71,11 +72,19 @@ void render(void* context, int16_t* out_lr, int frames) {
   }
 }
 
-/* BACK pressed: the probe ends, and the manager gives the panel back. */
+struct Controls {
+  nbt::app::Lifecycle* lc;
+  bool next_fit;
+};
+
+/* BACK pressed: the probe ends, and the manager gives the panel back. A
+ * press of the controller: the next fit. */
 void on_controller(void* context, const nbt_controller_wire_state& state,
                    const nbt::controller::Event& event) {
   (void)state;
-  if (event.pressed & NBT_CONTROLLER_BACK) static_cast<nbt::app::Lifecycle*>(context)->request_stop();
+  Controls* c = static_cast<Controls*>(context);
+  if (event.pressed & NBT_CONTROLLER_BACK) c->lc->request_stop();
+  if (event.pressed & NBT_CONTROLLER_PUSH) c->next_fit = true;
 }
 
 }  // namespace
@@ -96,7 +105,8 @@ int main(int argc, char** argv) {
   const unsigned units = split(starts);
   log_info("clip: %u access units", units);
   const nbt::app::VideoStream stream = {800, 480, static_cast<int>(kFps)};
-  const nbt::app::VideoPlacement where = {lc.surface_id(), 0, 0};
+  nbt::app::VideoPlacement where = {lc.surface_id(), 0, 0, nbt::app::kVideoFit};
+  Controls controls = {&lc, false};
   VideoDecoder decoder;
   bool open = decoder.open(stream, where);
   if (!lc.send_ready()) return 1;
@@ -119,7 +129,14 @@ int main(int argc, char** argv) {
   nbt::controller::Input controller;
   while (!lc.stopping()) {
     const uint64_t now = monotonic_ms();
-    if (lc.controller_fd() >= 0) controller.poll(lc.controller_fd(), &on_controller, &lc);
+    if (lc.controller_fd() >= 0) controller.poll(lc.controller_fd(), &on_controller, &controls);
+    if (controls.next_fit) { /* a new pipeline: it waits for the next IDR picture */
+      controls.next_fit = false;
+      where.fit = (where.fit + 1) % (nbt::app::kVideoCover + 1);
+      decoder.close();
+      open = decoder.open(stream, where);
+      retry = now + 2000;
+    }
     if (!open && now >= retry) {
       open = decoder.open(stream, where);
       retry = now + 2000;

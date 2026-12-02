@@ -263,10 +263,38 @@ VideoDecoder::VideoDecoder()
 
 VideoDecoder::~VideoDecoder() { close(); }
 
+void video_destination(int window_w, int window_h, int picture_w, int picture_h, int fit,
+                       int out[4]) {
+  out[0] = out[1] = 0;
+  out[2] = window_w;
+  out[3] = window_h;
+  if ((fit != kVideoFit && fit != kVideoCover) || window_w <= 0 || window_h <= 0 ||
+      picture_w <= 0 || picture_h <= 0) {
+    return;
+  }
+  /* The width decides when window_w / picture_w is the smaller scale (fit)
+   * or the larger (cover). */
+  const int64_t by_w = static_cast<int64_t>(window_w) * picture_h;
+  const int64_t by_h = static_cast<int64_t>(window_h) * picture_w;
+  int w = window_w, h = window_h;
+  if (fit == kVideoFit ? by_w <= by_h : by_w >= by_h) {
+    h = static_cast<int>((static_cast<int64_t>(picture_h) * window_w + picture_w / 2) / picture_w);
+  } else {
+    w = static_cast<int>((static_cast<int64_t>(picture_w) * window_h + picture_h / 2) / picture_h);
+  }
+  out[2] = w & ~1;
+  out[3] = h & ~1;
+  if (fit == kVideoFit) {
+    out[0] = ((window_w - out[2]) / 2) & ~1;
+    out[1] = ((window_h - out[3]) / 2) & ~1;
+  }
+}
+
 bool VideoDecoder::open(const VideoStream& stream, const VideoPlacement& where) {
   close();
   if (stream.width <= 0 || stream.height <= 0 || stream.fps < 1 || stream.fps > 60 ||
-      where.surface <= 0 || where.width < 0 || where.height < 0) {
+      where.surface <= 0 || where.width < 0 || where.height < 0 || where.fit < kVideoStretch ||
+      where.fit > kVideoCover) {
     log_info("video: no stream %dx%d@%d to surface %d (%dx%d)", stream.width, stream.height,
              stream.fps, where.surface, where.width, where.height);
     return false;
@@ -290,8 +318,9 @@ bool VideoDecoder::open(const VideoStream& stream, const VideoPlacement& where) 
   skipped_ = 0;
   memset(&last_, 0, sizeof(last_));
   if (sets_size_) (void)set_parameter_sets(sets_, sets_size_); /* given before open() */
-  log_info("video: decoding %dx%d@%d to surface %d%s", stream.width, stream.height, stream.fps,
-           where.surface, capture && capture[0] ? ", captured" : "");
+  static const char* const kFits[] = {"stretched", "fitted", "covering"};
+  log_info("video: decoding %dx%d@%d to surface %d, %s%s", stream.width, stream.height, stream.fps,
+           where.surface, kFits[where.fit], capture && capture[0] ? ", captured" : "");
   return true;
 }
 

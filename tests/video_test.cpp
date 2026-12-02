@@ -111,7 +111,7 @@ void test_decoder_gating() {
   setenv("NBT_VIDEO_CAPTURE", path, 1);
   VideoDecoder d;
   const nbt::app::VideoStream bad = {0, 480, 30};
-  const nbt::app::VideoPlacement where = {1291, 1440, 540};
+  const nbt::app::VideoPlacement where = {1291, 1440, 540, nbt::app::kVideoStretch};
   VCHECK(!d.open(bad, where));
   const nbt::app::VideoStream stream = {800, 480, 30};
   VCHECK(d.open(stream, where) && d.wants_keyframe());
@@ -152,6 +152,40 @@ void test_decoder_gating() {
 /* A real stream (tests/data/avsync-800x480.h264, x264 Constrained Baseline, access unit
  * delimiters, an IDR every 30 pictures): joined mid-stream, the decoder
  * starts at the next IDR picture and sends every picture after it whole. */
+/* Where the picture goes in its window, for each fit. */
+void test_destination() {
+  using nbt::app::video_destination;
+  int r[4];
+  video_destination(1440, 540, 800, 480, nbt::app::kVideoStretch, r);
+  VCHECK(r[0] == 0 && r[1] == 0 && r[2] == 1440 && r[3] == 540);
+  /* Android Auto's 800x480 on the 1440x540 panel: 900x540, centred. */
+  video_destination(1440, 540, 800, 480, nbt::app::kVideoFit, r);
+  VCHECK(r[0] == 270 && r[1] == 0 && r[2] == 900 && r[3] == 540);
+  /* Wider than the window: bars above and below. */
+  video_destination(800, 480, 1440, 540, nbt::app::kVideoFit, r);
+  VCHECK(r[0] == 0 && r[1] == 90 && r[2] == 800 && r[3] == 300);
+  /* Its 1280x720 canvas covering 1440x540: 1440x810, the bottom cut. */
+  video_destination(1440, 540, 1280, 720, nbt::app::kVideoCover, r);
+  VCHECK(r[0] == 0 && r[1] == 0 && r[2] == 1440 && r[3] == 810);
+  video_destination(800, 480, 1440, 540, nbt::app::kVideoCover, r);
+  VCHECK(r[0] == 0 && r[1] == 0 && r[2] == 1280 && r[3] == 480);
+  /* Even sizes and offsets; the same shape fills exactly. */
+  video_destination(1441, 541, 853, 480, nbt::app::kVideoFit, r);
+  VCHECK(!(r[0] & 1) && !(r[1] & 1) && !(r[2] & 1) && !(r[3] & 1) && r[2] <= 1441 && r[3] <= 541);
+  video_destination(1440, 540, 960, 360, nbt::app::kVideoFit, r);
+  VCHECK(r[0] == 0 && r[1] == 0 && r[2] == 1440 && r[3] == 540);
+  /* Nothing to go by: the whole window. */
+  video_destination(1440, 540, 0, 480, nbt::app::kVideoFit, r);
+  VCHECK(r[2] == 1440 && r[3] == 540);
+  video_destination(1440, 540, 800, 480, 7, r);
+  VCHECK(r[2] == 1440 && r[3] == 540);
+  /* A fit open() does not know is refused. */
+  VideoDecoder d;
+  const nbt::app::VideoStream stream = {800, 480, 30};
+  const nbt::app::VideoPlacement odd = {1291, 1440, 540, 3};
+  VCHECK(!d.open(stream, odd));
+}
+
 void test_clip() {
   FILE* in = fopen("tests/data/avsync-800x480.h264", "rb");
   VCHECK(in != NULL);
@@ -180,7 +214,7 @@ void test_clip() {
   setenv("NBT_VIDEO_CAPTURE", path, 1);
   VideoDecoder d;
   const nbt::app::VideoStream stream = {800, 480, 30};
-  const nbt::app::VideoPlacement where = {1282, 1440, 540};
+  const nbt::app::VideoPlacement where = {1282, 1440, 540, nbt::app::kVideoFit};
   VCHECK(d.open(stream, where));
   for (size_t i = 5; i + 1 < starts.size(); ++i) { /* joined at the 6th picture */
     const VideoDecoder::Result r = d.decode(&clip[starts[i]], starts[i + 1] - starts[i]);
@@ -214,6 +248,7 @@ void test_clip() {
 int video_tests() {
   test_nal_units();
   test_decoder_gating();
+  test_destination();
   test_clip();
   return g_run;
 }

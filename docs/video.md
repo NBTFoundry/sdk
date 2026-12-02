@@ -58,6 +58,17 @@ placed by the manager; an application that holds iDrive places its own. The
 decoder's window is the surface's only content: draw controls on another
 surface.
 
+`VideoPlacement::fit` says how the picture fills the window, given to the
+screen writer as its destination rectangle (`video_destination()`):
+
+- `kVideoStretch` (0, the default): the whole window, the picture's shape lost.
+- `kVideoFit`: the whole picture, its shape kept, centred; the group window is
+  opaque black beside it (800x480 on the 1440x540 panel: 900x540 at 270,0).
+- `kVideoCover`: the whole window, its shape kept; what lies beyond the
+  window's right and bottom edges is cut. For a source that draws into the
+  top left of a larger canvas: Android Auto's 1280x720 with margins covers
+  1440x540 as 1440x810, its top 480 rows shown.
+
 ## Tests
 
 - Desktop: `NBT_VIDEO_CAPTURE=<file>` writes the records the head unit would

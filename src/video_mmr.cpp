@@ -57,6 +57,8 @@ enum {
   kPropStride = 44,
   kPropUsage = 48,
   kPropVisible = 51,
+  kPropZorder = 54,
+  kZorderShown = 2000, /* NBT-AAD's shown video window */
   kPropDisplayCount = 59,
   kPropDisplays = 60,
   kFormatRgba8888 = 8,
@@ -159,7 +161,7 @@ MmrPipeline::~MmrPipeline() {
 }
 
 /* The window the screen writer's window joins (its group), on the surface:
- * posted once, then hidden, as CarPlay's. */
+ * posted once, then shown. */
 bool MmrPipeline::parent_window(VideoPlacement& where) {
   screen_context_t ctx = NULL;
   screen_window_t win = NULL;
@@ -215,10 +217,16 @@ bool MmrPipeline::parent_window(VideoPlacement& where) {
     }
     if (bytes > 0) memset(pixels, 0, static_cast<size_t>(bytes));
   }
+  /* Visible in Screen, high in its order: the screen writer's window is
+   * a child of this one and shows only while it does (hidden, as CarPlay
+   * keeps its own until a phone plays, nothing showed: car, video-probe
+   * 0.0.2-0.0.5; NBT-AAD shows its own the same way when Android Auto is
+   * on screen). What reaches the panel is the surface's placement. */
   const int dirty[4] = {0, 0, where.width, where.height};
-  const int hidden = 0;
+  const int shown = 1, zorder = kZorderShown;
   return screen_post_window(win, buffer, 1, dirty, 0) == 0 &&
-         screen_set_window_property_iv(win, kPropVisible, &hidden) == 0;
+         screen_set_window_property_iv(win, kPropZorder, &zorder) == 0 &&
+         screen_set_window_property_iv(win, kPropVisible, &shown) == 0;
 }
 
 bool MmrPipeline::open(const char* mdev_path, const VideoStream& stream,

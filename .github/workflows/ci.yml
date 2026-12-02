@@ -43,4 +43,8 @@ jobs:
       - run: make -j"$(nproc)" BUILD_DIR=build/unaligned NBT_MOD_UNALIGNED=1 module-probe guest-probe car-probe smoke-module
       - run: make -j"$(nproc)" BUILD_DIR=build/alignment NBT_MOD_ALIGN_CHECK=1 module-probe guest-probe
       - run: make -j"$(nproc)" qnx qnx-check
+      # The host library under nbt-asound.so's test needs the GL headers.
+      - run: >-
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends
+          libx11-dev libegl-dev libgles-dev
       - run: make -j"$(nproc)" test-asound

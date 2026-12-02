@@ -25,18 +25,22 @@ class MmrPipeline {
             unsigned queue_capacity);
   void close();
   /* Logs mm-renderer's events since the last call (its state, speed and
-   * errors, as numbers), each change once. Not while open() or close() runs. */
+   * errors, as numbers), each change once, and the windows that join the
+   * group. Not while open() or close() runs. */
   void log_events();
 
  private:
   MmrPipeline(const MmrPipeline&);
   MmrPipeline& operator=(const MmrPipeline&);
   bool parent_window(VideoPlacement& where); /* fills a size of 0 with the panel's */
+  void window_events(); /* under events_ */
 
   void* connection_;
   void* context_;
   void* screen_;
   void* window_;
+  void* child_; /* the screen writer's window, as this context sees it */
+  void* event_;
   int output_, input_;
   int last_event_[3];
   pthread_mutex_t events_; /* log_events() from the sending thread, close() */

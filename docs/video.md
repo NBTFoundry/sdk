@@ -35,7 +35,8 @@ switch (video.decode(au, size)) {
   access unit into a ring of six reused buffers and returns; the decoder's
   own thread sends them. A full ring is `kBusy`.
 - **Live video.** Each picture is shown as it is decoded (the decoder's
-  low-latency mode, no prefetch, no cadence or media clock in the writer);
+  low-latency mode, no prefetch, no cadence or media clock in the writer,
+  which posts each picture as it comes);
   the input holds at most 8 pictures. After 100 ms (`set_send_timeout_ms`)
   a send asks the input to give it up: an access unit not taken in time is
   dropped, and every following one until the next IDR picture, so no damaged
@@ -43,7 +44,8 @@ switch (video.decode(au, size)) {
 - **Normal speed before the input.** The context's speed is set to 1000
   before the input is attached: at 0 the input stays buffering, taking
   records until its queue is full and never playing them (car, video-probe
-  0.0.1). mm-renderer's events (state, speed, errors) go to the log.
+  0.0.1). mm-renderer's events (state, speed, errors) and the screen
+  writer's window joining the group go to the log.
 - **Parameter sets** from the stream or `set_parameter_sets()` go to the
   decoder as its configuration, and in front of an IDR picture that lacks
   them.

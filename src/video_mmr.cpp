@@ -18,6 +18,7 @@ typedef struct _screen_context* screen_context_t;
 typedef struct _screen_window* screen_window_t;
 typedef struct _screen_display* screen_display_t;
 typedef struct _screen_buffer* screen_buffer_t;
+typedef struct _screen_event* screen_event_t;
 int screen_create_context(screen_context_t* context, int flags);
 int screen_destroy_context(screen_context_t context);
 int screen_get_context_property_iv(screen_context_t context, int property, int* values);
@@ -36,6 +37,14 @@ int screen_get_buffer_property_iv(screen_buffer_t buffer, int property, int* val
 int screen_get_buffer_property_pv(screen_buffer_t buffer, int property, void** value);
 int screen_post_window(screen_window_t window, screen_buffer_t buffer, int count, const int* dirty,
                        int flags);
+int screen_fill(screen_context_t context, screen_buffer_t buffer, const int* attributes);
+int screen_get_window_property_iv(screen_window_t window, int property, int* value);
+int screen_get_window_property_cv(screen_window_t window, int property, int length, char* value);
+int screen_create_event(screen_event_t* event);
+int screen_destroy_event(screen_event_t event);
+int screen_get_event(screen_context_t context, screen_event_t event, uint64_t timeout);
+int screen_get_event_property_iv(screen_event_t event, int property, int* value);
+int screen_get_event_property_pv(screen_event_t event, int property, void** value);
 }
 
 namespace nbt {
@@ -46,6 +55,11 @@ namespace {
 enum {
   kScreenAppContext = 0,
   kScreenAppWindow = 0,
+  kEventNone = 0,
+  kEventCreate = 1,
+  kEventClose = 3,
+  kBlitEnd = 0,
+  kBlitColor = 12,
   kPropBufferSize = 5,
   kPropDisplay = 11,
   kPropFormat = 14,
@@ -54,15 +68,14 @@ enum {
   kPropRenderBuffers = 37,
   kPropSize = 40,
   kPropSourceSize = 42,
-  kPropStride = 44,
+  kPropType = 47,
   kPropUsage = 48,
   kPropVisible = 51,
+  kPropWindow = 52,
   kPropZorder = 54,
-  kZorderShown = 2000, /* NBT-AAD's shown video window */
   kPropDisplayCount = 59,
   kPropDisplays = 60,
   kFormatRgba8888 = 8,
-  kUsageWrite = 1 << 2,
   kUsageVideo = 1 << 3,
 };
 
@@ -149,7 +162,14 @@ unsigned g_sequence = 0;
 }  // namespace
 
 MmrPipeline::MmrPipeline()
-    : connection_(NULL), context_(NULL), screen_(NULL), window_(NULL), output_(-1), input_(-1) {
+    : connection_(NULL),
+      context_(NULL),
+      screen_(NULL),
+      window_(NULL),
+      child_(NULL),
+      event_(NULL),
+      output_(-1),
+      input_(-1) {
   name_[0] = 0;
   memset(last_event_, 0, sizeof(last_event_));
   pthread_mutex_init(&events_, NULL);
@@ -160,13 +180,18 @@ MmrPipeline::~MmrPipeline() {
   pthread_mutex_destroy(&events_);
 }
 
-/* The window the screen writer's window joins (its group), on the surface:
- * posted once, then shown. */
+/* The window the screen writer's window joins (its group), on the surface,
+ * made as iDrive's CarPlay and NBT-AAD make theirs: a video window, one
+ * buffer filled with (almost transparent) black, posted once. Its visibility
+ * and order are LayerManager's, as for any window on a surface: it shows the
+ * surface when the manager places it. */
 bool MmrPipeline::parent_window(VideoPlacement& where) {
   screen_context_t ctx = NULL;
   screen_window_t win = NULL;
+  screen_event_t event = NULL;
   if (screen_create_context(&ctx, kScreenAppContext) != 0) return false;
   screen_ = ctx;
+  if (screen_create_event(&event) == 0) event_ = event; /* window_events() */
   if (screen_create_window_type(&win, ctx, kScreenAppWindow) != 0) return false;
   window_ = win;
   int count = 0;
@@ -188,7 +213,7 @@ bool MmrPipeline::parent_window(VideoPlacement& where) {
   }
   char id[16];
   snprintf(id, sizeof(id), "%d", where.surface);
-  const int usage = kUsageVideo | kUsageWrite, format = kFormatRgba8888;
+  const int usage = kUsageVideo, format = kFormatRgba8888;
   const int size[2] = {where.width, where.height};
   if (screen_create_window_group(win, name_) != 0 ||
       screen_set_window_property_iv(win, kPropUsage, &usage) != 0 ||
@@ -205,28 +230,47 @@ bool MmrPipeline::parent_window(VideoPlacement& where) {
       0) {
     return false;
   }
-  /* Black, all of it: a buffer's SIZE is its byte count (the manager's
-   * windows clear theirs the same way). */
-  void* pixels = NULL;
-  int bytes = 0, stride = 0;
-  if (screen_get_buffer_property_pv(buffer, kPropPointer, &pixels) == 0 && pixels) {
-    if (screen_get_buffer_property_iv(buffer, kPropSize, &bytes) != 0 || bytes <= 0) {
-      bytes = screen_get_buffer_property_iv(buffer, kPropStride, &stride) == 0 && stride > 0
-                  ? stride * where.height
-                  : 0;
-    }
-    if (bytes > 0) memset(pixels, 0, static_cast<size_t>(bytes));
-  }
-  /* Visible in Screen, high in its order: the screen writer's window is
-   * a child of this one and shows only while it does (hidden, as CarPlay
-   * keeps its own until a phone plays, nothing showed: car, video-probe
-   * 0.0.2-0.0.5; NBT-AAD shows its own the same way when Android Auto is
-   * on screen). What reaches the panel is the surface's placement. */
+  /* A video buffer may have no CPU mapping: the blitter fills it. */
+  const int fill[] = {kBlitColor, 0x01000000, kBlitEnd};
   const int dirty[4] = {0, 0, where.width, where.height};
-  const int shown = 1, zorder = kZorderShown;
-  return screen_post_window(win, buffer, 1, dirty, 0) == 0 &&
-         screen_set_window_property_iv(win, kPropZorder, &zorder) == 0 &&
-         screen_set_window_property_iv(win, kPropVisible, &shown) == 0;
+  return screen_fill(ctx, buffer, fill) == 0 && screen_post_window(win, buffer, 1, dirty, 0) == 0;
+}
+
+/* The windows that join the group: the screen writer's, once the output is
+ * attached. Logged with what Screen says of them; the handle Screen gives
+ * this context is released at close (or when it closes). */
+void MmrPipeline::window_events() {
+  screen_context_t ctx = static_cast<screen_context_t>(screen_);
+  screen_event_t event = static_cast<screen_event_t>(event_);
+  for (int n = 0; ctx && event && n < 16; ++n) {
+    int type = kEventNone;
+    if (screen_get_event(ctx, event, 0) != 0 ||
+        screen_get_event_property_iv(event, kPropType, &type) != 0 || type == kEventNone) {
+      return;
+    }
+    void* w = NULL;
+    if ((type != kEventCreate && type != kEventClose) ||
+        screen_get_event_property_pv(event, kPropWindow, &w) != 0 || !w || w == window_) {
+      continue;
+    }
+    screen_window_t child = static_cast<screen_window_t>(w);
+    if (type == kEventClose) {
+      log_info("video: the screen writer's window closed");
+      if (w == child_) child_ = NULL;
+      screen_destroy_window(child);
+      continue;
+    }
+    char id[32] = "";
+    int visible = -1, zorder = 0, size[2] = {0, 0};
+    (void)screen_get_window_property_cv(child, kPropIdString, sizeof(id) - 1, id);
+    (void)screen_get_window_property_iv(child, kPropVisible, &visible);
+    (void)screen_get_window_property_iv(child, kPropZorder, &zorder);
+    (void)screen_get_window_property_iv(child, kPropSize, size);
+    log_info("video: the screen writer's window joined (id '%s', %dx%d, visible %d, order %d)", id,
+             size[0], size[1], visible, zorder);
+    if (child_ && child_ != w) screen_destroy_window(static_cast<screen_window_t>(child_));
+    child_ = w;
+  }
 }
 
 bool MmrPipeline::open(const char* mdev_path, const VideoStream& stream,
@@ -253,8 +297,12 @@ bool MmrPipeline::open(const char* mdev_path, const VideoStream& stream,
                                          "ColorSpaceMode", "1", NULL};
   static const char* const kDecoder[] = {"VideoDecoderLowLatencyMode", "1", "ColorSpaceMode", "1",
                                          NULL};
+  /* POST_BUFFER_NOSYNC ("post buffers as they come"), as CarPlay and
+   * NBT-AAD give it: without it the writer kept the decoder's first
+   * pictures, which stopped after 12 (car, video-probe 0.0.5 and 0.0.6). */
   static const char* const kWriter[] = {"mmf.SCREEN_WRITER_DISABLE_CADENCE", "1",
-                                        "mmf.SCREEN_WRITER_DISABLE_MEDIACLOCK", "1", NULL};
+                                        "mmf.SCREEN_WRITER_DISABLE_MEDIACLOCK", "1",
+                                        "mmf.SCREEN_WRITER_POST_BUFFER_NOSYNC", "1", NULL};
   char out_url[192], in_url[256];
   snprintf(out_url, sizeof(out_url),
            "screen:/any?winid=%d&nodstviewport=0&dstx=0&dsty=0&dstw=%d&dsth=%d&wingrp=%s",
@@ -290,6 +338,7 @@ bool MmrPipeline::open(const char* mdev_path, const VideoStream& stream,
        g_mmr.input_parameters(context_, dict(kDecoder)) == 0;
   if (ok) (void)g_mmr.speed_set(context_, 1000);
   ok = ok && g_mmr.play(context_) == 0;
+  if (ok) (void)g_mmr.speed_set(context_, 1000); /* and after, as CarPlay */
   if (!ok) {
     const uint32_t* error = g_mmr.error_info(context_);
     log_info("video: mm-renderer refused the pipeline (output %d, input %d, error %u)", output_,
@@ -302,6 +351,7 @@ bool MmrPipeline::open(const char* mdev_path, const VideoStream& stream,
 
 void MmrPipeline::log_events() {
   pthread_mutex_lock(&events_);
+  window_events();
   for (int n = 0; context_ && g_mmr.event_get && n < 16; ++n) {
     const int* event = g_mmr.event_get(context_);
     if (!event || event[0] == 0) break; /* none waiting */
@@ -321,9 +371,11 @@ void MmrPipeline::close() {
     (void)g_mmr.context_destroy(context_);
   }
   if (connection_) g_mmr.disconnect(connection_);
+  if (child_) screen_destroy_window(static_cast<screen_window_t>(child_));
+  if (event_) screen_destroy_event(static_cast<screen_event_t>(event_));
   if (window_) screen_destroy_window(static_cast<screen_window_t>(window_));
   if (screen_) screen_destroy_context(static_cast<screen_context_t>(screen_));
-  connection_ = context_ = screen_ = window_ = NULL;
+  connection_ = context_ = screen_ = window_ = child_ = event_ = NULL;
   output_ = input_ = -1;
   pthread_mutex_unlock(&events_);
 }
@@ -337,7 +389,14 @@ namespace nbt {
 namespace app {
 
 MmrPipeline::MmrPipeline()
-    : connection_(NULL), context_(NULL), screen_(NULL), window_(NULL), output_(-1), input_(-1) {
+    : connection_(NULL),
+      context_(NULL),
+      screen_(NULL),
+      window_(NULL),
+      child_(NULL),
+      event_(NULL),
+      output_(-1),
+      input_(-1) {
   name_[0] = 0;
 }
 MmrPipeline::~MmrPipeline() {}

@@ -9,7 +9,18 @@
  * While the file NBT_FAKE_A2I_OFF names exists, no buffer comes free and none
  * is taken: the head unit in standby, its sound system off.
  * fake_a2i_stop_device(): another client stopped the input, which stops this
- * stream too: no buffer comes free until the next Start or Open. */
+ * stream too: no buffer comes free until the next Start or Open.
+ * A capture stream (direction 1) is kept apart: each buffer holds the next
+ * values of a ramp (sample n = n), one buffer per its duration.
+ * For a process the test cannot look into (the mixer):
+ *   NBT_FAKE_A2I_EVENTS=<file>  a line per call: "open <play|capture>
+ *                               <endpoint> <rate> <channels> <cookie hex>",
+ *                               "start ...", "stop ...", "close ..."
+ *   NBT_FAKE_A2I_DUMP=<file>    every playback buffer written, appended
+ *   NBT_FAKE_A2I_RATE=<hz>      playback opens at another rate fail
+ *   NBT_FAKE_A2I_COOKIE=<hex>   opens with another cookie fail
+ *   NBT_FAKE_A2I_CAPTURE=0      capture opens fail */
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -37,6 +48,34 @@ struct FakeA2i {
 };
 
 FakeA2i g_fake;
+
+struct FakeCapture {
+  A2iParams params;
+  char endpoint[32];
+  unsigned char slot[4096];
+  int16_t next;
+  uint64_t started_us, delivered;
+};
+
+FakeCapture g_capture;
+
+void event(const char* what, const A2iParams& p) {
+  const char* path = getenv("NBT_FAKE_A2I_EVENTS");
+  FILE* f = path && path[0] ? fopen(path, "a") : NULL;
+  if (!f) return;
+  fprintf(f, "%s %s %s %u %u %x\n", what, p.direction ? "capture" : "play",
+          p.endpoint ? p.endpoint : "", p.rate, p.channels, p.cookie);
+  fclose(f);
+}
+
+bool refused(const A2iParams* p) {
+  const char* rate = getenv("NBT_FAKE_A2I_RATE");
+  const char* cookie = getenv("NBT_FAKE_A2I_COOKIE");
+  const char* capture = getenv("NBT_FAKE_A2I_CAPTURE");
+  if (p->direction == 0 && rate && rate[0] && strtoul(rate, NULL, 10) != p->rate) return true;
+  if (cookie && cookie[0] && strtoul(cookie, NULL, 16) != p->cookie) return true;
+  return p->direction == 1 && capture && capture[0] == '0';
+}
 
 uint64_t now_us() {
   struct timespec t;
@@ -94,6 +133,16 @@ __attribute__((visibility("default"))) unsigned fake_a2i_writes() {
 }
 
 __attribute__((visibility("default"))) int A2I_Client_Open(void** handle, const A2iParams* p) {
+  event(refused(p) ? "refused" : "open", *p);
+  if (refused(p)) return 5;
+  if (p->direction == 1) {
+    g_capture.params = *p;
+    strncpy(g_capture.endpoint, p->endpoint ? p->endpoint : "", sizeof(g_capture.endpoint) - 1);
+    g_capture.params.endpoint = g_capture.endpoint;
+    g_capture.started_us = g_capture.delivered = 0;
+    *handle = &g_capture;
+    return 0;
+  }
   g_fake.params = *p;
   strncpy(g_fake.endpoint, p->endpoint ? p->endpoint : "", sizeof(g_fake.endpoint) - 1);
   g_fake.params.endpoint = g_fake.endpoint;
@@ -112,7 +161,13 @@ __attribute__((visibility("default"))) int A2I_Client_Open(void** handle, const 
   return 0;
 }
 
-__attribute__((visibility("default"))) int A2I_Client_Start(void*) {
+__attribute__((visibility("default"))) int A2I_Client_Start(void* handle) {
+  if (handle == &g_capture) {
+    event("start", g_capture.params);
+    g_capture.started_us = now_us();
+    return 0;
+  }
+  event("start", g_fake.params);
   g_fake.starts++;
   g_fake.start_us = now_us();
   g_fake.started_this_open = true;
@@ -120,12 +175,19 @@ __attribute__((visibility("default"))) int A2I_Client_Start(void*) {
   return 0;
 }
 
-__attribute__((visibility("default"))) int A2I_Client_Stop(void*) {
+__attribute__((visibility("default"))) int A2I_Client_Stop(void* handle) {
+  event("stop", handle == &g_capture ? g_capture.params : g_fake.params);
+  if (handle == &g_capture) return 0;
   g_fake.stops++;
   return 0;
 }
 
 __attribute__((visibility("default"))) int A2I_Client_Close(void** handle) {
+  event("close", *handle == &g_capture ? g_capture.params : g_fake.params);
+  if (*handle == &g_capture) {
+    *handle = NULL;
+    return 0;
+  }
   g_fake.closes++;
   delete[] g_fake.slots;
   g_fake.slots = NULL;
@@ -133,7 +195,16 @@ __attribute__((visibility("default"))) int A2I_Client_Close(void** handle) {
   return 0;
 }
 
-__attribute__((visibility("default"))) int A2I_Client_GetNotification(void*) {
+__attribute__((visibility("default"))) int A2I_Client_GetNotification(void* handle) {
+  if (handle == &g_capture) { /* a buffer each buffer's duration after the start */
+    const uint64_t per = 1000000ull * g_capture.params.buffer_bytes /
+                         (2ull * g_capture.params.channels * g_capture.params.rate);
+    if (now_us() < g_capture.started_us + (g_capture.delivered + 1) * per) {
+      usleep(1000);
+      return 1;
+    }
+    return 0;
+  }
   if (g_fake.paced) {
     usleep(300);
     return 0;
@@ -143,8 +214,21 @@ __attribute__((visibility("default"))) int A2I_Client_GetNotification(void*) {
   return 0;
 }
 
-__attribute__((visibility("default"))) int A2I_Client_GetBuffer(void*, void** buffer,
+__attribute__((visibility("default"))) int A2I_Client_GetBuffer(void* handle, void** buffer,
                                                                 uint32_t* bytes) {
+  if (handle == &g_capture) {
+    const unsigned size = g_capture.params.buffer_bytes < sizeof(g_capture.slot)
+                              ? g_capture.params.buffer_bytes
+                              : static_cast<unsigned>(sizeof(g_capture.slot));
+    for (unsigned i = 0; i + 1 < size; i += 2) {
+      memcpy(g_capture.slot + i, &g_capture.next, 2);
+      ++g_capture.next;
+    }
+    ++g_capture.delivered;
+    *buffer = g_capture.slot;
+    *bytes = size;
+    return 0;
+  }
   const char* off = getenv("NBT_FAKE_A2I_OFF");
   if (off && off[0] && access(off, F_OK) == 0) return nbt::app::kA2iNoBuffer;
   if (__atomic_load_n(&g_fake.device_stopped, __ATOMIC_ACQUIRE)) return nbt::app::kA2iNoBuffer;
@@ -167,6 +251,12 @@ __attribute__((visibility("default"))) int A2I_Client_Out_Write(void*, const voi
     n = sizeof(g_fake.captured) - g_fake.captured_bytes;
   }
   memcpy(g_fake.captured + g_fake.captured_bytes, buffer, n);
+  const char* dump = getenv("NBT_FAKE_A2I_DUMP");
+  FILE* f = dump && dump[0] ? fopen(dump, "ab") : NULL;
+  if (f) {
+    fwrite(buffer, 1, bytes, f);
+    fclose(f);
+  }
   __atomic_store_n(&g_fake.captured_bytes, g_fake.captured_bytes + n, __ATOMIC_RELEASE);
   return 0;
 }

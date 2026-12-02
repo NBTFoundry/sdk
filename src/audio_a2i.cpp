@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 
 #include "nbt/app/log.hpp"
 
@@ -44,31 +45,62 @@ uint64_t now_us() {
   return static_cast<uint64_t>(t.tv_sec) * 1000000u + static_cast<uint64_t>(t.tv_nsec) / 1000u;
 }
 
+/* The library and its functions into `fn`: its handle, or NULL. */
+void* load_library(void** fn) {
+  const char* path = getenv("NBT_A2I_LIB");
+  if (!path || !path[0]) path = "/opt/mm/lib/liba2i_client.so";
+  void* lib = dlopen(path, RTLD_NOW | RTLD_LOCAL);
+  if (!lib) {
+    log_info("a2i: cannot load %s: %s", path, dlerror());
+    return NULL;
+  }
+  for (int i = 0; i < F_COUNT; ++i) {
+    fn[i] = dlsym(lib, kNames[i]);
+    if (!fn[i]) {
+      log_info("a2i: %s has no %s", path, kNames[i]);
+      dlclose(lib);
+      return NULL;
+    }
+  }
+  return lib;
+}
+
 }  // namespace
+
+void a2i_fill_format(A2iParams* params, const char* endpoint, const A2iFormat& format,
+                     bool capture) {
+  memset(params, 0, sizeof(*params));
+  const int channels = format.channels == 1 ? 1 : 2;
+  params->magic = kA2iMagic;
+  params->direction = capture ? 1 : 0;
+  params->one = 1;
+  params->buffers = static_cast<uint32_t>(format.buffers);
+  params->buffer_bytes = static_cast<uint32_t>(format.buffer_bytes);
+  params->channels = static_cast<uint32_t>(channels);
+  params->sample_bytes = 2;
+  params->rate = static_cast<uint32_t>(format.rate);
+  params->endpoint = endpoint;
+  params->stereo = channels == 2 ? 1 : 0;
+  params->format = 0;
+  params->cookie = format.cookie;
+  const uint64_t ms = 2000ull * static_cast<uint64_t>(format.buffer_bytes) *
+                      static_cast<uint64_t>(format.buffers) /
+                      (2ull * static_cast<uint64_t>(channels) * static_cast<uint64_t>(format.rate));
+  // Never below the media player's own (8 buffers of 2048 bytes).
+  params->timeout_ms =
+      format.timeout_ms ? format.timeout_ms : static_cast<uint32_t>(ms < 185 ? 185 : ms);
+}
 
 void a2i_fill_params(A2iParams* params, const char* endpoint, int rate, int buffer_bytes,
                      int buffers) {
-  memset(params, 0, sizeof(*params));
-  params->magic = kA2iMagic;
-  params->direction = 0;
-  params->one = 1;
-  params->buffers = static_cast<uint32_t>(buffers);
-  params->buffer_bytes = static_cast<uint32_t>(buffer_bytes);
-  params->channels = 2;
-  params->sample_bytes = 2;
-  params->rate = static_cast<uint32_t>(rate);
-  params->endpoint = endpoint;
-  params->stereo = 1;
-  params->format = 0;
-  params->cookie = kA2iCookie;
-  const uint64_t ms = 2000ull * static_cast<uint64_t>(buffer_bytes) *
-                      static_cast<uint64_t>(buffers) / (4ull * static_cast<uint64_t>(rate));
-  // Never below the media player's own (8 buffers of 2048 bytes).
-  params->timeout_ms = static_cast<uint32_t>(ms < 185 ? 185 : ms);
+  const A2iFormat format = {2, rate, buffer_bytes, buffers, kA2iCookie, 0};
+  a2i_fill_format(params, endpoint, format, false);
 }
 
 bool a2i_endpoint_valid(const char* endpoint) {
-  if (!endpoint || !endpoint[0]) return false;
+  if (!endpoint) return false;
+  if (endpoint[0] == '/') ++endpoint;
+  if (!endpoint[0]) return false;
   size_t n = 0;
   for (; endpoint[n]; ++n) {
     const char c = endpoint[n];
@@ -85,11 +117,9 @@ A2iOutput::A2iOutput()
       cur_(NULL),
       cur_size_(0),
       cur_fill_(0),
-      errors_(0),
-      rate_(0),
-      buffer_bytes_(0),
-      buffers_(0) {
+      errors_(0) {
   memset(fn_, 0, sizeof(fn_));
+  memset(&format_, 0, sizeof(format_));
   endpoint_[0] = '\0';
 }
 
@@ -98,31 +128,20 @@ A2iOutput::~A2iOutput() {
 }
 
 bool A2iOutput::load() {
-  if (lib_) return true;
-  const char* path = getenv("NBT_A2I_LIB");
-  if (!path || !path[0]) path = "/opt/mm/lib/liba2i_client.so";
-  lib_ = dlopen(path, RTLD_NOW | RTLD_LOCAL);
-  if (!lib_) {
-    log_info("a2i: cannot load %s: %s", path, dlerror());
-    return false;
-  }
-  for (int i = 0; i < F_COUNT; ++i) {
-    fn_[i] = dlsym(lib_, kNames[i]);
-    if (!fn_[i]) {
-      log_info("a2i: %s has no %s", path, kNames[i]);
-      dlclose(lib_);
-      lib_ = NULL;
-      return false;
-    }
-  }
-  return true;
+  if (!lib_) lib_ = load_library(fn_);
+  return lib_ != NULL;
 }
 
 bool A2iOutput::open(const char* endpoint, int rate, int buffer_bytes, int buffers) {
+  const A2iFormat format = {2, rate, buffer_bytes, buffers, kA2iCookie, 0};
+  return open(endpoint, format);
+}
+
+bool A2iOutput::open(const char* endpoint, const A2iFormat& format) {
   if (handle_) return true;
   if (!a2i_endpoint_valid(endpoint) || !load()) return false;
   A2iParams params;
-  a2i_fill_params(&params, endpoint, rate, buffer_bytes, buffers);
+  a2i_fill_format(&params, endpoint, format, false);
   void* handle = NULL;
   const int rc = reinterpret_cast<OpenFn>(fn_[F_OPEN])(&handle, &params);
   if (rc != 0 || !handle) {
@@ -132,20 +151,19 @@ bool A2iOutput::open(const char* endpoint, int rate, int buffer_bytes, int buffe
   handle_ = handle;
   errors_ = 0;
   if (endpoint != endpoint_) snprintf(endpoint_, sizeof(endpoint_), "%s", endpoint);
-  rate_ = rate;
-  buffer_bytes_ = buffer_bytes;
-  buffers_ = buffers;
+  format_ = format;
   /* As the head unit's own clients: every buffer queued with silence, then Start. */
   int primed = 0;
-  while (primed < buffers && next_buffer(false)) {
+  while (primed < format.buffers && next_buffer(false)) {
     memset(cur_, 0, cur_size_);
     cur_fill_ = cur_size_;
     if (!flush_buffer()) break;
     ++primed;
   }
   const int started = reinterpret_cast<HandleFn>(fn_[F_START])(handle_);
-  log_info("a2i: %s open, %d Hz, %d-byte buffers x%d, %d primed, start=%d", endpoint, rate,
-           buffer_bytes, buffers, primed, started);
+  log_info("a2i: %s open, %d Hz x%d, %d-byte buffers x%d, cookie 0x%08x, %d primed, start=%d",
+           endpoint, format.rate, format.channels == 1 ? 1 : 2, format.buffer_bytes,
+           format.buffers, static_cast<unsigned>(format.cookie), primed, started);
   return true;
 }
 
@@ -181,10 +199,10 @@ bool A2iOutput::flush_buffer() {
   return rc == 0;
 }
 
-bool A2iOutput::write(const int16_t* lr, int frames) {
+bool A2iOutput::write(const int16_t* pcm, int frames) {
   if (!handle_ || frames <= 0) return false;
-  const uint8_t* src = reinterpret_cast<const uint8_t*>(lr);
-  uint32_t left = static_cast<uint32_t>(frames) * 4u;
+  const uint8_t* src = reinterpret_cast<const uint8_t*>(pcm);
+  uint32_t left = static_cast<uint32_t>(frames) * (format_.channels == 1 ? 2u : 4u);
   while (left > 0) {
     if (!cur_ && !next_buffer(true)) return false;
     uint32_t n = cur_size_ - cur_fill_;
@@ -207,7 +225,7 @@ bool A2iOutput::restart() {
 bool A2iOutput::reopen() {
   if (!endpoint_[0]) return false;
   close();
-  return open(endpoint_, rate_, buffer_bytes_, buffers_);
+  return open(endpoint_, format_);
 }
 
 void A2iOutput::close() {
@@ -218,6 +236,87 @@ void A2iOutput::close() {
     reinterpret_cast<CloseFn>(fn_[F_CLOSE])(&handle_);
     handle_ = NULL;
     log_info("a2i: closed");
+  }
+  if (lib_) {
+    dlclose(lib_);
+    lib_ = NULL;
+  }
+}
+
+A2iInput::A2iInput()
+    : lib_(NULL), handle_(NULL), cookie_(0), timeout_ms_(0), errors_(0) {
+  memset(fn_, 0, sizeof(fn_));
+}
+
+A2iInput::~A2iInput() {
+  close();
+}
+
+bool A2iInput::open(const char* endpoint, const A2iFormat& format, const uint32_t* cookies,
+                    int count) {
+  if (handle_) return true;
+  if (!a2i_endpoint_valid(endpoint) || count <= 0) return false;
+  if (!lib_ && !(lib_ = load_library(fn_))) return false;
+  for (int i = 0; i < count && !handle_; ++i) {
+    A2iFormat with = format;
+    with.cookie = cookies[i];
+    A2iParams params;
+    a2i_fill_format(&params, endpoint, with, true);
+    void* handle = NULL;
+    const int rc = reinterpret_cast<OpenFn>(fn_[F_OPEN])(&handle, &params);
+    if (rc != 0 || !handle) {
+      log_info("a2i: capture %s (cookie 0x%08x) failed: %d", endpoint,
+               static_cast<unsigned>(cookies[i]), rc);
+      continue;
+    }
+    handle_ = handle;
+    cookie_ = cookies[i];
+    timeout_ms_ = params.timeout_ms;
+  }
+  if (!handle_) {
+    close();
+    return false;
+  }
+  const int started = reinterpret_cast<HandleFn>(fn_[F_START])(handle_);
+  log_info("a2i: capture %s open, %d Hz x%d, %d-byte buffers, cookie 0x%08x, start=%d", endpoint,
+           format.rate, format.channels, format.buffer_bytes, static_cast<unsigned>(cookie_),
+           started);
+  if (started != 0) {
+    close();
+    return false;
+  }
+  errors_ = 0;
+  return true;
+}
+
+/* As the head unit's capture clients: GetNotification until a buffer is
+ * ready, then GetBuffer hands it over. */
+int A2iInput::read(const uint8_t** data) {
+  if (!handle_) return -1;
+  const uint64_t since = now_us();
+  while (reinterpret_cast<HandleFn>(fn_[F_NOTIFY])(handle_) != 0) {
+    if (now_us() - since >= static_cast<uint64_t>(timeout_ms_) * 1000u) return 0;
+    usleep(1000);
+  }
+  void* buffer = NULL;
+  uint32_t bytes = 0;
+  const int rc = reinterpret_cast<GetBufferFn>(fn_[F_GET_BUFFER])(handle_, &buffer, &bytes);
+  if (rc == kA2iNoBuffer) return 0;
+  if (rc != 0 || !buffer || bytes == 0) {
+    if (++errors_ <= 5) log_info("a2i: capture get buffer failed: %d", rc);
+    return errors_ > 50 ? -1 : 0;
+  }
+  errors_ = 0;
+  *data = static_cast<const uint8_t*>(buffer);
+  return bytes > 0x7fffffffu ? -1 : static_cast<int>(bytes);
+}
+
+void A2iInput::close() {
+  if (handle_) {
+    reinterpret_cast<HandleFn>(fn_[F_STOP])(handle_);
+    reinterpret_cast<CloseFn>(fn_[F_CLOSE])(&handle_);
+    handle_ = NULL;
+    log_info("a2i: capture closed");
   }
   if (lib_) {
     dlclose(lib_);

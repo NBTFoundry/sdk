@@ -41,6 +41,7 @@
 #include "nbt/gamepad/input.hpp"
 #include "nbt/gles2/gles2_compat.h"
 #include "nbt/gles2/gles2_matrix.h"
+#include "../src/audio_voice.hpp"
 
 using namespace nbt::app;
 
@@ -672,8 +673,18 @@ void test_audio_a2i() {
   a2i_fill_params(&p, "input_stereo_0", 44100, 1024, 3); /* short buffers: the same timeout */
   CHECK(p.buffers == 3 && p.buffer_bytes == 1024 && p.timeout_ms == 185);
   CHECK(a2i_endpoint_valid("input_stereo_0") && a2i_endpoint_valid("input_stereo_AirPlayMain"));
-  CHECK(!a2i_endpoint_valid("") && !a2i_endpoint_valid(NULL) && !a2i_endpoint_valid("/input"));
+  CHECK(!a2i_endpoint_valid("") && !a2i_endpoint_valid(NULL) && !a2i_endpoint_valid("input/"));
   CHECK(!a2i_endpoint_valid("../x") && !a2i_endpoint_valid("a_name_that_is_far_too_long_0123"));
+  CHECK(a2i_endpoint_valid("/input_mono_0") && a2i_endpoint_valid("/output_mono_AirPlayUL"));
+  CHECK(!a2i_endpoint_valid("/") && !a2i_endpoint_valid("//input") && !a2i_endpoint_valid("a/b"));
+  /* The microphone's: capture, mono, its own cookie and timeout. */
+  const A2iFormat mic = {1, 16000, 512, 2, 0, 2000};
+  a2i_fill_format(&p, "/output_mono_AirPlayUL", mic, true);
+  CHECK(p.direction == 1 && p.channels == 1 && p.stereo == 0 && p.rate == 16000);
+  CHECK(p.buffer_bytes == 512 && p.buffers == 2 && p.cookie == 0 && p.timeout_ms == 2000);
+  const A2iFormat prompt = {1, 44100, 512, 2, kA2iCookie, 0};
+  a2i_fill_format(&p, "/input_mono_0", prompt, false);
+  CHECK(p.direction == 0 && p.channels == 1 && p.stereo == 0 && p.timeout_ms == 185);
 
   /* NBT_AUDIO_A2I: AudioPcm plays through the library at 44100 Hz. */
   const char* fake = getenv("NBT_TEST_FAKE_A2I");
@@ -713,6 +724,29 @@ void test_audio_a2i() {
   for (int i = 0; i < 4 * 512; ++i) {
     CHECK(lr[2 * i] == static_cast<int16_t>(i + 1) &&
           lr[2 * i + 1] == static_cast<int16_t>(-(i + 1)));
+  }
+  /* Recording: the first cookie the library takes, then its buffers. */
+  {
+    setenv("NBT_FAKE_A2I_COOKIE", "abababa", 1);
+    A2iInput in;
+    const uint32_t cookies[] = {kA2iCookieCapture, kA2iCookieFactory};
+    CHECK(in.open("/output_mono_AirPlayUL", mic, cookies, 2) && in.cookie() == kA2iCookieFactory);
+    unsetenv("NBT_FAKE_A2I_COOKIE");
+    int16_t expect = 0;
+    for (int b = 0; b < 3; ++b) {
+      const uint8_t* got = NULL;
+      CHECK(in.read(&got) == 512);
+      for (int i = 0; i < 256; ++i, ++expect) {
+        int16_t v;
+        memcpy(&v, got + 2 * i, 2);
+        CHECK(v == expect);
+      }
+    }
+    in.close();
+    CHECK(!in.is_open());
+    setenv("NBT_FAKE_A2I_CAPTURE", "0", 1);
+    CHECK(!in.open("/output_mono_AirPlayUL", mic, cookies, 2));
+    unsetenv("NBT_FAKE_A2I_CAPTURE");
   }
   /* The mixer's: 256-frame buffers, three of them. */
   {
@@ -1549,6 +1583,304 @@ static bool ends_within(pid_t pid, int ms) {
   return false;
 }
 
+
+/* Linear interpolation between rates. */
+static void test_resampler() {
+  nbt::app::Resampler r;
+  int16_t out[nbt::app::Resampler::kMaxOut];
+  r.reset(16000, 44100);
+  int total = 0;
+  for (int i = 0; i < 1600; ++i) {
+    const int n = r.feed(3000, out);
+    for (int k = 0; k < n; ++k) CHECK(out[k] == 3000);
+    total += n;
+  }
+  CHECK(total >= 4405 && total <= 4410); /* 0.1 s at 44100 */
+  r.reset(44100, 44100);                  /* the same rate: one for one, a sample late */
+  CHECK(r.feed(1, out) == 0);
+  CHECK(r.feed(2, out) == 1 && out[0] == 1);
+  r.reset(22050, 44100); /* halfway between */
+  CHECK(r.feed(0, out) == 0);
+  CHECK(r.feed(100, out) == 2 && out[0] == 0 && out[1] == 50);
+  r.reset(48000, 16000); /* one in three */
+  total = 0;
+  for (int i = 0; i < 4800; ++i) total += r.feed(0, out);
+  CHECK(total >= 1599 && total <= 1601);
+  g_tests_run++;
+}
+
+/* Reads `path` into `out` (at most `max` bytes): its size. */
+static size_t read_whole(const char* path, void* out, size_t max) {
+  FILE* in = fopen(path, "rb");
+  if (!in) return 0;
+  const size_t n = fread(out, 1, max, in);
+  fclose(in);
+  return n;
+}
+
+static int count_text(const char* path, const char* text) {
+  static char buf[65536];
+  const size_t n = read_whole(path, buf, sizeof(buf) - 1);
+  buf[n] = '\0';
+  int count = 0;
+  for (const char* at = strstr(buf, text); at; at = strstr(at + 1, text)) ++count;
+  return count;
+}
+
+struct VoiceMixer {
+  char dir[64], capture[96], events[96], dump[96], calls[96], off[96], address[32];
+  int port;
+  pid_t pid;
+};
+
+/* A mixer with the faked A2I library and audioconn, its output in a file;
+ * `env` "NAME=value" pairs for it. */
+static void voice_mixer(VoiceMixer* m, int salt, const char* const* env) {
+  make_temp_dir(m->dir, sizeof(m->dir), "voice");
+  snprintf(m->capture, sizeof(m->capture), "%s/mix", m->dir);
+  snprintf(m->events, sizeof(m->events), "%s/events", m->dir);
+  snprintf(m->dump, sizeof(m->dump), "%s/dump", m->dir);
+  snprintf(m->calls, sizeof(m->calls), "%s/calls", m->dir);
+  snprintf(m->off, sizeof(m->off), "%s/off", m->dir);
+  char script[96], text[256];
+  snprintf(script, sizeof(script), "%s/audioconn", m->dir);
+  snprintf(text, sizeof(text),
+           "#!/bin/sh\necho \"$*\" >> \"%s\"\n[ \"$1\" = -b ] && exit ${NBT_TEST_GRANT:-0}\nexit 0\n",
+           m->calls);
+  write_file(script, text, 0700);
+  m->port = 40000 + (getpid() + salt) % 5000;
+  snprintf(m->address, sizeof(m->address), "127.0.0.1:%d", m->port);
+  m->pid = fork();
+  CHECK(m->pid >= 0);
+  if (m->pid == 0) {
+    setenv("NBT_MIX_CAPTURE", m->capture, 1);
+    setenv("NBT_A2I_LIB", getenv("NBT_TEST_FAKE_A2I"), 1);
+    setenv("NBT_FAKE_A2I_EVENTS", m->events, 1);
+    setenv("NBT_FAKE_A2I_DUMP", m->dump, 1);
+    setenv("NBT_FAKE_A2I_OFF", m->off, 1);
+    setenv("NBT_AUDIOCONN", script, 1);
+    for (; env && *env; ++env) putenv(const_cast<char*>(*env));
+    _exit(nbt::app::mix_serve(m->address, 300));
+  }
+}
+
+static void voice_mixer_end(VoiceMixer* m) {
+  CHECK(ends_within(m->pid, 4000));
+  char cmd[128];
+  snprintf(cmd, sizeof(cmd), "rm -rf %s", m->dir);
+  CHECK(system(cmd) == 0);
+}
+
+static bool open_prompts(nbt::app::MixPrompts* prompts, const char* address) {
+  for (int i = 0; i < 100; ++i) {
+    if (prompts->open(address)) return true;
+    usleep(20000);
+  }
+  return false;
+}
+
+/* `seconds` of `value` (mono) or (value, other) at `rate`. */
+static void send_prompt(nbt::app::MixPrompts* prompts, int rate, int channels, int16_t value,
+                        int16_t other, double seconds) {
+  CHECK(prompts->begin(rate, channels));
+  static int16_t pcm[2 * 48000];
+  const int frames = static_cast<int>(rate * seconds);
+  for (int i = 0; i < frames; ++i) {
+    pcm[channels * i] = value;
+    if (channels == 2) pcm[2 * i + 1] = other;
+  }
+  CHECK(prompts->write(pcm, static_cast<size_t>(frames) * 2u * static_cast<size_t>(channels)));
+  CHECK(prompts->end());
+}
+
+static bool wait_played(nbt::app::MixPrompts* prompts, int where, unsigned count, int ms) {
+  for (int waited = 0; waited < ms; waited += 10) {
+    if (prompts->played(where) >= count) return true;
+    usleep(10000);
+  }
+  return false;
+}
+
+/* Frames of the mix whose left sample is within 12 of `value`. */
+static size_t mix_frames_at(const char* capture, int value) {
+  static int16_t mix[2 * 44100 * 8];
+  const size_t frames = read_whole(capture, mix, sizeof(mix)) / 4;
+  size_t count = 0;
+  for (size_t i = 0; i < frames; ++i) count += abs(mix[2 * i] - value) <= 12;
+  return count;
+}
+
+/* A prompt plays on the navigation prompter with its focus, given back
+ * after; everything else is lowered meanwhile. */
+static void test_audio_mix_prompts() {
+  VoiceMixer m;
+  voice_mixer(&m, 2, NULL);
+  nbt::app::MixPrompts prompts;
+  CHECK(open_prompts(&prompts, m.address));
+  setenv("NBT_AUDIO_MIXER", m.address, 1);
+  int16_t level = 1000;
+  nbt::app::AudioPcm pcm;
+  CHECK(pcm.open(44100, constant_render, &level, false));
+  usleep(200000);
+  send_prompt(&prompts, 16000, 1, 3000, 0, 0.3);
+  CHECK(wait_played(&prompts, nbt::app::kMixPromptPrompter, 1, 5000));
+  usleep(700000); /* the other sound back up */
+  pcm.close();
+  unsetenv("NBT_AUDIO_MIXER");
+  CHECK(prompts.played(nbt::app::kMixPromptMix) == 0);
+  prompts.close();
+  CHECK(file_contains(m.calls, "-b 0x1a 0x1\n-r 0x1a 0x1\n"));
+  CHECK(count_text(m.events, "open play /input_mono_0 44100 1 5555555") == 1);
+  CHECK(count_text(m.events, "close play /input_mono_0") == 1);
+  static int16_t dump[44100 * 4];
+  const size_t samples = read_whole(m.dump, dump, sizeof(dump)) / 2;
+  size_t voiced = 0;
+  for (size_t i = 0; i < samples; ++i) voiced += dump[i] == 3000;
+  CHECK(voiced >= 13200 && voiced <= 13240); /* 0.3 s at 44100 */
+  CHECK(mix_frames_at(m.capture, 1000) > 8000);       /* before and after */
+  CHECK(mix_frames_at(m.capture, 1000 / 4) > 10000); /* lowered by 12 dB meanwhile */
+  CHECK(mix_frames_at(m.capture, 3000) == 0);         /* not in the mix */
+  voice_mixer_end(&m);
+  g_tests_run++;
+}
+
+/* The focus refused: the prompt plays in the mix, and so do the next ones
+ * for a while, without asking again. Without a prompter: in the mix. */
+static void test_audio_mix_prompts_in_the_mix() {
+  const char* const refused[] = {"NBT_TEST_GRANT=1", NULL};
+  VoiceMixer m;
+  voice_mixer(&m, 3, refused);
+  nbt::app::MixPrompts prompts;
+  CHECK(open_prompts(&prompts, m.address));
+  send_prompt(&prompts, 22050, 2, 3000, 1000, 0.2); /* stereo: the two halves */
+  CHECK(wait_played(&prompts, nbt::app::kMixPromptMix, 1, 5000));
+  send_prompt(&prompts, 48000, 1, 2000, 0, 0.2);
+  CHECK(wait_played(&prompts, nbt::app::kMixPromptMix, 2, 5000));
+  prompts.close();
+  CHECK(count_text(m.calls, "-b 0x1a 0x1") == 1 && count_text(m.calls, "-r") == 0);
+  CHECK(mix_frames_at(m.capture, 2000) > 2 * 8800 - 200);
+  voice_mixer_end(&m);
+
+  const char* const none[] = {"NBT_PROMPT_EP=0", NULL};
+  voice_mixer(&m, 4, none);
+  CHECK(open_prompts(&prompts, m.address));
+  send_prompt(&prompts, 44100, 1, 2500, 0, 0.1);
+  CHECK(wait_played(&prompts, nbt::app::kMixPromptMix, 1, 5000));
+  prompts.close();
+  CHECK(access(m.calls, F_OK) != 0 && mix_frames_at(m.capture, 2500) >= 4400);
+  voice_mixer_end(&m);
+  g_tests_run++;
+}
+
+/* The prompter stops taking sound mid-prompt (the car's own prompt took
+ * it): the rest is dropped and the focus given back. */
+static void test_audio_mix_prompt_dropped() {
+  VoiceMixer m;
+  voice_mixer(&m, 5, NULL);
+  nbt::app::MixPrompts prompts;
+  CHECK(open_prompts(&prompts, m.address));
+  send_prompt(&prompts, 16000, 1, 3000, 0, 3.0);
+  struct stat st;
+  for (int i = 0; i < 300 && (stat(m.dump, &st) != 0 || st.st_size < 20000); ++i) usleep(10000);
+  write_file(m.off, "", 0600);
+  CHECK(wait_played(&prompts, nbt::app::kMixPromptDropped, 1, 5000));
+  prompts.close();
+  CHECK(file_contains(m.calls, "-b 0x1a 0x1\n-r 0x1a 0x1\n"));
+  CHECK(count_text(m.events, "close play /input_mono_0") == 1);
+  voice_mixer_end(&m);
+  g_tests_run++;
+}
+
+/* A microphone connection: "NBTMIXM <rate>\n", then its records. */
+static int mic_connect(int port, char* reply, size_t size) {
+  struct sockaddr_in where;
+  memset(&where, 0, sizeof(where));
+  where.sin_family = AF_INET;
+  where.sin_port = htons(static_cast<uint16_t>(port));
+  where.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  const int fd = socket(AF_INET, SOCK_STREAM, 0);
+  size_t have = 0;
+  if (fd >= 0 && connect(fd, reinterpret_cast<struct sockaddr*>(&where), sizeof(where)) == 0 &&
+      send(fd, "NBTMIXM\n", 8, 0) == 8) {
+    while (have + 1 < size && (!have || reply[have - 1] != '\n')) {
+      const ssize_t n = recv(fd, reply + have, 1, 0);
+      if (n <= 0) break;
+      have += static_cast<size_t>(n);
+    }
+  }
+  reply[have] = '\0';
+  if (!have && fd >= 0) {
+    close(fd);
+    return -1;
+  }
+  return fd;
+}
+
+static bool recv_all(int fd, void* out, size_t size) {
+  uint8_t* at = static_cast<uint8_t*>(out);
+  while (size) {
+    const ssize_t n = recv(fd, at, size, 0);
+    if (n <= 0) return false;
+    at += n;
+    size -= static_cast<size_t>(n);
+  }
+  return true;
+}
+
+/* The recorded samples in order, to each client; the microphone closed
+ * when the last left; "0" when it does not open. */
+static void test_audio_mix_mic() {
+  const char* const factory[] = {"NBT_FAKE_A2I_COOKIE=abababa", NULL};
+  VoiceMixer m;
+  voice_mixer(&m, 6, factory);
+  char reply[32];
+  int fd = -1;
+  for (int i = 0; i < 100 && fd < 0; ++i) {
+    fd = mic_connect(m.port, reply, sizeof(reply));
+    if (fd < 0) usleep(20000);
+  }
+  CHECK(fd >= 0 && !strcmp(reply, "NBTMIXM 16000\n"));
+  int16_t expect = -1;
+  for (int r = 0; r < 6; ++r) {
+    uint8_t record[4 + 512];
+    CHECK(recv_all(fd, record, 4) && record[0] == 'M' && (record[2] | record[3] << 8) == 512);
+    CHECK(recv_all(fd, record + 4, 512));
+    int16_t first;
+    memcpy(&first, record + 4, 2);
+    if (expect < 0) expect = first;
+    for (int i = 0; i < 256; ++i, ++expect) {
+      int16_t v;
+      memcpy(&v, record + 4 + 2 * i, 2);
+      CHECK(v == expect);
+    }
+  }
+  const int second = mic_connect(m.port, reply, sizeof(reply)); /* already recording */
+  CHECK(second >= 0 && !strcmp(reply, "NBTMIXM 16000\n"));
+  uint8_t head[4];
+  CHECK(recv_all(second, head, 4) && head[0] == 'M');
+  close(fd);
+  close(second);
+  for (int i = 0; i < 300 && !count_text(m.events, "close capture"); ++i) usleep(10000);
+  CHECK(count_text(m.events, "refused capture /output_mono_AirPlayUL 16000 1 0") == 1);
+  CHECK(count_text(m.events, "open capture /output_mono_AirPlayUL 16000 1 abababa") == 1);
+  CHECK(count_text(m.events, "close capture") == 1);
+  voice_mixer_end(&m);
+
+  const char* const broken[] = {"NBT_FAKE_A2I_CAPTURE=0", NULL};
+  voice_mixer(&m, 7, broken);
+  fd = -1;
+  for (int i = 0; i < 100 && fd < 0; ++i) {
+    fd = mic_connect(m.port, reply, sizeof(reply));
+    if (fd < 0) usleep(20000);
+  }
+  CHECK(fd >= 0 && !strcmp(reply, "NBTMIXM 0\n"));
+  char byte;
+  CHECK(recv(fd, &byte, 1, 0) == 0); /* and the mixer closes it */
+  close(fd);
+  voice_mixer_end(&m);
+  g_tests_run++;
+}
+
 /* A hold keeps the mixer past its idle time without opening the output; it
  * does not make the mixer busy; the mixer ends its idle time after the hold. */
 static void test_audio_mix_hold() {
@@ -1972,6 +2304,11 @@ int main() {
   g_tests_run += video_tests();
   test_audio_mix();
   test_audio_mix_hold();
+  test_resampler();
+  test_audio_mix_prompts();
+  test_audio_mix_prompts_in_the_mix();
+  test_audio_mix_prompt_dropped();
+  test_audio_mix_mic();
   test_audio_mix_steady();
   test_audio_mix_delay();
   test_audio_pace();

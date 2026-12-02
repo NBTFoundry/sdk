@@ -29,8 +29,33 @@
  * application runs): the mixer answers "NBTMIXH 1\n" and stays as long as
  * that connection is open, so that an application that plays late still finds
  * it. A hold opens no output, wants no audio connection and does not make the
- * mixer busy for "NBTMIXE"; the holder sends nothing more. */
+ * mixer busy for "NBTMIXE"; the holder sends nothing more.
+ *
+ * "NBTMIXP\n" in place of a greeting (an application's voice prompts, as a
+ * navigation's): the mixer answers "NBTMIXP 1\n". Records from the client:
+ *   'B'  a prompt begins: its rate (u32 LE, 8000..48000 Hz) and channels (u8, 1 or 2)
+ *   'P'  its S16LE frames in that format, at most kMixRecordMax bytes
+ *   'E'  the prompt's audio is all sent
+ * and from the mixer, as each prompt is over:
+ *   'D'  one byte, kMixPrompt*: where it played
+ * A prompt plays on the head unit's navigation prompter, its A2I input
+ * "/input_mono_0" with the audio focus iDrive's own navigation asks for
+ * (`audioconn -b 0x1a 0x1`), given back 0.5 s after its last sound; while it
+ * plays, every other client's sound is 12 dB lower. Without the prompter,
+ * when it does not open or the focus is not granted within 2 s, the prompt
+ * plays in the mix instead (and so do the next 30 s of prompts).
+ * NBT_PROMPT_EP names another input, "0" none.
+ *
+ * "NBTMIXM\n" in place of a greeting (NBT Manager's host, for an application
+ * granted `mic` while it is on screen): the mixer records the car's
+ * microphone, echo cancelled ("/output_mono_AirPlayUL", NBT_MIC_EP), while
+ * such a connection is open, answers "NBTMIXM <rate>\n" once it records
+ * (kMixMicRate) or "NBTMIXM 0\n" when it cannot, then sends
+ *   'M'  mono S16LE samples at that rate, as recorded (512 bytes each)
+ * skipping what a client does not take in time. Prompt and microphone
+ * connections keep the mixer running, as holds do. */
 
+#include <stddef.h>
 #include <stdint.h>
 
 namespace nbt {
@@ -44,7 +69,11 @@ enum {
   kMixFragFrames = 256, /* a version 2 client's render, and the output's fragment: 5.8 ms */
   kMixLevels = 4,
   kMixStarvesToGrow = 3,
+  kMixMicRate = 16000,
 };
+
+/* Where a prompt played ('D'). */
+enum { kMixPromptDropped = 0, kMixPromptPrompter = 1, kMixPromptMix = 2 };
 
 /* What the mixer's output queues, least first. The mixer starts at the level
  * its state file holds (0 without one) and moves to the next when the output
@@ -85,6 +114,41 @@ void mix_state_write(int level);
 int mix_connect(const char* address, int* rate, bool* pull);
 /* Sends one record; false when the mixer is gone. */
 bool mix_send(int fd, char type, const void* data, uint16_t size);
+/* An application's voice prompts through the mixer ("NBTMIXP"). One
+ * thread. */
+class MixPrompts {
+ public:
+  MixPrompts();
+  ~MixPrompts();
+  /* Connects to the mixer the host names (NBT_AUDIO_MIXER) or `address`:
+   * false without one, or when it does not take prompts (an older SDK's). */
+  bool open();
+  bool open(const char* address);
+  bool is_open() const { return fd_ >= 0; }
+  /* A prompt begins, in `rate` Hz with `channels` (1 or 2). */
+  bool begin(int rate, int channels);
+  /* Its S16LE frames, any number of bytes. False once the mixer is gone
+   * (closed then). */
+  bool write(const void* pcm, size_t bytes);
+  /* Its audio is all sent. */
+  bool end();
+  /* Prompts over since open(), by where they played (the mixer's 'D'
+   * records, read without waiting). */
+  unsigned played(int where);
+  void close();
+
+ private:
+  MixPrompts(const MixPrompts&);
+  MixPrompts& operator=(const MixPrompts&);
+  bool send(char type, const void* data, size_t size);
+  void read_done();
+
+  int fd_;
+  uint8_t in_[8];
+  size_t have_;
+  unsigned played_[3];
+};
+
 /* The mixer itself: serves on `address` until neither a client nor a hold
  * has come for `idle_ms`. 0 when it ended idle, 3 when another mixer has the address, 1 on
  * an error. NBT_MIX_CAPTURE=<file> writes the mix there instead of playing it,

@@ -19,6 +19,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "audio_voice.hpp"
 #include "nbt/app/audio_pcm.hpp"
 #include "nbt/app/clock.hpp"
 #include "nbt/app/log.hpp"
@@ -36,6 +37,9 @@ const char kHelloEnd[] = "NBTMIXE\n";
 // From the manager's host while its application runs: keeps the mixer for an
 // application that plays late; no output, no audio connection.
 const char kHelloHold[] = "NBTMIXH\n";
+// An application's voice prompts, and the microphone for a host.
+const char kHelloPrompt[] = "NBTMIXP\n";
+const char kHelloMic[] = "NBTMIXM\n";
 
 bool parse_address(const char* text, struct sockaddr_in* out) {
   char host[32];
@@ -96,6 +100,8 @@ struct Client {
   int fd;
   bool greeted, route, pull, parked;
   bool holder;  // "NBTMIXH": counts for staying, never for the output
+  bool prompt;  // "NBTMIXP": prompts, through prompter_
+  bool mic;     // "NBTMIXM": the microphone, from mic_
   uint8_t record[4 + kMixRecordMax];
   size_t have;
   int16_t ring[kRingFrames * 2];
@@ -124,6 +130,8 @@ class Mixer {
     wake_[0] = wake_[1] = -1;
   }
   ~Mixer() {
+    prompter_.stop();
+    mic_.stop();
     for (Client*& c : clients_) drop(c);
     close_output();
     if (capture_) fclose(capture_);
@@ -197,7 +205,13 @@ class Mixer {
       const bool anyone = connected();
       if (anyone) quiet_since = now;
       if (anyone || held()) alone_since = now;
-      update_output(anyone, now - quiet_since);
+      for (int fd = mic_.take_broken(); fd >= 0; fd = mic_.take_broken()) {
+        for (Client*& c : clients_) {
+          if (c && c->mic && c->fd == fd) drop(c);
+        }
+      }
+      tell_prompts();
+      update_output(anyone || prompter_.in_mix(), now - quiet_since);
       ask();
       if (ending_ || now - alone_since >= idle_ms) break;
     }
@@ -232,9 +246,24 @@ class Mixer {
 
   bool held() const {
     for (const Client* c : clients_) {
-      if (c && c->holder) return true;
+      if (c && (c->holder || c->prompt || c->mic)) return true;
     }
     return false;
+  }
+
+  // Each prompt over: where it played, to every prompt client ('D').
+  void tell_prompts() {
+    for (int where = prompter_.take_done(); where >= 0; where = prompter_.take_done()) {
+      const uint8_t record[5] = {'D', 0, 1, 0, static_cast<uint8_t>(where)};
+      for (Client*& c : clients_) {
+        if (!c || !c->prompt) continue;
+        const ssize_t n = send(c->fd, record, sizeof(record), MSG_NOSIGNAL | MSG_DONTWAIT);
+        if (n != static_cast<ssize_t>(sizeof(record)) &&
+            (n >= 0 || (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR))) {
+          drop(c);  // a part sent breaks the stream
+        }
+      }
+    }
   }
 
   void accept_from(int listener) {
@@ -258,6 +287,8 @@ class Mixer {
     Client* gone = c;
     c = NULL;
     pthread_mutex_unlock(&mutex_);
+    if (gone->mic) mic_.remove(gone->fd);
+    if (gone->prompt) prompter_.end();  // what it sent of a prompt still plays
     close(gone->fd);
     delete gone;
   }
@@ -270,12 +301,12 @@ class Mixer {
   }
 
   void read_from(Client* c) {
-    if (c->holder) {  // sends nothing more: its end, or a mistake
+    if (c->holder || c->mic) {  // sends nothing more: its end, or a mistake
       char byte;
       if (recv(c->fd, &byte, 1, 0) != 0) log_info("mixer: a hold sent data; dropped");
       return drop(slot(c));
     }
-    if (!c->greeted) {  // "NBTMIX2\n" or "NBTMIX1\n"
+    if (!c->greeted && !c->prompt) {  // "NBTMIX2\n" or "NBTMIX1\n"
       const size_t size = sizeof(kHello2) - 1;
       const ssize_t n = recv(c->fd, c->record + c->have, size - c->have, 0);
       if (n <= 0) return drop(slot(c));
@@ -292,6 +323,18 @@ class Mixer {
         if (!send_all(c->fd, "NBTMIXH 1\n", 10)) return drop(slot(c));
         c->holder = true;
         c->have = 0;
+        return;
+      }
+      if (!memcmp(c->record, kHelloPrompt, size)) {
+        if (!prompter_.start() || !send_all(c->fd, "NBTMIXP 1\n", 10)) return drop(slot(c));
+        c->prompt = true;
+        c->have = 0;
+        return;
+      }
+      if (!memcmp(c->record, kHelloMic, size)) {
+        c->have = 0;
+        c->mic = mic_.add(c->fd);  // it answers
+        if (!c->mic) return drop(slot(c));
         return;
       }
       const bool pull = !memcmp(c->record, kHello2, size);
@@ -315,10 +358,27 @@ class Mixer {
     const size_t length = c->have >= 4 ? (c->record[2] | c->record[3] << 8) : 0;
     if (c->have < 4 || length > kMixRecordMax || c->have < 4 + length) return;
     c->have = 0;
+    if (c->prompt) return prompt_record(c, length);
     if (c->record[0] == 'R' && length == 1) {
       c->route = c->record[4] != 0;
     } else if (c->record[0] == 'P' && length % 4 == 0) {
       push(c, c->record + 4, length / 4);
+    } else {
+      drop(slot(c));
+    }
+  }
+
+  // 'B' rate channels, 'P' frames, 'E'.
+  void prompt_record(Client* c, size_t length) {
+    const uint8_t* data = c->record + 4;
+    if (c->record[0] == 'B' && length == 5) {
+      const uint32_t rate = data[0] | data[1] << 8 | data[2] << 16 | static_cast<uint32_t>(data[3]) << 24;
+      if (rate < 8000 || rate > 48000 || (data[4] != 1 && data[4] != 2)) return drop(slot(c));
+      prompter_.begin(rate, data[4]);
+    } else if (c->record[0] == 'P' && length % 2 == 0) {
+      prompter_.push(data, length);
+    } else if (c->record[0] == 'E' && length == 0) {
+      prompter_.end();
     } else {
       drop(slot(c));
     }
@@ -390,7 +450,14 @@ class Mixer {
         }
       }
     }
-    for (int i = 0; i < frames; ++i) {
+    // A prompt: everything else lowered, and the prompt itself when it plays
+    // in the mix.
+    int32_t voice[kMixFragFrames], gain[kMixFragFrames];
+    for (int i = 0, voiced = 0; i < frames; ++i) {
+      if (i % kMixFragFrames == 0) {
+        const int part = frames - i < kMixFragFrames ? frames - i : kMixFragFrames;
+        voiced = prompter_.render(voice, gain, part);
+      }
       int32_t left = 0, right = 0;
       for (Client* c : clients_) {
         if (!c || !c->used) continue;
@@ -398,6 +465,11 @@ class Mixer {
         right += c->ring[2 * c->head + 1];
         c->head = (c->head + 1) % kRingFrames;
         --c->used;
+      }
+      if (voiced) {
+        const int at = i % kMixFragFrames;
+        left = static_cast<int32_t>((static_cast<int64_t>(left) * gain[at]) >> 16) + voice[at];
+        right = static_cast<int32_t>((static_cast<int64_t>(right) * gain[at]) >> 16) + voice[at];
       }
       out[2 * i] = static_cast<int16_t>(left > 32767 ? 32767 : left < -32768 ? -32768 : left);
       out[2 * i + 1] = static_cast<int16_t>(right > 32767    ? 32767
@@ -422,7 +494,7 @@ class Mixer {
 
   // The device opens with the first client and closes kIdleCloseMs after the last.
   void update_output(bool anyone, uint64_t alone_ms) {
-    bool route = false;
+    bool route = prompter_.in_mix();
     for (const Client* c : clients_) route = route || (c && c->greeted && c->route);
     if (device_open_ && !capture_) watch_stalls(route);
     pthread_mutex_lock(&mutex_);
@@ -530,6 +602,8 @@ class Mixer {
   pthread_mutex_t mutex_;
   int wake_[2];
   Client* clients_[kMixClientsMax];
+  MixPrompter prompter_;
+  MixMic mic_;
   AudioPcm out_;
   bool device_open_, route_;
   bool ending_ = false;
@@ -604,6 +678,113 @@ bool mix_send(int fd, char type, const void* data, uint16_t size) {
   record[3] = static_cast<uint8_t>(size >> 8);
   if (size) memcpy(record + 4, data, size);
   return send_all(fd, record, 4u + size);
+}
+
+MixPrompts::MixPrompts() : fd_(-1), have_(0) {
+  memset(played_, 0, sizeof(played_));
+}
+
+MixPrompts::~MixPrompts() {
+  close();
+}
+
+bool MixPrompts::open() {
+  const char* address = getenv("NBT_AUDIO_MIXER");
+  return address && address[0] && open(address);
+}
+
+bool MixPrompts::open(const char* address) {
+  close();
+  struct sockaddr_in where;
+  if (!parse_address(address, &where)) return false;
+  const int fd = socket(AF_INET, SOCK_STREAM, 0);
+  const int on = 1;
+  if (fd < 0) return false;
+  (void)setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &on, sizeof(on));
+  (void)fcntl(fd, F_SETFD, FD_CLOEXEC);
+  char reply[16];
+  size_t have = 0;
+  if (connect(fd, reinterpret_cast<const struct sockaddr*>(&where), sizeof(where)) ||
+      !send_all(fd, kHelloPrompt, sizeof(kHelloPrompt) - 1)) {
+    ::close(fd);
+    return false;
+  }
+  const uint64_t deadline = monotonic_ms() + 1000;
+  while (have < sizeof(reply) - 1 && (!have || reply[have - 1] != '\n')) {
+    const uint64_t now = monotonic_ms();
+    struct pollfd p = {fd, POLLIN, 0};
+    if (now >= deadline || poll(&p, 1, static_cast<int>(deadline - now)) <= 0) break;
+    const ssize_t n = recv(fd, reply + have, 1, 0);
+    if (n <= 0) break;
+    have += static_cast<size_t>(n);
+  }
+  reply[have] = 0;
+  if (strcmp(reply, "NBTMIXP 1\n")) {  // an older mixer closes on the greeting
+    ::close(fd);
+    return false;
+  }
+  fd_ = fd;
+  have_ = 0;
+  memset(played_, 0, sizeof(played_));
+  return true;
+}
+
+bool MixPrompts::send(char type, const void* data, size_t size) {
+  if (fd_ < 0) return false;
+  read_done();  // the mixer's records never fill its socket
+  if (fd_ >= 0 && mix_send(fd_, type, data, static_cast<uint16_t>(size))) return true;
+  close();
+  return false;
+}
+
+bool MixPrompts::begin(int rate, int channels) {
+  const uint8_t record[5] = {static_cast<uint8_t>(rate), static_cast<uint8_t>(rate >> 8),
+                             static_cast<uint8_t>(rate >> 16), static_cast<uint8_t>(rate >> 24),
+                             static_cast<uint8_t>(channels)};
+  return send('B', record, sizeof(record));
+}
+
+bool MixPrompts::write(const void* pcm, size_t bytes) {
+  const uint8_t* at = static_cast<const uint8_t*>(pcm);
+  bytes &= ~static_cast<size_t>(1);
+  while (bytes) {
+    const size_t part = bytes < kMixRecordMax ? bytes : kMixRecordMax & ~3u;
+    if (!send('P', at, part)) return false;
+    at += part;
+    bytes -= part;
+  }
+  return true;
+}
+
+bool MixPrompts::end() {
+  return send('E', NULL, 0);
+}
+
+unsigned MixPrompts::played(int where) {
+  read_done();
+  return where >= 0 && where < 3 ? played_[where] : 0;
+}
+
+// The mixer's 'D' records waiting, without blocking.
+void MixPrompts::read_done() {
+  while (fd_ >= 0) {
+    const ssize_t n = recv(fd_, in_ + have_, 5 - have_, MSG_DONTWAIT);
+    if (n == 0 || (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) {
+      close();
+      return;
+    }
+    if (n < 0) return;
+    have_ += static_cast<size_t>(n);
+    if (have_ < 5) continue;
+    have_ = 0;
+    if (in_[0] == 'D' && in_[2] == 1 && in_[4] < 3) ++played_[in_[4]];
+  }
+}
+
+void MixPrompts::close() {
+  if (fd_ >= 0) ::close(fd_);
+  fd_ = -1;
+  have_ = 0;
 }
 
 MixLevel mix_level(int level) {

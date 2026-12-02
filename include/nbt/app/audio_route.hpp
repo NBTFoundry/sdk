@@ -57,6 +57,14 @@ class AudioRoute {
    * `conn` took the place of. Their count, in `out`. */
   static size_t displaced(const uint16_t* before, size_t before_count, const uint16_t* after,
                           size_t after_count, uint32_t conn, uint16_t* out, size_t max);
+  /* The audioconn binary into `out` (NBT_AUDIOCONN, else the head unit's):
+   * false when there is none. */
+  static bool find_binary(char* out, size_t size);
+  /* Runs `<path> -<op> 0x<arg>...` without LD_PRELOAD and waits for it, 5 s
+   * at most: its exit status, or -1 (its output in `out_buf`). Two
+   * arguments ask for an audio focus, `<source> <sink>`, as the HMI does. */
+  static int run(const char* path, char op, const uint32_t* args, int count, char* out_buf,
+                 size_t out_size);
   /* The connection named in <data_dir>/audio-conn (one number, e.g. 0x9a), or
    * `fallback`: selects another of the head unit's audio sources, whose
    * minimum volume may differ from the browser source's. Regular files only. */

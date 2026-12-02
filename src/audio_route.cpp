@@ -253,23 +253,7 @@ bool AudioRoute::configure() {
     return false;
   }
 
-  const char* override_path = getenv("NBT_AUDIOCONN");
-  if (override_path && override_path[0]) {
-    if (access(override_path, X_OK) == 0 && strlen(override_path) < sizeof(path_)) {
-      snprintf(path_, sizeof(path_), "%s", override_path);
-    }
-  } else {
-    static const char* const kCandidates[] = {
-        "/fs/sda0/opt/mm/bin/audioconn",
-        "/opt/mm/bin/audioconn",
-    };
-    for (size_t i = 0; i < sizeof(kCandidates) / sizeof(kCandidates[0]); ++i) {
-      if (access(kCandidates[i], X_OK) == 0) {
-        snprintf(path_, sizeof(path_), "%s", kCandidates[i]);
-        break;
-      }
-    }
-  }
+  (void)find_binary(path_, sizeof(path_));
 
   configured_ = (path_[0] != '\0');
   const char* table = getenv("NBT_AUDIO_TABLE");
@@ -366,18 +350,50 @@ bool AudioRoute::sleep_ms_interruptible_locked(unsigned ms) {
   return !stop_requested_ && wanted_ == want_snapshot;
 }
 
+bool AudioRoute::find_binary(char* out, size_t size) {
+  if (!out || !size) return false;
+  out[0] = '\0';
+  const char* override_path = getenv("NBT_AUDIOCONN");
+  if (override_path && override_path[0]) {
+    if (access(override_path, X_OK) == 0 && strlen(override_path) < size) {
+      snprintf(out, size, "%s", override_path);
+    }
+  } else {
+    static const char* const kCandidates[] = {
+        "/fs/sda0/opt/mm/bin/audioconn",
+        "/opt/mm/bin/audioconn",
+    };
+    for (size_t i = 0; i < sizeof(kCandidates) / sizeof(kCandidates[0]); ++i) {
+      if (access(kCandidates[i], X_OK) == 0 && strlen(kCandidates[i]) < size) {
+        snprintf(out, size, "%s", kCandidates[i]);
+        break;
+      }
+    }
+  }
+  return out[0] != '\0';
+}
+
 int AudioRoute::run_audioconn(const char* path, char op, uint32_t conn_id, char* out_buf,
                               size_t out_size) {
+  return run(path, op, &conn_id, 1, out_buf, out_size);
+}
+
+int AudioRoute::run(const char* path, char op, const uint32_t* args, int count, char* out_buf,
+                    size_t out_size) {
   if (out_buf && out_size > 0) out_buf[0] = '\0';
+  if (!path || count < 1 || count > 2) return -1;
   int pipefd[2] = {-1, -1};
   if (pipe(pipefd) != 0) return -1;
   (void)fcntl(pipefd[0], F_SETFD, FD_CLOEXEC);
   (void)fcntl(pipefd[1], F_SETFD, FD_CLOEXEC);
 
   char flag_arg[4] = {'-', op, '\0', '\0'};
-  char conn_arg[16];
-  snprintf(conn_arg, sizeof(conn_arg), "0x%x", static_cast<unsigned>(conn_id));
-  char* argv[4] = {const_cast<char*>(path), flag_arg, conn_arg, NULL};
+  char arg_text[2][16];
+  char* argv[5] = {const_cast<char*>(path), flag_arg, NULL, NULL, NULL};
+  for (int i = 0; i < count; ++i) {
+    snprintf(arg_text[i], sizeof(arg_text[i]), "0x%x", static_cast<unsigned>(args[i]));
+    argv[2 + i] = arg_text[i];
+  }
 
   char* envp[kChildEnvMax];
   if (child_environment(environ, NULL, envp, kChildEnvMax) < 0) {

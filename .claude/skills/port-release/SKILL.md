@@ -26,7 +26,9 @@ Reference: nf-android-auto `.github/workflows/`, manager
    build image (skip steps 5-6). A manager commit up to v0.3.1 defaults
    `qnx` to true: with such a pin, also pass `qnx: false`, and drop it when
    the pin moves past it. A build that embeds Git LFS files adds `lfs: true`
-   (https://github.com/NBTFoundry/nf-doom).
+   (https://github.com/NBTFoundry/nf-doom). Files installed next to the
+   executable: `assets: <folder the build fills>` (port-package; a manager
+   pin from 0.20.1).
 3. **GitHub settings**, same as the other nf-* repositories (`R=NBTFoundry/nf-<name>`):
    ```sh
    gh api -X PUT repos/$R/environments/release --input - <<'EOF'

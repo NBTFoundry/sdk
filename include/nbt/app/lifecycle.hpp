@@ -49,6 +49,9 @@ class Lifecycle {
   /* NBT_FILES_DIR, the files the user brought (capability `files`, read
    * only: nbt/app/files.hpp), or "". */
   const char* files_dir() const;
+  /* NBT_ASSETS_DIR, the files the package carries besides the executable
+   * (NBT Manager 0.20.1 and later; read only), or "" without them. */
+  const char* assets_dir() const;
 
   int surface_id() const { return surface_id_; }
   int status_fd() const { return status_fd_; }

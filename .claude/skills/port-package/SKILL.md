@@ -51,6 +51,14 @@ status,live-settings,gamepad
   required notices: when the version comes from the pin, generate that line
   and check it in `make test` (nf-android-auto's `tools/package_args.py`).
   A manager older than this format refuses such a package.
+- Files besides the executable (data, levels, sounds, a helper program):
+  `--assets <folder>` on the `package.py` command line, not in
+  `package.args` (CI passes the folder itself). They install in
+  `NBT_ASSETS_DIR` (`lifecycle.assets_dir()`), read only, and follow the
+  executable through updates and rollbacks. Paths: up to 8 names of
+  `A-Z a-z 0-9 . _ + -`, none starting with a dot; up to 4,096 files,
+  256 MiB unpacked, 64 MiB packed with the executable. Needs NBT Manager
+  0.20.1 (`manager/PROTOCOL.md`, "Assets").
 - Version and sequence: tag `vX.Y.Z` gives sequence `X*1000000+Y*1000+Z`.
   The app's own numbers, not upstream's; which part to raise: the manager's
   `release-version` skill. Test packages before the first

@@ -98,6 +98,7 @@ The application's side of the bridge described in
 | `has_cap(name)`, `bridge_caps()` | The granted capabilities. |
 | `surface_id()`, `status_fd()`, `controller_fd()`, `gamepad_fd()` | Descriptors of granted capabilities, or -1. Input descriptors are validated datagram sockets, made non-blocking. |
 | `data_dir()` | `NBT_DATA_DIR`, the application's private folder. |
+| `assets_dir()` | `NBT_ASSETS_DIR`, the files the package carries besides the executable (`package.py --assets`, NBT Manager 0.20.1 and later), read only; `""` without them. Modules and guests read them there too. |
 | `settings()`, `settings_generation()` | `NBT_SETTING_*` values overlaid with `NBT_SETTINGS_FILE` (capability `live-settings`). |
 | `send_ready()` | Writes the readiness byte. |
 | `tick(now_ms, status, &changed)` | At most once a second: heartbeat, settings reload, status line. A failed heartbeat (the manager went away) stops the application. |

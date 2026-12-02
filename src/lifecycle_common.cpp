@@ -55,5 +55,10 @@ const char* Lifecycle::files_dir() const {
   return dir ? dir : "";
 }
 
+const char* Lifecycle::assets_dir() const {
+  const char* dir = getenv("NBT_ASSETS_DIR");
+  return dir ? dir : "";
+}
+
 }  // namespace app
 }  // namespace nbt

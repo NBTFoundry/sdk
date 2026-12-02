@@ -180,6 +180,7 @@ static int32_t h_wake(volatile uint32_t* addr, int32_t count) {
 
 static char data_dir[PATH_MAX];
 static char files_dir[PATH_MAX]; /* read only; "" when none */
+static char assets_dir[PATH_MAX]; /* NBT_ASSETS_DIR: the package's files, read only; "" when none */
 static char cds_dir[PATH_MAX];   /* NBT_CDS_DIR: its car-data values, read only; "" when none */
 #define CDS_VALUE_PREFIX "nbt-bridge1-cds-"
 #define MAX_FILES 64
@@ -200,8 +201,8 @@ static int cds_value(const char* path) {
 }
 
 /* Absolute paths must lie in the data folder, or (reading only) in the files
- * folder or be a car-data value; relative paths resolve against the data
- * folder. */
+ * or assets folder or be a car-data value; relative paths resolve against the
+ * data folder. */
 static int32_t resolve(const char* path, char* out, size_t size, int write) {
   if (!path || !*path) return -NBT_ENOENT;
   /* No ".." component, anywhere. */
@@ -213,7 +214,8 @@ static int32_t resolve(const char* path, char* out, size_t size, int write) {
     p = end + 1;
   }
   if (path[0] == '/') {
-    if (!under(path, data_dir) && (write || (!under(path, files_dir) && !cds_value(path)))) {
+    if (!under(path, data_dir) &&
+        (write || (!under(path, files_dir) && !under(path, assets_dir) && !cds_value(path)))) {
       return -NBT_EACCES;
     }
     if (strlen(path) >= size) return -NBT_ENAMETOOLONG;
@@ -423,6 +425,9 @@ int runner_sys_init(const char* data, const char* files) {
   const char* cds = getenv("NBT_CDS_DIR");
   cds_dir[0] = '\0';
   if (cds && cds[0] == '/' && strlen(cds) < sizeof(cds_dir)) strcpy(cds_dir, cds);
+  const char* assets = getenv("NBT_ASSETS_DIR");
+  assets_dir[0] = '\0';
+  if (assets && assets[0] == '/' && strlen(assets) < sizeof(assets_dir)) strcpy(assets_dir, assets);
   for (int i = 0; i < MAX_FILES; ++i) file_fd[i] = -1;
   for (int i = 0; i < WAIT_BUCKETS; ++i) {
     pthread_mutex_init(&buckets[i].mutex, NULL);

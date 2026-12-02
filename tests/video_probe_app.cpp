@@ -8,6 +8,7 @@
 // between flash and beep is the two outputs' difference in delay. The first
 // loop starts mid-stream, so the wait for an IDR picture shows too. Its status
 // line and log give what the decoder took, skipped and could not take in time.
+// BACK on the iDrive controller ends it.
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
@@ -17,6 +18,7 @@
 #include "nbt/app/lifecycle.hpp"
 #include "nbt/app/log.hpp"
 #include "nbt/app/video_decoder.hpp"
+#include "nbt/controller/input.hpp"
 
 extern "C" const unsigned char nbt_video_clip[], nbt_video_clip_end[]; /* tests/video_clip.c */
 extern "C" const unsigned char nbt_audio_clip[], nbt_audio_clip_end[];
@@ -69,6 +71,13 @@ void render(void* context, int16_t* out_lr, int frames) {
   }
 }
 
+/* BACK pressed: the probe ends, and the manager gives the panel back. */
+void on_controller(void* context, const nbt_controller_wire_state& state,
+                   const nbt::controller::Event& event) {
+  (void)state;
+  if (event.pressed & NBT_CONTROLLER_BACK) static_cast<nbt::app::Lifecycle*>(context)->request_stop();
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -107,8 +116,10 @@ int main(int argc, char** argv) {
   uint64_t report = start + 2000, retry = 0;
   unsigned shown = 0; /* pictures due since `start` */
   char status[64];
+  nbt::controller::Input controller;
   while (!lc.stopping()) {
     const uint64_t now = monotonic_ms();
+    if (lc.controller_fd() >= 0) controller.poll(lc.controller_fd(), &on_controller, &lc);
     if (!open && now >= retry) {
       open = decoder.open(stream, where);
       retry = now + 2000;

@@ -1346,6 +1346,87 @@ static char mix_end(int port) {
   return have == 10 && !memcmp(reply, "NBTMIXE ", 8) && reply[9] == '\n' ? reply[8] : 0;
 }
 
+/* The manager host's hold: a connection to the mixer at `port` that has
+ * been answered "NBTMIXH 1\n", or -1. */
+static int mix_hold(int port) {
+  struct sockaddr_in where;
+  memset(&where, 0, sizeof(where));
+  where.sin_family = AF_INET;
+  where.sin_port = htons(static_cast<uint16_t>(port));
+  where.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  const int fd = socket(AF_INET, SOCK_STREAM, 0);
+  char reply[10];
+  size_t have = 0;
+  if (fd >= 0 && connect(fd, reinterpret_cast<struct sockaddr*>(&where), sizeof(where)) == 0 &&
+      send(fd, "NBTMIXH\n", 8, 0) == 8) {
+    while (have < sizeof(reply)) {
+      const ssize_t n = recv(fd, reply + have, sizeof(reply) - have, 0);
+      if (n <= 0) break;
+      have += static_cast<size_t>(n);
+    }
+  }
+  if (have == sizeof(reply) && !memcmp(reply, "NBTMIXH 1\n", sizeof(reply))) return fd;
+  if (fd >= 0) close(fd);
+  return -1;
+}
+
+/* Whether `pid` ended (status 0) within `ms`. */
+static bool ends_within(pid_t pid, int ms) {
+  int status = -1;
+  for (int waited = 0; waited <= ms; waited += 20) {
+    const pid_t got = waitpid(pid, &status, WNOHANG);
+    if (got == pid) return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+    usleep(20000);
+  }
+  return false;
+}
+
+/* A hold keeps the mixer past its idle time without opening the output; it
+ * does not make the mixer busy; the mixer ends its idle time after the hold. */
+static void test_audio_mix_hold() {
+  char capture[] = "/tmp/nbt-mix-XXXXXX";
+  const int capture_fd = mkstemp(capture);
+  CHECK(capture_fd >= 0);
+  close(capture_fd);
+  const int port = 40000 + (getpid() + 1) % 5000;
+  char address[32];
+  snprintf(address, sizeof(address), "127.0.0.1:%d", port);
+  const pid_t mixer = fork();
+  CHECK(mixer >= 0);
+  if (mixer == 0) {
+    setenv("NBT_MIX_CAPTURE", capture, 1);
+    _exit(nbt::app::mix_serve(address, 300));
+  }
+  int hold = -1;
+  for (int i = 0; i < 100 && hold < 0; ++i) {  // until it listens
+    hold = mix_hold(port);
+    if (hold < 0) usleep(20000);
+  }
+  CHECK(hold >= 0);
+  CHECK(!ends_within(mixer, 1500)); /* five idle times: held */
+  struct stat st;
+  CHECK(stat(capture, &st) == 0 && st.st_size == 0); /* no output opened */
+  close(hold);
+  CHECK(ends_within(mixer, 3000)); /* its idle time after the hold */
+  /* A hold alone: "NBTMIXE" ends it, and the holder sees the end. */
+  const pid_t asked = fork();
+  CHECK(asked >= 0);
+  if (asked == 0) _exit(nbt::app::mix_serve(address, 60000));
+  hold = -1;
+  for (int i = 0; i < 100 && hold < 0; ++i) {
+    hold = mix_hold(port);
+    if (hold < 0) usleep(20000);
+  }
+  CHECK(hold >= 0);
+  CHECK(mix_end(port) == '1');
+  CHECK(ends_within(asked, 3000));
+  char byte;
+  CHECK(recv(hold, &byte, 1, 0) == 0);
+  close(hold);
+  unlink(capture);
+  g_tests_run++;
+}
+
 static void test_audio_mix() {
   char capture[] = "/tmp/nbt-mix-XXXXXX";
   const int capture_fd = mkstemp(capture);
@@ -1719,6 +1800,7 @@ static void test_audio_mix_steps() {
 
 int main() {
   test_audio_mix();
+  test_audio_mix_hold();
   test_audio_mix_steady();
   test_audio_mix_delay();
   test_audio_pace();

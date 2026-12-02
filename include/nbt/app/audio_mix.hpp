@@ -24,7 +24,12 @@
  * "NBTMIXE\n" in place of a greeting (the manager, when the audio connection
  * applications use changed): a mixer nobody plays through answers
  * "NBTMIXE 1\n" and ends at once, so that the next one starts with the new
- * connection; one somebody plays through answers "NBTMIXE 0\n" and stays. */
+ * connection; one somebody plays through answers "NBTMIXE 0\n" and stays.
+ * "NBTMIXH\n" in place of a greeting (the manager's host, while its
+ * application runs): the mixer answers "NBTMIXH 1\n" and stays as long as
+ * that connection is open, so that an application that plays late still finds
+ * it. A hold opens no output, wants no audio connection and does not make the
+ * mixer busy for "NBTMIXE"; the holder sends nothing more. */
 
 #include <stdint.h>
 
@@ -80,8 +85,8 @@ void mix_state_write(int level);
 int mix_connect(const char* address, int* rate, bool* pull);
 /* Sends one record; false when the mixer is gone. */
 bool mix_send(int fd, char type, const void* data, uint16_t size);
-/* The mixer itself: serves on `address` until no client has come for
- * `idle_ms`. 0 when it ended idle, 3 when another mixer has the address, 1 on
+/* The mixer itself: serves on `address` until neither a client nor a hold
+ * has come for `idle_ms`. 0 when it ended idle, 3 when another mixer has the address, 1 on
  * an error. NBT_MIX_CAPTURE=<file> writes the mix there instead of playing it,
  * paced as the output would be, and the CLOCK_MONOTONIC microsecond of its
  * first frame in <file>.t0 (tests). */

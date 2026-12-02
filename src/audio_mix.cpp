@@ -33,6 +33,9 @@ const char kHello2[] = "NBTMIX2\n";
 // nobody plays through ends at once ("NBTMIXE 1\n"), so that the next
 // application starts one with the new connection; a busy one stays ("0").
 const char kHelloEnd[] = "NBTMIXE\n";
+// From the manager's host while its application runs: keeps the mixer for an
+// application that plays late; no output, no audio connection.
+const char kHelloHold[] = "NBTMIXH\n";
 
 bool parse_address(const char* text, struct sockaddr_in* out) {
   char host[32];
@@ -92,6 +95,7 @@ const MixLevel kLevels[kMixLevels] = {{2, 3}, {3, 4}, {6, 8}, {10, 16}};
 struct Client {
   int fd;
   bool greeted, route, pull, parked;
+  bool holder;  // "NBTMIXH": counts for staying, never for the output
   uint8_t record[4 + kMixRecordMax];
   size_t have;
   int16_t ring[kRingFrames * 2];
@@ -158,7 +162,8 @@ class Mixer {
     level_ = state_.level;
     mix_state_save(state_);  // there from the start, for who reads it
     log_info("mixer: serving %s, output level %d", address, level_);
-    uint64_t alone_since = monotonic_ms();
+    uint64_t quiet_since = monotonic_ms();  // no client
+    uint64_t alone_since = quiet_since;     // no client, no hold
     while (true) {
       struct pollfd fds[2 + kMixClientsMax];
       Client* owner[2 + kMixClientsMax];
@@ -173,7 +178,8 @@ class Mixer {
           owner[count++] = c;
         }
       }
-      const int ready = poll(fds, count, 100);
+      // Nothing to play: the listener and the holds wake it.
+      const int ready = poll(fds, count, device_open_ || connected() ? 100 : 1000);
       if (ready < 0 && errno != EINTR) break;
       for (nfds_t i = 0; ready > 0 && i < count; ++i) {
         if (!fds[i].revents) continue;
@@ -189,16 +195,17 @@ class Mixer {
       }
       const uint64_t now = monotonic_ms();
       const bool anyone = connected();
-      if (anyone) alone_since = now;
-      update_output(anyone, now - alone_since);
+      if (anyone) quiet_since = now;
+      if (anyone || held()) alone_since = now;
+      update_output(anyone, now - quiet_since);
       ask();
-      if (ending_ || (!anyone && now - alone_since >= idle_ms)) break;
+      if (ending_ || now - alone_since >= idle_ms) break;
     }
     close(listener);
     if (ending_) {
       log_info("mixer: asked to end");
     } else {
-      log_info("mixer: no client for %u ms, ending", idle_ms);
+      log_info("mixer: no client or hold for %u ms, ending", idle_ms);
     }
     return 0;
   }
@@ -219,6 +226,13 @@ class Mixer {
   bool connected() const {
     for (const Client* c : clients_) {
       if (c && c->greeted) return true;
+    }
+    return false;
+  }
+
+  bool held() const {
+    for (const Client* c : clients_) {
+      if (c && c->holder) return true;
     }
     return false;
   }
@@ -256,6 +270,11 @@ class Mixer {
   }
 
   void read_from(Client* c) {
+    if (c->holder) {  // sends nothing more: its end, or a mistake
+      char byte;
+      if (recv(c->fd, &byte, 1, 0) != 0) log_info("mixer: a hold sent data; dropped");
+      return drop(slot(c));
+    }
     if (!c->greeted) {  // "NBTMIX2\n" or "NBTMIX1\n"
       const size_t size = sizeof(kHello2) - 1;
       const ssize_t n = recv(c->fd, c->record + c->have, size - c->have, 0);
@@ -268,6 +287,12 @@ class Mixer {
         (void)send_all(c->fd, busy ? "NBTMIXE 0\n" : "NBTMIXE 1\n", 10);
         ending_ = !busy;
         return drop(slot(c));
+      }
+      if (!memcmp(c->record, kHelloHold, size)) {
+        if (!send_all(c->fd, "NBTMIXH 1\n", 10)) return drop(slot(c));
+        c->holder = true;
+        c->have = 0;
+        return;
       }
       const bool pull = !memcmp(c->record, kHello2, size);
       if (!pull && memcmp(c->record, kHello1, size)) return drop(slot(c));

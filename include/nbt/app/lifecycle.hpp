@@ -61,6 +61,9 @@ class Lifecycle {
   int controller_fd() const { return controller_fd_; }
   int touch_fd() const { return touch_fd_; }
   int gamepad_fd() const { return gamepad_fd_; }
+  /* NBT_MIC_FD (capability `mic`, bridge 1.16): ask for the car's microphone
+   * and read it there with nbt::mic::Input (nbt/mic/input.hpp); -1 without. */
+  int mic_fd() const { return mic_fd_; }
 
   /* NBT_SETTING_* overlaid with NBT_SETTINGS_FILE's values (live-settings). */
   const Settings& settings() const { return settings_; }
@@ -107,6 +110,7 @@ class Lifecycle {
   int controller_fd_;
   int gamepad_fd_;
   int touch_fd_;
+  int mic_fd_;
   int hold_fd_;
   uint64_t hold_sequence_;
   char hold_state_[256];

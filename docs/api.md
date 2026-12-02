@@ -182,6 +182,7 @@ ask the source for one; `kFailed`: open again. Native programs only;
 | --- | --- |
 | `nbt/app/audio_pcm.hpp` | `AudioPcm::open(rate, render, ctx, route_wanted)`: stereo S16LE output through libasound loaded at run time (io-audio on the head unit, ALSA on a host) and a playback thread that calls `render`. `NBT_AUDIO_A2I=<io-amp input>` (from NBT Manager's Native audio setting) plays straight into that input of the head unit through its `liba2i_client` at 44100 Hz instead. `NBT_NO_AUDIO=1` skips the device. One instance per process. |
 | `nbt/app/audio_mix.hpp` | NBT Manager's audio mixer: `AudioPcm` plays through it by itself when the host names it in `NBT_AUDIO_MIXER` (every application and service at once, 44100 Hz; its `sample_rate()` says so): the render is called as the mixer asks, `kMixFragFrames` (256, 5.8 ms) at most, else the output is opened. The mixer keeps two fragments per client and more for one that left it empty; its output queues the least of four levels (`mix_level`) and moves to the next when it has played gaps (`AudioPcm::stalls`), kept in `mix_state_path()` until the head unit starts again. Audio threads run at `audio_thread_priority()`: 15 for 4 ms of each 20 ms on the head unit (sporadic), their own priority beyond. `mix_serve` is the mixer, run as `nbt-runner --mixer <address>`. |
+| `nbt/app/audio_mix.hpp` (prompts) | `MixPrompts`: voice prompts through the mixer (`NBTMIXP`), no capability. `open()` (the host's `NBT_AUDIO_MIXER`), then per prompt `begin(rate, channels)` (8000-48000 Hz, 1 or 2), `write(pcm, bytes)` (S16LE), `end()`; `played(where)` counts the prompts over by where they played: `kMixPromptPrompter` (the head unit's navigation prompter, as iDrive's own navigation speaks), `kMixPromptMix` (in the mix) or `kMixPromptDropped`. Everything else in the mix is lowered by 12 dB meanwhile. False from `open()` with an older mixer: play the prompt yourself. |
 | `nbt/app/audio_a2i.hpp` | `A2iOutput`: blocking 16-bit stereo playback into one io-amp input through the head unit's `liba2i_client` (`NBT_A2I_LIB` for a test double); what `AudioPcm` uses under `NBT_AUDIO_A2I`. |
 | `nbt/app/audio_route.hpp` | `AudioRoute`: builds and releases the head unit's audio connection with `audioconn` (default connection 0xb8). `NBT_AUDIO_CONN` overrides the connection (0 turns routing off), `NBT_AUDIOCONN` the binary, and `<data_dir>/audio-conn` names another connection. With `NBT_AUDIO_ROUTE_NOTE=<file>` (set by the manager), the connection is noted there (`NBTROUTE1 <pid> <connection, hex>`) from before it is built until it is released. With `NBT_AUDIO_TABLE=<file>` (ConnectionMaster's table as NBT Manager publishes it, `NBTTABLE1[ <connection, hex>]...`), the route learns which connection its own took the place of (the driver's music) and builds that one again when it releases its own for good, unless another source took its place since. `refresh()` releases and builds it again: `AudioPcm` calls it when its output plays again after it stood still (the head unit back from standby, where the car dropped the connection and the output took nothing; it tries until then) |
 | `nbt-asound.so` (`asound/`) | For a program written against the head unit's libasound (`<sys/asoundlib.h>`, QNX's PCM API) that loads it at run time: pointed at this library instead, what it plays goes through `AudioPcm`, so through NBT Manager's mixer, or the output and audio connection the Native audio setting gives. Playback only, one channel per process, block mode, 16-bit, 1 or 2 voices, 8000-48000 Hz (another rate than the output's, which the info call reports, is converted linearly). A write waits for room in `frags_max` fragments; playback starts once they are full (`SND_PCM_START_FULL`) or hold one; a queue that ran dry plays silence and starts again the same way, the status staying `RUNNING`. The audio connection is wanted from the first sound until 10 s after the last. `snd_pcm_plugin_flush` plays the queue out. Exports `snd_*` only. Tests: `make test-asound` (host, into the mixer), `make vm-asound` (QNX 6.5 SP1's loader). |
@@ -267,6 +268,19 @@ the supplied drawable size. Commit a tap on Up and discard it on Cancel.
 The first finger down drives the pointer. Multitouch apps can read one datagram
 into `kMaxBytes + 1` bytes and use `nbt::touch::decode` for the full frame.
 Keep controller navigation available on units without a touch screen.
+
+## Microphone — `nbt/mic/input.hpp`, bridge 1.16
+
+A package with a screen (`show` or `hold`) declares `--bridge 1.16
+--bridge-optional mic`; shown to the driver as "microphone". In a native
+program, `Lifecycle::mic_fd()` is the descriptor, or -1 (modules and guests:
+not yet). `nbt::mic::Input::request(fd, true)` asks for the microphone,
+`false` lets it go; `poll(fd, delivery, ctx)` hands over mono S16LE samples at
+`rate()` (16000 Hz). NBT Manager records only while the application asked and
+is on screen: `on()` false with `reason()` `NBT_MIC_OFF_NOT_SHOWN` while it is
+not, `NBT_MIC_OFF_UNAVAILABLE` when the car's input did not open (tried again
+every 5 s). `lost()` counts datagrams missed. The wire is the manager's
+(`nbt/mic_wire.h`, READERS).
 
 ## Diagnostics — `nbt/app/diag.hpp`, bridge 1.8
 

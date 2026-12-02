@@ -76,7 +76,11 @@ READER_FILES := \
 	include/nbt/companion_wire.h:include/nbt/companion_wire.h \
 	src/readers/companion_wire.cpp:src/sdk/companion_wire.cpp \
 	include/nbt/most_wire.h:include/nbt/most_wire.h \
-	src/readers/most_wire.cpp:src/sdk/most_wire.cpp
+	src/readers/most_wire.cpp:src/sdk/most_wire.cpp \
+	include/nbt/mic_wire.h:include/nbt/mic_wire.h \
+	include/nbt/mic/input.hpp:include/nbt/mic/input.hpp \
+	src/readers/mic_wire.cpp:src/sdk/mic_wire.cpp \
+	src/readers/mic_input.cpp:src/sdk/mic_input.cpp
 
 SDK_SRC := $(sort $(wildcard src/*.cpp src/*.c src/readers/*.cpp))
 MIXER_SRC := mixer/audio_mixer.cpp

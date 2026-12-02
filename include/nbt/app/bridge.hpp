@@ -26,8 +26,8 @@ size_t bridge_status_sanitize(const char* text, char out[kBridgeStatusMax + 1]);
 int bridge_status_format(uint64_t sequence, const char* text, char* out, size_t size);
 
 /* The bridge's datagram input descriptor named by `text` (the value of
- * NBT_CONTROLLER_FD or NBT_GAMEPAD_FD), made non-blocking. -1 unless it is a
- * datagram socket other than the `excluded` descriptors. */
+ * NBT_CONTROLLER_FD, NBT_GAMEPAD_FD, NBT_TOUCH_FD or NBT_MIC_FD), made non-blocking. -1 unless it
+ * is a datagram socket other than the `excluded` descriptors. */
 int datagram_input_fd(const char* text, const int* excluded, size_t count);
 
 }  // namespace app

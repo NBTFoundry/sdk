@@ -290,11 +290,28 @@ void video_destination(int window_w, int window_h, int picture_w, int picture_h,
   }
 }
 
+namespace {
+
+/* A group name the screen writer's URL can carry as it is, for a window of
+ * a size given. */
+bool group_ok(const VideoPlacement& where) {
+  if (!where.group) return true;
+  size_t n = 0;
+  for (const char* c = where.group; *c; ++c, ++n) {
+    const bool plain = (*c >= 'a' && *c <= 'z') || (*c >= 'A' && *c <= 'Z') ||
+                       (*c >= '0' && *c <= '9') || *c == '-' || *c == '_' || *c == '.';
+    if (!plain || n >= kVideoGroupMax) return false;
+  }
+  return n > 0 && where.width > 0 && where.height > 0;
+}
+
+}  // namespace
+
 bool VideoDecoder::open(const VideoStream& stream, const VideoPlacement& where) {
   close();
   if (stream.width <= 0 || stream.height <= 0 || stream.fps < 1 || stream.fps > 60 ||
       where.surface <= 0 || where.width < 0 || where.height < 0 || where.fit < kVideoStretch ||
-      where.fit > kVideoCover) {
+      where.fit > kVideoCover || !group_ok(where)) {
     log_info("video: no stream %dx%d@%d to surface %d (%dx%d)", stream.width, stream.height,
              stream.fps, where.surface, where.width, where.height);
     return false;
@@ -319,8 +336,9 @@ bool VideoDecoder::open(const VideoStream& stream, const VideoPlacement& where) 
   memset(&last_, 0, sizeof(last_));
   if (sets_size_) (void)set_parameter_sets(sets_, sets_size_); /* given before open() */
   static const char* const kFits[] = {"stretched", "fitted", "covering"};
-  log_info("video: decoding %dx%d@%d to surface %d, %s%s", stream.width, stream.height, stream.fps,
-           where.surface, kFits[where.fit], capture && capture[0] ? ", captured" : "");
+  log_info("video: decoding %dx%d@%d to surface %d, %s%s%s%s", stream.width, stream.height,
+           stream.fps, where.surface, kFits[where.fit], where.group ? ", in the window group " : "",
+           where.group ? where.group : "", capture && capture[0] ? ", captured" : "");
   return true;
 }
 

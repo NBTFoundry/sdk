@@ -299,7 +299,12 @@ bool MmrPipeline::open(const char* mdev_path, const VideoStream& stream,
   }
   context_ = g_mmr.context_create(connection_, name_, 0, S_IRUSR | S_IWUSR);
   int dest[4] = {0, 0, 0, 0};
-  if (!context_ || !parent_window(where, stream, dest)) {
+  /* The application's own window group (VideoPlacement::group), or ours. */
+  const char* group = where.group ? where.group : name_;
+  if (where.group) {
+    video_destination(where.width, where.height, stream.width, stream.height, where.fit, dest);
+  }
+  if (!context_ || (!where.group && !parent_window(where, stream, dest))) {
     log_info("video: no %s", context_ ? "window for the screen writer" : "mm-renderer context");
     close();
     return false;
@@ -319,7 +324,7 @@ bool MmrPipeline::open(const char* mdev_path, const VideoStream& stream,
   char out_url[192], in_url[256];
   snprintf(out_url, sizeof(out_url),
            "screen:/any?winid=%d&nodstviewport=0&dstx=%d&dsty=%d&dstw=%d&dsth=%d&wingrp=%s",
-           where.surface, dest[0], dest[1], dest[2], dest[3], name_);
+           where.surface, dest[0], dest[1], dest[2], dest[3], group);
   log_info("video: pictures at %d,%d, %dx%d in the %dx%d window", dest[0], dest[1], dest[2],
            dest[3], where.width, where.height);
   snprintf(in_url, sizeof(in_url),

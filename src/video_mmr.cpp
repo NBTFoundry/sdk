@@ -46,6 +46,7 @@ namespace {
 enum {
   kScreenAppContext = 0,
   kScreenAppWindow = 0,
+  kPropBufferSize = 5,
   kPropDisplay = 11,
   kPropFormat = 14,
   kPropIdString = 20,
@@ -191,6 +192,7 @@ bool MmrPipeline::parent_window(VideoPlacement& where) {
       screen_set_window_property_iv(win, kPropUsage, &usage) != 0 ||
       screen_set_window_property_cv(win, kPropIdString, static_cast<int>(strlen(id)), id) != 0 ||
       screen_set_window_property_iv(win, kPropFormat, &format) != 0 ||
+      screen_set_window_property_iv(win, kPropBufferSize, size) != 0 ||
       screen_set_window_property_iv(win, kPropSize, size) != 0 ||
       screen_set_window_property_iv(win, kPropSourceSize, size) != 0 ||
       screen_create_window_buffers(win, 1) != 0) {
@@ -201,11 +203,17 @@ bool MmrPipeline::parent_window(VideoPlacement& where) {
       0) {
     return false;
   }
+  /* Black, all of it: a buffer's SIZE is its byte count (the manager's
+   * windows clear theirs the same way). */
   void* pixels = NULL;
-  int stride = 0;
-  if (screen_get_buffer_property_pv(buffer, kPropPointer, &pixels) == 0 && pixels &&
-      screen_get_buffer_property_iv(buffer, kPropStride, &stride) == 0 && stride > 0) {
-    memset(pixels, 0, static_cast<size_t>(stride) * static_cast<size_t>(where.height));
+  int bytes = 0, stride = 0;
+  if (screen_get_buffer_property_pv(buffer, kPropPointer, &pixels) == 0 && pixels) {
+    if (screen_get_buffer_property_iv(buffer, kPropSize, &bytes) != 0 || bytes <= 0) {
+      bytes = screen_get_buffer_property_iv(buffer, kPropStride, &stride) == 0 && stride > 0
+                  ? stride * where.height
+                  : 0;
+    }
+    if (bytes > 0) memset(pixels, 0, static_cast<size_t>(bytes));
   }
   const int dirty[4] = {0, 0, where.width, where.height};
   const int hidden = 0;
@@ -258,7 +266,12 @@ bool MmrPipeline::open(const char* mdev_path, const VideoStream& stream,
   const int seeded = ok ? g_mmr.speed_set(context_, 1000) : -1;
   if (ok && seeded != 0) log_info("video: speed before the input: %d", seeded);
   input_ = ok ? g_mmr.input_attach(context_, in_url, "track") : -1;
-  ok = input_ >= 0 && g_mmr.input_parameters(context_, dict(kDecoder)) == 0;
+  /* Again once the input is there: the decoder opens with what the track
+   * engine has then; given only before, it opened without its low-latency
+   * mode (car, video-probe 0.0.2: "VideoDecoderLowLatencyMode: disabled"),
+   * held 16 pictures and starved the screen writer's queue. */
+  ok = input_ >= 0 && g_mmr.context_parameters(context_, dict(kContext)) == 0 &&
+       g_mmr.input_parameters(context_, dict(kDecoder)) == 0;
   if (ok) (void)g_mmr.speed_set(context_, 1000);
   ok = ok && g_mmr.play(context_) == 0;
   if (!ok) {

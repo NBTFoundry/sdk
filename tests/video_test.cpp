@@ -7,6 +7,7 @@
 #include <string.h>
 #include <unistd.h>
 
+#include <string>
 #include <vector>
 
 #include "../src/video_h264.hpp"
@@ -111,7 +112,7 @@ void test_decoder_gating() {
   setenv("NBT_VIDEO_CAPTURE", path, 1);
   VideoDecoder d;
   const nbt::app::VideoStream bad = {0, 480, 30};
-  const nbt::app::VideoPlacement where = {1291, 1440, 540, nbt::app::kVideoStretch};
+  const nbt::app::VideoPlacement where = {1291, 1440, 540, nbt::app::kVideoStretch, NULL};
   VCHECK(!d.open(bad, where));
   const nbt::app::VideoStream stream = {800, 480, 30};
   VCHECK(d.open(stream, where) && d.wants_keyframe());
@@ -123,9 +124,14 @@ void test_decoder_gating() {
   VCHECK(d.decode(idr.data(), idr.size(), 1234) == VideoDecoder::kDecoded);
   VCHECK(!d.wants_keyframe());
   VCHECK(d.decode(p.data(), p.size(), 1250) == VideoDecoder::kDecoded);
+  /* The source starts again: nothing before its next IDR picture. */
+  d.resync();
+  VCHECK(d.wants_keyframe() && d.decode(p.data(), p.size()) == VideoDecoder::kSkipped);
   d.close(); /* its sending thread done */
-  VCHECK(d.stats().decoded == 2 && d.stats().skipped == 1 && d.stats().busy == 0);
+  VCHECK(d.stats().decoded == 2 && d.stats().skipped == 2 && d.stats().busy == 0);
   VCHECK(d.decode(p.data(), p.size()) == VideoDecoder::kFailed);
+  d.resync(); /* closed: stays closed */
+  VCHECK(!d.is_open() && !d.wants_keyframe());
   unsetenv("NBT_VIDEO_CAPTURE");
 
   const std::vector<Record> r = records(path);
@@ -182,8 +188,29 @@ void test_destination() {
   /* A fit open() does not know is refused. */
   VideoDecoder d;
   const nbt::app::VideoStream stream = {800, 480, 30};
-  const nbt::app::VideoPlacement odd = {1291, 1440, 540, 3};
+  const nbt::app::VideoPlacement odd = {1291, 1440, 540, 3, NULL};
   VCHECK(!d.open(stream, odd));
+  /* An application's window group: a size given, a name the URL carries. */
+  const nbt::app::VideoPlacement no_size = {1291, 0, 0, nbt::app::kVideoCover, "grp"};
+  VCHECK(!d.open(stream, no_size));
+  const nbt::app::VideoPlacement url = {1291, 1440, 540, nbt::app::kVideoCover, "grp&dstx=9"};
+  VCHECK(!d.open(stream, url));
+  const nbt::app::VideoPlacement empty = {1291, 1440, 540, nbt::app::kVideoCover, ""};
+  VCHECK(!d.open(stream, empty));
+  const std::string longest(nbt::app::kVideoGroupMax, 'g');
+  nbt::app::VideoPlacement named = {1291, 1440, 540, nbt::app::kVideoCover, longest.c_str()};
+  char path[] = "/tmp/nbt-video-XXXXXX";
+  const int fd = mkstemp(path);
+  VCHECK(fd >= 0);
+  close(fd);
+  setenv("NBT_VIDEO_CAPTURE", path, 1);
+  VCHECK(d.open(stream, named));
+  d.close();
+  const std::string too_long(nbt::app::kVideoGroupMax + 1, 'g');
+  named.group = too_long.c_str();
+  VCHECK(!d.open(stream, named));
+  unsetenv("NBT_VIDEO_CAPTURE");
+  unlink(path);
 }
 
 void test_clip() {
@@ -214,7 +241,7 @@ void test_clip() {
   setenv("NBT_VIDEO_CAPTURE", path, 1);
   VideoDecoder d;
   const nbt::app::VideoStream stream = {800, 480, 30};
-  const nbt::app::VideoPlacement where = {1282, 1440, 540, nbt::app::kVideoFit};
+  const nbt::app::VideoPlacement where = {1282, 1440, 540, nbt::app::kVideoCover, "aad-grp_1.0"};
   VCHECK(d.open(stream, where));
   for (size_t i = 5; i + 1 < starts.size(); ++i) { /* joined at the 6th picture */
     const VideoDecoder::Result r = d.decode(&clip[starts[i]], starts[i + 1] - starts[i]);

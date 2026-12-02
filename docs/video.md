@@ -7,7 +7,7 @@ accelerator, for live sources (a phone's projection, a camera) and files.
 ```cpp
 nbt::app::VideoDecoder video;
 const nbt::app::VideoStream stream = {1280, 720, 60};          // the SPS's size, its rate
-const nbt::app::VideoPlacement where = {lifecycle.surface_id(), 0, 0};  // 0 x 0: the panel
+const nbt::app::VideoPlacement where = {lifecycle.surface_id(), 0, 0, nbt::app::kVideoFit, NULL};  // 0 x 0: the panel
 if (!video.open(stream, where)) { /* no decoder here: say so */ }
 // for each access unit received (Annex B, start codes):
 switch (video.decode(au, size)) {
@@ -56,7 +56,14 @@ The window takes the surface's number as its id: LayerManager shows it where
 the surface is placed. A shown application's surface (`NBT_SURFACE`) is
 placed by the manager; an application that holds iDrive places its own. The
 decoder's window is the surface's only content: draw controls on another
-surface.
+surface, or make the window yourself.
+
+**Your own window** (`VideoPlacement::group`): a window you made on the
+surface, its size given, a group created on it and posted once, before
+`open()`. The pictures join that group over your window, which shows where
+they are not; your overlay windows in the group (a volume bar) stay yours.
+Close the decoder before the window. NBT-AAD's Android Auto window works
+this way (nf-android-auto, seam S7).
 
 `VideoPlacement::fit` says how the picture fills the window, given to the
 screen writer as its destination rectangle (`video_destination()`):

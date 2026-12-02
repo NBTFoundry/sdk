@@ -105,7 +105,7 @@ int main(int argc, char** argv) {
   const unsigned units = split(starts);
   log_info("clip: %u access units", units);
   const nbt::app::VideoStream stream = {800, 480, static_cast<int>(kFps)};
-  nbt::app::VideoPlacement where = {lc.surface_id(), 0, 0, nbt::app::kVideoFit};
+  nbt::app::VideoPlacement where = {lc.surface_id(), 0, 0, nbt::app::kVideoFit, NULL};
   Controls controls = {&lc, false};
   VideoDecoder decoder;
   bool open = decoder.open(stream, where);

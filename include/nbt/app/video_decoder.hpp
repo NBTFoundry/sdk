@@ -47,11 +47,21 @@ enum VideoFit {
 /* Where the pictures go: a window of `width` x `height` (0 x 0: the panel's
  * size) on the LayerManager surface `surface` (e.g. NBT_SURFACE), filled as
  * `fit` says (VideoFit; left out, stretched). Where the surface sits on the
- * panel is the surface's placement (the manager's for a shown application). */
+ * panel is the surface's placement (the manager's for a shown application).
+ *
+ * `group` (left out: NULL) names the window group of a window the
+ * application made itself on `surface`, `width` x `height` (both given),
+ * posted before open(): the pictures join it, over it, and it shows where
+ * they are not; the application keeps drawing in it and its group (an
+ * overlay window over the pictures) and closes it after the decoder. NULL:
+ * the decoder makes that window. Letters, digits, '-', '_' and '.', at most
+ * kVideoGroupMax characters. */
+enum { kVideoGroupMax = 47 };
 struct VideoPlacement {
   int surface;
   int width, height;
   int fit;
+  const char* group;
 };
 
 /* Where a picture_w x picture_h picture goes in a window_w x window_h window
@@ -97,6 +107,12 @@ class VideoDecoder {
 
   /* Since open() or a drop, until an IDR picture went to the decoder. */
   bool wants_keyframe() const { return state_ == kAwaitIdr; }
+
+  /* The source starts its stream again (a phone's new session): what comes
+   * before its first IDR picture is dropped. */
+  void resync() {
+    if (state_ != kClosed) state_ = kAwaitIdr;
+  }
 
   /* Kept after close(). */
   VideoStats stats() const;

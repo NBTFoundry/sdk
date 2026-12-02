@@ -232,7 +232,9 @@ manager's `docs/app-bridge.md`, components 5-7, describes the rest.
 ## Touch pointer input
 
 A package using the manager's surface can declare `--bridge 1.10 --bridge-uses show
---bridge-optional touch`. In native programs, modules and guests,
+--bridge-optional touch`; one that places its own surface and holds iDrive,
+`--bridge 1.14 --bridge-optional hold,touch` (frames arrive while iDrive is
+held for it). In native programs, modules and guests,
 `Lifecycle::touch_fd()` supplies the input descriptor, or -1 when unavailable.
 Create one `nbt::touch::Pointer` per input stream and poll it each frame.
 

@@ -32,11 +32,13 @@
 #include "nbt/app/companion.hpp"
 #include "nbt/app/diag.hpp"
 #include "nbt/diag_wire.h"
+#include "nbt/someip_wire.h"
 #include "nbt/app/lifecycle.hpp"
 #include "nbt/app/log.hpp"
 #include "nbt/app/parse.hpp"
 #include "nbt/app/payload.h"
 #include "nbt/app/settings.hpp"
+#include "nbt/app/someip.hpp"
 #include "nbt/app/version.hpp"
 #include "nbt/app/video.hpp"
 #include "nbt/controller/input.hpp"
@@ -1527,6 +1529,223 @@ void test_diag() {
   ++g_tests_run;
 }
 
+// A manager's side of `someip`: "kombi" opens and echoes each request as a
+// response, "down" is unreachable, "slow" never answers, anything else is
+// not in the policy. Every datagram is recorded.
+struct FakeSomeipHost {
+  int fd;
+  volatile bool stop;
+  pthread_mutex_t mutex;
+  uint8_t kinds[64], links[64];
+  size_t sizes[64];
+  int count;
+};
+
+void* fake_someip_host(void* arg) {
+  FakeSomeipHost* h = static_cast<FakeSomeipHost*>(arg);
+  static uint8_t data[NBT_SOMEIP_WIRE_MAX + 1], out[NBT_SOMEIP_WIRE_MAX],
+      reply[NBT_SOMEIP_MESSAGE_MAX];
+  while (!h->stop) {
+    struct pollfd p = {h->fd, POLLIN, 0};
+    if (poll(&p, 1, 20) <= 0) continue;
+    const ssize_t n = recv(h->fd, data, sizeof(data), 0);
+    nbt_someip_datagram d;
+    if (n <= 0 || nbt_someip_wire_decode(data, static_cast<size_t>(n), &d)) continue;
+    pthread_mutex_lock(&h->mutex);
+    if (h->count < 64) {
+      h->kinds[h->count] = d.kind;
+      h->links[h->count] = d.link;
+      h->sizes[h->count++] = d.size;
+    }
+    pthread_mutex_unlock(&h->mutex);
+    int m = -1;
+    if (d.kind == NBT_SOMEIP_OPEN && d.link < 7) {
+      const uint8_t refused[4] = {0, 0, 0, ECONNREFUSED};
+      if (d.size == 5 && !memcmp(d.payload, "kombi", 5)) {
+        m = nbt_someip_wire_encode(NBT_SOMEIP_OPENED, d.link, NBT_SOMEIP_OK, NULL, 0, out,
+                                   sizeof(out));
+      } else if (d.size == 4 && !memcmp(d.payload, "down", 4)) {
+        m = nbt_someip_wire_encode(NBT_SOMEIP_OPENED, d.link, NBT_SOMEIP_UNREACHABLE, refused, 4,
+                                   out, sizeof(out));
+      } else if (!(d.size == 4 && !memcmp(d.payload, "slow", 4))) {
+        m = nbt_someip_wire_encode(NBT_SOMEIP_OPENED, d.link, NBT_SOMEIP_UNDECLARED, NULL, 0, out,
+                                   sizeof(out));
+      }
+    } else if (d.kind == NBT_SOMEIP_SEND && d.link < 7) {
+      memcpy(reply, d.payload, d.size);
+      reply[14] = 0x80;  // a response
+      m = nbt_someip_wire_encode(NBT_SOMEIP_RECV, d.link, 0, reply, d.size, out, sizeof(out));
+    }
+    if (m > 0) CHECK(send(h->fd, out, static_cast<size_t>(m), 0) == m);
+  }
+  return NULL;
+}
+
+// Whether the host got `kind` on `link` (of `size` bytes, when not -1),
+// waiting up to a second.
+bool someip_host_got(FakeSomeipHost* h, uint8_t kind, uint8_t link, long size = -1) {
+  for (int tries = 0; tries < 100; ++tries) {
+    pthread_mutex_lock(&h->mutex);
+    bool found = false;
+    for (int i = 0; i < h->count && !found; ++i) {
+      found = h->kinds[i] == kind && h->links[i] == link &&
+              (size < 0 || h->sizes[i] == static_cast<size_t>(size));
+    }
+    pthread_mutex_unlock(&h->mutex);
+    if (found) return true;
+    usleep(10000);
+  }
+  return false;
+}
+
+void someip_forget(FakeSomeipHost* h) {
+  pthread_mutex_lock(&h->mutex);
+  h->count = 0;
+  pthread_mutex_unlock(&h->mutex);
+}
+
+size_t someip_request(uint8_t* out, uint16_t method, uint8_t body) {
+  const uint8_t message[] = {0xb0,
+                             0x06,
+                             static_cast<uint8_t>(method >> 8),
+                             static_cast<uint8_t>(method),
+                             0,
+                             0,
+                             0,
+                             9,
+                             0,
+                             0,
+                             0,
+                             1,
+                             1,
+                             1,
+                             0,
+                             0,
+                             body};
+  memcpy(out, message, sizeof(message));
+  return sizeof(message);
+}
+
+// Reads `size` bytes from a link, or fewer at its end; waits up to a second.
+ssize_t someip_read(int fd, uint8_t* out, size_t size) {
+  size_t got = 0;
+  while (got < size) {
+    struct pollfd p = {fd, POLLIN, 0};
+    if (poll(&p, 1, 1000) <= 0) break;
+    const ssize_t n = read(fd, out + got, size - got);
+    if (n <= 0) break;
+    got += static_cast<size_t>(n);
+  }
+  return static_cast<ssize_t>(got);
+}
+
+void test_someip() {
+  using nbt::app::Someip;
+  unsetenv("NBT_SOMEIP_FD");
+  Someip none;
+  CHECK(!none.init() && !none.available());
+  CHECK(none.connect("kombi", 100) < 0 && errno == ENOTCONN);
+  int pair[2];
+  CHECK(socketpair(AF_UNIX, SOCK_DGRAM, 0, pair) == 0);
+  char number[16];
+  snprintf(number, sizeof(number), "%d", pair[0]);
+  setenv("NBT_SOMEIP_FD", number, 1);
+  FakeSomeipHost host;
+  memset(&host, 0, sizeof(host));
+  host.fd = pair[1];
+  pthread_mutex_init(&host.mutex, NULL);
+  pthread_t thread;
+  CHECK(pthread_create(&thread, NULL, fake_someip_host, &host) == 0);
+  Someip someip;
+  CHECK(someip.init() && someip.available());
+
+  // A request written in two parts leaves as one message; the answer reads back.
+  const int a = someip.connect("kombi", 1000);
+  CHECK(a >= 0 && someip_host_got(&host, NBT_SOMEIP_OPEN, 0, 5));
+  uint8_t request[32], answer[32];
+  const size_t size = someip_request(request, 0x0002, 0x2a);
+  CHECK(write(a, request, 5) == 5);
+  usleep(20000);
+  CHECK(write(a, request + 5, size - 5) == static_cast<ssize_t>(size - 5));
+  CHECK(someip_host_got(&host, NBT_SOMEIP_SEND, 0, static_cast<long>(size)));
+  CHECK(someip_read(a, answer, size) == static_cast<ssize_t>(size));
+  CHECK(answer[14] == 0x80 && answer[16] == 0x2a && !memcmp(answer, request, 14));
+
+  // Refusals: not in the policy, unreachable, no answer in time.
+  CHECK(someip.connect("radio", 1000) < 0 && errno == EACCES);
+  CHECK(someip.connect("down", 1000) < 0 && errno == ECONNREFUSED);
+  someip_forget(&host);
+  CHECK(someip.connect("slow", 100) < 0 && errno == ETIMEDOUT);
+  CHECK(someip_host_got(&host, NBT_SOMEIP_CLOSE, 1));  // let go
+  CHECK(someip.connect("", 100) < 0 && errno == EINVAL);
+
+  // Not a message: the link closes, both ways.
+  someip_forget(&host);
+  const int b = someip.connect("kombi", 1000);
+  CHECK(b >= 0);
+  const uint8_t junk[8] = {0xb0, 0x06, 0, 2, 0, 0, 0, 2};
+  CHECK(write(b, junk, sizeof(junk)) == 8);
+  CHECK(someip_host_got(&host, NBT_SOMEIP_CLOSE, 1));
+  CHECK(someip_read(b, answer, 1) == 0);
+  close(b);
+
+  // The unit ends link 0: the application reads the end.
+  uint8_t closed[8];
+  const int n = nbt_someip_wire_encode(NBT_SOMEIP_CLOSED, 0, NBT_SOMEIP_ENDED, NULL, 0, closed,
+                                       sizeof(closed));
+  CHECK(n > 0 && send(pair[1], closed, static_cast<size_t>(n), 0) == n);
+  CHECK(someip_read(a, answer, 1) == 0);
+  close(a);
+
+  // The application closes its end: the manager is told.
+  someip_forget(&host);
+  const int c = someip.connect("kombi", 1000);
+  CHECK(c >= 0);
+  close(c);
+  CHECK(someip_host_got(&host, NBT_SOMEIP_CLOSE, 0));
+
+  // Last words on link 7, whatever came before.
+  someip_forget(&host);
+  uint8_t first[32], second[32];
+  const uint8_t* messages[] = {first, second};
+  const size_t sizes[] = {someip_request(first, 0x0010, 1), someip_request(second, 0x0010, 2)};
+  CHECK(someip.send_now("kombi", messages, sizes, 2));
+  CHECK(someip_host_got(&host, NBT_SOMEIP_CLOSE, 7) && someip_host_got(&host, NBT_SOMEIP_OPEN, 7));
+  int sends = 0;
+  for (int tries = 0; tries < 100 && sends < 2; ++tries) {
+    usleep(10000);
+    pthread_mutex_lock(&host.mutex);
+    sends = 0;
+    for (int i = 0; i < host.count; ++i)
+      sends += host.kinds[i] == NBT_SOMEIP_SEND && host.links[i] == 7;
+    pthread_mutex_unlock(&host.mutex);
+  }
+  CHECK(sends == 2);
+
+  // Seven links at most.
+  int links[7];
+  for (int i = 0; i < 7; ++i) {
+    links[i] = -1;
+    for (int tries = 0; tries < 100 && links[i] < 0; ++tries) {
+      links[i] = someip.connect("kombi", 1000);
+      if (links[i] < 0) usleep(10000);  // closed links free up on the thread
+    }
+    CHECK(links[i] >= 0);
+  }
+  CHECK(someip.connect("kombi", 100) < 0 && errno == EMFILE);
+  someip_forget(&host);
+  someip.stop();
+  CHECK(!someip.available() && someip_host_got(&host, NBT_SOMEIP_CLOSE, 6));
+  CHECK(someip_read(links[0], answer, 1) == 0);
+  for (int i = 0; i < 7; ++i) close(links[i]);
+  host.stop = true;
+  pthread_join(thread, NULL);
+  pthread_mutex_destroy(&host.mutex);
+  close(pair[1]);
+  unsetenv("NBT_SOMEIP_FD");
+  ++g_tests_run;
+}
+
 void test_bridge_16() {
   char dir[64], hold_path[128], state_path[128], value_path[160], fd_text[16];
   make_temp_dir(dir, sizeof(dir), "bridge16");
@@ -2432,6 +2651,7 @@ int main() {
   test_lifecycle();
   test_bridge_16();
   test_diag();
+  test_someip();
   test_companion();
   test_audio_mixer();
   test_audio_a2i();

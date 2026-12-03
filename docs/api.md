@@ -315,6 +315,27 @@ tester (declared `--bridge 1.8 --bridge-optional diag --bridge-diag
   answer; `kNoRoute` with `kViaMost` is a unit the tunnel does not reach.
 - Native programs only: in modules and guests `init()` is false (`kNoChannel`).
 
+## SOME/IP — `nbt/app/someip.hpp`, bridge 1.18
+
+SOME/IP to the car's control units (the Supra's KOMBI), opened by NBT
+Manager, which lets out only the requests the signed policy names (declared
+`--bridge 1.18 --bridge-optional someip --bridge-someip
+kombi:b006:0002-0004`; the manager's `docs/someip-bridge.md`):
+
+- `nbt::app::Someip`, `init()` (from `NBT_SOMEIP_FD`), then
+  `connect("kombi", timeout_ms)`: a stream socket that behaves like the TCP
+  connection to the unit. Write whole SOME/IP messages, read what the unit
+  sends; end of file when the unit closes it or the manager refused a
+  message. `close()` it when done; 7 at most at once.
+- `connect()` fails with `EACCES` (unit not in the policy), the connection's
+  own error (`ECONNREFUSED`, `ETIMEDOUT`), `EMFILE` or `ENOTCONN`.
+- `send_now(unit, messages, sizes, count)`: async-signal-safe, for a fatal
+  signal handler; the manager delivers them on a fresh connection even after
+  the process ended.
+- `nbt/someip_wire.h`: the channel's codec (`src/readers/someip_wire.cpp`,
+  the manager's own, READERS).
+- Native programs only: modules and guests have no SOME/IP yet.
+
 ## Background service — bridge 1.9
 
 An application with a screen never runs in the background; its service does

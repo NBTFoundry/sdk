@@ -167,7 +167,7 @@ the API.
 - Nothing specific to one application: `make check-generic` runs with `make test`.
 - Third-party code in git submodules under `third_party/` (`libretro.h` from
   libretro-common, the 8x8 font from font8x8); notices in `legal/NOTICE.txt`.
-- The four bridge readers are copies of the manager's (see [READERS](READERS)).
+- The bridge readers are copies of the manager's (see [READERS](READERS)).
 
 ## License
 

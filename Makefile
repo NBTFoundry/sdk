@@ -80,7 +80,9 @@ READER_FILES := \
 	include/nbt/mic_wire.h:include/nbt/mic_wire.h \
 	include/nbt/mic/input.hpp:include/nbt/mic/input.hpp \
 	src/readers/mic_wire.cpp:src/sdk/mic_wire.cpp \
-	src/readers/mic_input.cpp:src/sdk/mic_input.cpp
+	src/readers/mic_input.cpp:src/sdk/mic_input.cpp \
+	include/nbt/someip_wire.h:include/nbt/someip_wire.h \
+	src/readers/someip_wire.cpp:src/sdk/someip_wire.cpp
 
 SDK_SRC := $(sort $(wildcard src/*.cpp src/*.c src/readers/*.cpp))
 MIXER_SRC := mixer/audio_mixer.cpp

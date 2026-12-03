@@ -52,8 +52,9 @@ MOD_CXXFLAGS := $(MODULE_CXXFLAGS) $(INC) -std=c++11 -fno-exceptions -fno-rtti
 MOD_PLATFORM_SRC := src/lifecycle.cpp src/video_qnx.cpp src/video_egl.cpp src/audio_pcm.cpp src/audio_a2i.cpp \
 	src/child.cpp src/diag_channel.cpp src/audio_mix.cpp src/audio_voice.cpp src/companion_port.cpp \
 	src/video_decoder.cpp src/video_mdev.cpp src/video_mmr.cpp \
-	src/readers/mic_input.cpp src/readers/mic_wire.cpp
-# (The microphone reader sends requests: no `mic` for modules and guests yet.)
+	src/readers/mic_input.cpp src/readers/mic_wire.cpp src/someip.cpp
+# (The microphone reader sends requests: no `mic` for modules and guests yet;
+# no `someip` either.)
 MOD_SDK_SRC := $(filter-out $(MOD_PLATFORM_SRC),$(SDK_SRC)) $(sort $(wildcard module/sdk/*.cpp))
 MOD_GL_C := $(BUILD_DIR)/module-gl/gl_table.c
 

@@ -9,9 +9,12 @@
 #include <string.h>
 #include <unistd.h>
 
+#include <vector>
+
 #include "mbedtls/ctr_drbg.h"
 #include "mbedtls/entropy.h"
 #include "mbedtls/error.h"
+#include "mbedtls/pem.h"
 #include "mbedtls/pk.h"
 #include "mbedtls/ssl.h"
 #include "mbedtls/x509_crt.h"
@@ -75,6 +78,104 @@ int urandom(void*, unsigned char* out, size_t len, size_t* olen) {
   return 0;
 }
 
+/* --- Certificates with dates RFC 5280 does not allow ---
+ * RFC 5280 dates end in 'Z'. Some certificates carry an offset instead
+ * ("140704000000-0700"; the Android Auto head unit certificate does), which
+ * OpenSSL takes and mbedTLS refuses. The client's own certificate is only
+ * ever sent, never checked here: such a certificate is parsed from a copy
+ * whose dates are cut to their digits and a 'Z', with the lengths around them
+ * encoded again, and the original bytes are what goes to the peer. */
+
+/* A DER element at `p` (at most `n` bytes): tag, header and content sizes. */
+bool der_element(const uint8_t* p, size_t n, uint8_t* tag, size_t* head, size_t* len) {
+  if (n < 2) return false;
+  *tag = p[0];
+  size_t at = 1, l = p[at++];
+  if (l & 0x80) {
+    const size_t bytes = l & 0x7f;
+    if (bytes == 0 || bytes > 3 || at + bytes > n) return false;
+    l = 0;
+    for (size_t i = 0; i < bytes; ++i) l = (l << 8) | p[at++];
+  }
+  if (l > n - at) return false;
+  *head = at;
+  *len = l;
+  return true;
+}
+
+void der_put(std::vector<uint8_t>& out, uint8_t tag, const std::vector<uint8_t>& content) {
+  out.push_back(tag);
+  const size_t n = content.size();
+  if (n < 0x80) {
+    out.push_back(static_cast<uint8_t>(n));
+  } else if (n < 0x100) {
+    out.push_back(0x81);
+    out.push_back(static_cast<uint8_t>(n));
+  } else if (n < 0x10000) {
+    out.push_back(0x82);
+    out.push_back(static_cast<uint8_t>(n >> 8));
+    out.push_back(static_cast<uint8_t>(n));
+  } else {
+    out.push_back(0x83);
+    out.push_back(static_cast<uint8_t>(n >> 16));
+    out.push_back(static_cast<uint8_t>(n >> 8));
+    out.push_back(static_cast<uint8_t>(n));
+  }
+  out.insert(out.end(), content.begin(), content.end());
+}
+
+/* A UTCTime or GeneralizedTime ending in an offset, as digits and 'Z'. */
+void normalize_time(uint8_t tag, const uint8_t* v, size_t n, std::vector<uint8_t>& out) {
+  std::vector<uint8_t> t(v, v + n);
+  if ((tag == 0x17 || tag == 0x18) && n >= 5 && (v[n - 5] == '+' || v[n - 5] == '-')) {
+    t.resize(n - 5);
+    t.push_back('Z');
+  }
+  der_put(out, tag, t);
+}
+
+/* `der` with the validity's dates normalized; false if it is no certificate. */
+bool normalize_dates(const std::vector<uint8_t>& der, std::vector<uint8_t>& out) {
+  uint8_t tag;
+  size_t head, len;
+  if (!der_element(&der[0], der.size(), &tag, &head, &len) || tag != 0x30) return false;
+  const uint8_t* cert = &der[head];
+  const size_t cert_len = len;
+  if (!der_element(cert, cert_len, &tag, &head, &len) || tag != 0x30) return false;
+  const uint8_t* tbs = cert + head;
+  const size_t tbs_len = len, tbs_total = head + len;
+  std::vector<uint8_t> tbs_out;
+  size_t at = 0;
+  int index = 0;  // serial 0, signature 1, issuer 2, validity 3 (after the optional version)
+  while (at < tbs_len) {
+    size_t h, l;
+    if (!der_element(tbs + at, tbs_len - at, &tag, &h, &l)) return false;
+    const bool version = (at == 0 && tag == 0xa0);
+    if (!version && index++ == 3) {
+      if (tag != 0x30) return false;
+      std::vector<uint8_t> validity;
+      size_t vat = 0;
+      while (vat < l) {
+        uint8_t ttag;
+        size_t th, tl;
+        if (!der_element(tbs + at + h + vat, l - vat, &ttag, &th, &tl)) return false;
+        normalize_time(ttag, tbs + at + h + vat + th, tl, validity);
+        vat += th + tl;
+      }
+      der_put(tbs_out, 0x30, validity);
+    } else {
+      tbs_out.insert(tbs_out.end(), tbs + at, tbs + at + h + l);
+    }
+    at += h + l;
+  }
+  std::vector<uint8_t> cert_out;
+  der_put(cert_out, 0x30, tbs_out);
+  cert_out.insert(cert_out.end(), cert + tbs_total, cert + cert_len);  // signature algorithm and value
+  out.clear();
+  der_put(out, 0x30, cert_out);
+  return true;
+}
+
 }  // namespace
 
 struct TlsClient::State {
@@ -85,6 +186,7 @@ struct TlsClient::State {
   mbedtls_x509_crt cert;
   mbedtls_pk_context key;
   Bytes in, out, plain;
+  std::vector<uint8_t> sent_der, parsed_der;  // a certificate parsed from a normalized copy (above)
   bool started, connected, failed;
   char error[160];
 
@@ -123,6 +225,31 @@ struct TlsClient::State {
     State* s = static_cast<State*>(self);
     if (s->in.size() == 0) return MBEDTLS_ERR_SSL_WANT_READ;
     return static_cast<int>(s->in.get(buf, len));
+  }
+
+  /* A certificate mbedTLS refused for its dates: parsed from a copy with
+   * normalized dates, its original bytes sent. */
+  int parse_offset_dates(const char* pem) {
+    mbedtls_x509_crt_free(&cert);
+    mbedtls_x509_crt_init(&cert);
+    mbedtls_pem_context ctx;
+    mbedtls_pem_init(&ctx);
+    size_t used = 0;
+    int rc = mbedtls_pem_read_buffer(&ctx, "-----BEGIN CERTIFICATE-----", "-----END CERTIFICATE-----",
+                                     reinterpret_cast<const unsigned char*>(pem), NULL, 0, &used);
+    if (rc == 0) {
+      size_t n = 0;
+      const unsigned char* der = mbedtls_pem_get_buffer(&ctx, &n);
+      sent_der.assign(der, der + n);
+    }
+    mbedtls_pem_free(&ctx);
+    if (rc) return rc;
+    if (sent_der.empty() || !normalize_dates(sent_der, parsed_der)) return MBEDTLS_ERR_X509_INVALID_DATE;
+    rc = mbedtls_x509_crt_parse_der_nocopy(&cert, &parsed_der[0], parsed_der.size());
+    if (rc) return rc;
+    cert.raw.p = &sent_der[0];  // what ssl_write_certificate sends; nocopy: never freed by mbedTLS
+    cert.raw.len = sent_der.size();
+    return 0;
   }
 
   /* Runs the handshake until it needs more from the peer. */
@@ -175,6 +302,7 @@ bool TlsClient::start(const char* cert_pem, const char* key_pem) {
   if (cert_pem || key_pem) {
     if (!cert_pem || !key_pem) return s.fail("certificate", MBEDTLS_ERR_SSL_BAD_INPUT_DATA);
     rc = mbedtls_x509_crt_parse(&s.cert, reinterpret_cast<const unsigned char*>(cert_pem), strlen(cert_pem) + 1);
+    if (rc == MBEDTLS_ERR_X509_INVALID_DATE) rc = s.parse_offset_dates(cert_pem);
     if (rc) return s.fail("certificate", rc);
     rc = mbedtls_pk_parse_key(&s.key, reinterpret_cast<const unsigned char*>(key_pem), strlen(key_pem) + 1, NULL,
                               0, mbedtls_ctr_drbg_random, &s.drbg);

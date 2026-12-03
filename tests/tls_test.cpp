@@ -8,8 +8,10 @@
 #include <string>
 #include <vector>
 
+#include "mbedtls/base64.h"
 #include "mbedtls/ctr_drbg.h"
 #include "mbedtls/entropy.h"
+#include "mbedtls/pem.h"
 #include "mbedtls/pk.h"
 #include "mbedtls/ssl.h"
 #include "mbedtls/x509_crt.h"
@@ -198,6 +200,92 @@ void session(const char* server_cert, const char* server_key, bool client_cert, 
   CHECK(!client.feed(junk, 1));
 }
 
+/* `pem` with each date's 'Z' replaced by "-0700" (as some certificates
+ * have it), lengths adjusted; the signature no longer matches, which the
+ * client never checks. Returns the DER, and the PEM in `out_pem`. */
+std::vector<uint8_t> offset_dates(const std::string& pem, std::string& out_pem) {
+  mbedtls_pem_context ctx;
+  mbedtls_pem_init(&ctx);
+  size_t used = 0, n = 0;
+  CHECK(mbedtls_pem_read_buffer(&ctx, "-----BEGIN CERTIFICATE-----", "-----END CERTIFICATE-----",
+                                reinterpret_cast<const unsigned char*>(pem.c_str()), NULL, 0, &used) == 0);
+  const unsigned char* raw = mbedtls_pem_get_buffer(&ctx, &n);
+  std::vector<uint8_t> der(raw, raw + n);
+  mbedtls_pem_free(&ctx);
+  // The validity: a SEQUENCE of two times (UTCTime 0x17 or GeneralizedTime 0x18), each ending in 'Z'.
+  size_t v = 0;
+  for (size_t i = 0; i + 2 < der.size(); ++i)
+    if (der[i] == 0x30 && der[i + 1] < 0x80 && (der[i + 2] == 0x17 || der[i + 2] == 0x18)) {
+      v = i;
+      break;
+    }
+  CHECK(v > 0);
+  std::vector<uint8_t> out(der.begin(), der.begin() + v);
+  std::vector<uint8_t> validity;
+  size_t at = v + 2;
+  for (int t = 0; t < 2; ++t) {
+    const uint8_t tag = der[at], len = der[at + 1];
+    CHECK(der[at + 2 + len - 1] == 'Z');
+    validity.push_back(tag);
+    validity.push_back(static_cast<uint8_t>(len + 4));
+    validity.insert(validity.end(), der.begin() + at + 2, der.begin() + at + 2 + len - 1);
+    const char* offset = "-0700";
+    validity.insert(validity.end(), offset, offset + 5);
+    at += 2 + len;
+  }
+  out.push_back(0x30);
+  out.push_back(static_cast<uint8_t>(validity.size()));
+  out.insert(out.end(), validity.begin(), validity.end());
+  out.insert(out.end(), der.begin() + at, der.end());
+  // The certificate and its TBS: long-form lengths, 8 bytes longer.
+  for (size_t pos = 0; pos < 2; ++pos) {
+    const size_t h = pos == 0 ? 0 : 4;
+    CHECK(out[h] == 0x30 && out[h + 1] == 0x82);
+    const unsigned len = (out[h + 2] << 8 | out[h + 3]) + 8;
+    out[h + 2] = static_cast<uint8_t>(len >> 8);
+    out[h + 3] = static_cast<uint8_t>(len);
+  }
+  unsigned char b64[4096];
+  size_t b64_len = 0;
+  CHECK(mbedtls_base64_encode(b64, sizeof(b64), &b64_len, &out[0], out.size()) == 0);
+  out_pem = "-----BEGIN CERTIFICATE-----\n";
+  for (size_t i = 0; i < b64_len; i += 64) out_pem += std::string(reinterpret_cast<char*>(b64) + i,
+                                                                  b64_len - i < 64 ? b64_len - i : 64) + "\n";
+  out_pem += "-----END CERTIFICATE-----\n";
+  return out;
+}
+
+/* A client certificate whose dates have an offset is accepted and sent as given. */
+void offset_dated_certificate() {
+  std::string pem;
+  const std::vector<uint8_t> der = offset_dates(load("client.pem"), pem);
+  mbedtls_x509_crt strict;
+  mbedtls_x509_crt_init(&strict);
+  CHECK(mbedtls_x509_crt_parse(&strict, reinterpret_cast<const unsigned char*>(pem.c_str()), pem.size() + 1) ==
+        MBEDTLS_ERR_X509_INVALID_DATE);  // what mbedTLS alone does with it
+  mbedtls_x509_crt_free(&strict);
+
+  const std::string ckey = load("client.key");
+  Server server(load("server-rsa.pem"), load("server-rsa.key"), true);
+  nbt::app::TlsClient client;
+  CHECK(client.start(pem.c_str(), ckey.c_str()));
+  std::vector<uint8_t> flight = take_all(client);
+  std::vector<uint8_t> sent;
+  for (int round = 0; round < 4; ++round) {
+    server.in.insert(server.in.end(), flight.begin(), flight.end());
+    sent.insert(sent.end(), flight.begin(), flight.end());
+    server.handshake();  // mbedTLS's server refuses the dates in the end: only the bytes matter here
+    std::vector<uint8_t> answer;
+    answer.swap(server.out);
+    if (answer.empty()) break;
+    client.feed(&answer[0], answer.size());
+    flight = take_all(client);
+  }
+  bool found = false;
+  for (size_t i = 0; !found && i + der.size() <= sent.size(); ++i) found = memcmp(&sent[i], &der[0], der.size()) == 0;
+  CHECK(found);
+}
+
 void bad_inputs() {
   nbt::app::TlsClient client;
   CHECK(!client.feed(reinterpret_cast<const uint8_t*>("x"), 1));  // not started
@@ -216,6 +304,7 @@ int main() {
   session("server-rsa.pem", "server-rsa.key", false, 100000);
   session("server-ec.pem", "server-ec.key", true, 1);
   bad_inputs();
+  offset_dated_certificate();
   if (g_failures) {
     fprintf(stderr, "tls tests: %d failures\n", g_failures);
     return 1;

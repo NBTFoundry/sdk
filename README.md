@@ -53,6 +53,7 @@ flowchart LR
 | `libnbt-gles2` | A GL1-to-GLES2 shim for porting fixed-function OpenGL code |
 | `libnbt-frontend` | A front end: frames scaled to the panel, an audio queue, controls laid out per pad family, an overlay, menus, save files |
 | `libnbt-retro` | A libretro host: one statically linked core as an application, with a game list, saves, states and a pause menu |
+| `libnbt-tls` | `TlsClient`: TLS 1.2 over any transport, on mbedTLS |
 
 The API is described in [docs/api.md](docs/api.md); the bridge contract it
 implements is `NBTFoundry/manager: docs/app-bridge.md`. Porting an existing
@@ -166,7 +167,8 @@ the API.
 - One `Lifecycle` and one open `AudioPcm` per process.
 - Nothing specific to one application: `make check-generic` runs with `make test`.
 - Third-party code in git submodules under `third_party/` (`libretro.h` from
-  libretro-common, the 8x8 font from font8x8); notices in `legal/NOTICE.txt`.
+  libretro-common, the 8x8 font from font8x8, mbedTLS); notices in
+  `legal/NOTICE.txt`.
 - The bridge readers are copies of the manager's (see [READERS](READERS)).
 
 ## License

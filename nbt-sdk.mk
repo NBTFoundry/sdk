@@ -36,6 +36,11 @@ nbt_sdk_front_libs = $(NBT_SDK_LIB_DIR)/libnbt-retro-$(1).a $(NBT_SDK_LIB_DIR)/l
 NBT_SDK_FRONT_HOST_LIBS = $(call nbt_sdk_front_libs,host)
 NBT_SDK_FRONT_ASAN_LIBS = $(call nbt_sdk_front_libs,asan)
 NBT_SDK_FRONT_QNX_LIBS = $(call nbt_sdk_front_libs,qnx)
+# The TLS client (nbt/app/tls.hpp, on mbedTLS), for applications that use it:
+# before the libraries above.
+NBT_SDK_TLS_HOST_LIBS = $(NBT_SDK_LIB_DIR)/libnbt-tls-host.a
+NBT_SDK_TLS_ASAN_LIBS = $(NBT_SDK_LIB_DIR)/libnbt-tls-asan.a
+NBT_SDK_TLS_QNX_LIBS = $(NBT_SDK_LIB_DIR)/libnbt-tls-qnx.a
 # libretro.h for an application's own sources (a core brings its own copy).
 NBT_SDK_LIBRETRO_INC := -I$(NBT_SDK_ROOT)/third_party/libretro-common/include
 

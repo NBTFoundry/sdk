@@ -22,11 +22,12 @@ flowchart LR
 | `libnbt-gles2` | the GL1-to-GLES2 shim | GLESv2 |
 | `libnbt-frontend` | frame drawing, audio queue, pad profiles, overlay, menus, save files | `libnbt-sdk`, GLESv2 |
 | `libnbt-retro` | the libretro host | `libnbt-frontend`, a libretro core |
+| `libnbt-tls` | `TlsClient`, on mbedTLS 3.6 (Apache-2.0) | libc |
 | `nbt-asound.so` | the head unit's libasound PCM playback API over `AudioPcm`, for a program that loads its libasound at run time (Audio, below) | built with the SDK (`$(NBT_SDK_ASOUND)`); the car's libc and libsocket |
 
 Link order: `libnbt-retro`, `libnbt-frontend`, `libnbt-audio-mixer`,
 `libnbt-gles2`, `libnbt-sdk` (`NBT_SDK_FRONT_*_LIBS`; a core's objects before
-them). On QNX, link
+them); `libnbt-tls` (`NBT_SDK_TLS_*_LIBS`) anywhere, it needs none of them. On QNX, link
 with `-Wl,--dynamic-list,qnx/exports.list` so that `kdMain` is exported:
 libKD looks it up when the SDK opens it at run time.
 
@@ -335,6 +336,27 @@ kombi:b006:0002-0004`; the manager's `docs/someip-bridge.md`):
 - `nbt/someip_wire.h`: the channel's codec (`src/readers/someip_wire.cpp`,
   the manager's own, READERS).
 - Native programs only: modules and guests have no SOME/IP yet.
+
+## TLS client — `nbt/app/tls.hpp`, `libnbt-tls`
+
+A TLS 1.2 client over memory, for a protocol that carries TLS records over
+its own transport (no car library; the same code on the desktop and the car):
+
+- `nbt::app::TlsClient`, `start(cert_pem, key_pem)` (the client certificate
+  and its key, PEM; both `NULL` for none): the ClientHello waits in `take()`.
+- `feed(records, size)`: records from the peer, split anyhow. Before
+  `connected()` it drives the handshake (answers in `take()`), after it
+  decrypts (plaintext in `read()`). False: the session failed, `error()` says
+  why.
+- `write(plain, size)`: encrypts; the records wait in `take()`.
+- `cipher()`: the suite the peer chose. The peer's certificate is not
+  checked.
+- Suites: ECDHE-RSA, ECDHE-ECDSA and RSA key exchange; AES-GCM, AES-CBC,
+  ChaCha20-Poly1305 (`src/tls/nbt_mbedtls_config.h`). Entropy from
+  `/dev/urandom`.
+- Link `$(NBT_SDK_TLS_QNX_LIBS)` (host: `_HOST_`, sanitizer: `_ASAN_`); its
+  notice is in `legal/NOTICE.txt` (`tools/third_party_notices.py` prints it).
+  Native programs only.
 
 ## Background service — bridge 1.9
 

@@ -12,3 +12,7 @@
 	path = third_party/OpenGL-Registry
 	url = git@github.com:KhronosGroup/OpenGL-Registry.git
 	shallow = true
+[submodule "third_party/mbedtls"]
+	path = third_party/mbedtls
+	url = git@github.com:Mbed-TLS/mbedtls.git
+	shallow = true

@@ -89,6 +89,12 @@ MIXER_SRC := mixer/audio_mixer.cpp
 GLES2_SRC := $(sort $(wildcard gles2/*.c))
 FRONTEND_SRC := $(sort $(wildcard frontend/*.cpp frontend/*.c))
 RETRO_SRC := $(sort $(wildcard retro/*.cpp))
+# libnbt-tls: nbt::app::TlsClient on mbedTLS (src/tls/nbt_mbedtls_config.h),
+# a library of its own for the applications that link it (nbt-sdk.mk).
+MBEDTLS_DIR := third_party/mbedtls
+MBEDTLS_SRC := $(sort $(wildcard $(MBEDTLS_DIR)/library/*.c))
+TLS_SRC := src/tls/tls_client.cpp $(MBEDTLS_SRC)
+TLS_INC := -I$(MBEDTLS_DIR)/include -Isrc/tls -DMBEDTLS_CONFIG_FILE='"nbt_mbedtls_config.h"'
 # nbt-asound.so: libasound's PCM playback API over AudioPcm (asound/).
 ASOUND_SRC := asound/asound_front.cpp asound/asound_queue.cpp
 
@@ -109,6 +115,9 @@ SMOKE := $(BUILD_DIR)/nbt-sdk-smoke
 SMOKE_ASAN := $(BUILD_DIR)/nbt-sdk-smoke-asan
 SMOKE_QNX := $(BUILD_DIR)/nbt-sdk-smoke-qnx
 FRONTEND_TEST := $(BUILD_DIR)/sdk-frontend-test
+TLS_TEST := $(BUILD_DIR)/sdk-tls-test
+TLS_ASAN := $(BUILD_DIR)/sdk-tls-asan
+TLS_PEER := $(BUILD_DIR)/sdk-tls-peer
 FRONTEND_ASAN := $(BUILD_DIR)/sdk-frontend-asan
 RETRO_APP := $(BUILD_DIR)/nbt-retro-fake
 GL_LOOPBACK := $(BUILD_DIR)/sdk-gl-loopback
@@ -124,10 +133,10 @@ ASOUND_HOST_INC := $(BUILD_DIR)/asound-inc
 
 all: host
 
-host: libs-host $(UNIT_TEST) $(SMOKE) $(FRONTEND_TEST) $(RETRO_APP) $(GL_LOOPBACK) $(FAKE_A2I)
-libs-host: $(HOST_LIBS) $(call front_libs,host)
-libs-asan: $(ASAN_LIBS) $(call front_libs,asan)
-libs-qnx: $(QNX_LIBS) $(call front_libs,qnx)
+host: libs-host $(UNIT_TEST) $(SMOKE) $(FRONTEND_TEST) $(TLS_TEST) $(TLS_PEER) $(RETRO_APP) $(GL_LOOPBACK) $(FAKE_A2I)
+libs-host: $(HOST_LIBS) $(call front_libs,host) $(LIB_DIR)/libnbt-tls-host.a
+libs-asan: $(ASAN_LIBS) $(call front_libs,asan) $(LIB_DIR)/libnbt-tls-asan.a
+libs-qnx: $(QNX_LIBS) $(call front_libs,qnx) $(LIB_DIR)/libnbt-tls-qnx.a
 
 # --- Objects ---
 $(OBJ_DIR)/host/%.o: %.cpp $(call stamp,host)
@@ -179,6 +188,8 @@ $(eval $(call host_lib,nbt-audio-mixer,asan,$(MIXER_SRC)))
 $(eval $(call host_lib,nbt-gles2,asan,$(GLES2_SRC)))
 $(eval $(call host_lib,nbt-frontend,asan,$(FRONTEND_SRC)))
 $(eval $(call host_lib,nbt-retro,asan,$(RETRO_SRC)))
+$(eval $(call host_lib,nbt-tls,host,$(TLS_SRC)))
+$(eval $(call host_lib,nbt-tls,asan,$(TLS_SRC)))
 
 define qnx_lib
 $(LIB_DIR)/lib$(1)-qnx.a: $(call objs,qnx,$(2))
@@ -191,6 +202,16 @@ $(eval $(call qnx_lib,nbt-audio-mixer,$(MIXER_SRC)))
 $(eval $(call qnx_lib,nbt-gles2,$(GLES2_SRC)))
 $(eval $(call qnx_lib,nbt-frontend,$(FRONTEND_SRC)))
 $(eval $(call qnx_lib,nbt-retro,$(RETRO_SRC)))
+$(eval $(call qnx_lib,nbt-tls,$(TLS_SRC)))
+
+# mbedTLS's own sources: its configuration, its include directory, its
+# warnings left alone.
+TLS_TEST_SRC := tests/tls_test.cpp tests/tls_peer.cpp
+$(call objs,host,$(TLS_SRC) $(TLS_TEST_SRC)) $(call objs,asan,$(TLS_SRC) $(TLS_TEST_SRC)) \
+	$(call objs,qnx,$(TLS_SRC)): INC += $(TLS_INC)
+$(call objs,host,$(MBEDTLS_SRC)): HOST_CFLAGS := -std=gnu99 -O2 -w $(CFLAGS)
+$(call objs,asan,$(MBEDTLS_SRC)): ASAN_CFLAGS := -std=gnu99 -w $(ASAN_FLAGS)
+$(call objs,qnx,$(MBEDTLS_SRC)): WARN := -w
 
 # The SDK for nbt-runner, with the QNX SDP. The runner hosts no video decoder
 # (modules and guests have none either), and the manager's release image has
@@ -226,6 +247,16 @@ $(FAKE_A2I): tests/fake_a2i_client.cpp include/nbt/app/audio_a2i.hpp $(call stam
 $(UNIT_TEST): $(OBJ_DIR)/host/tests/sdk_test.o $(OBJ_DIR)/host/tests/video_test.o $(HOST_LIBS)
 	$(CXX) $^ $(LDFLAGS) $(HOST_LDLIBS) -o $@
 
+# The TLS client against mbedTLS's server (tls_test) and OpenSSL's (test_tls.py).
+$(TLS_TEST): $(OBJ_DIR)/host/tests/tls_test.o $(LIB_DIR)/libnbt-tls-host.a
+	$(CXX) $^ $(LDFLAGS) -o $@
+
+$(TLS_ASAN): $(OBJ_DIR)/asan/tests/tls_test.o $(LIB_DIR)/libnbt-tls-asan.a
+	$(CXX) $(ASAN_FLAGS) $^ $(LDFLAGS) -o $@
+
+$(TLS_PEER): $(OBJ_DIR)/host/tests/tls_peer.o $(LIB_DIR)/libnbt-tls-host.a
+	$(CXX) $^ $(LDFLAGS) -o $@
+
 $(SMOKE): $(OBJ_DIR)/host/tests/smoke_app.o $(HOST_LIBS)
 	$(CXX) $^ $(LDFLAGS) $(HOST_LDLIBS) -o $@
 
@@ -249,14 +280,16 @@ $(SMOKE_ASAN): $(OBJ_DIR)/asan/tests/smoke_app.o $(ASAN_LIBS)
 test: host
 	NBT_TEST_FAKE_A2I=$(abspath $(FAKE_A2I)) $(UNIT_TEST)
 	$(FRONTEND_TEST)
+	$(TLS_TEST)
 	$(GL_LOOPBACK)
 	NBT_SDK_BUILD_DIR=$(BUILD_DIR) $(PYTHON) -m unittest discover -s tests -v
 	@$(MAKE) --no-print-directory check-generic
 
-test-asan: $(UNIT_ASAN) $(SMOKE_ASAN) $(FRONTEND_ASAN) $(FAKE_A2I)
+test-asan: $(UNIT_ASAN) $(SMOKE_ASAN) $(FRONTEND_ASAN) $(TLS_ASAN) $(FAKE_A2I)
 	ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
 		NBT_TEST_FAKE_A2I=$(abspath $(FAKE_A2I)) $(UNIT_ASAN)
 	ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 $(FRONTEND_ASAN)
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 $(TLS_ASAN)
 	ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
 		NBT_SDK_BUILD_DIR=$(BUILD_DIR) NBT_SDK_SMOKE=$(SMOKE_ASAN) \
 		$(PYTHON) -m unittest discover -s tests

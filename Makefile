@@ -190,8 +190,11 @@ $(eval $(call qnx_lib,nbt-gles2,$(GLES2_SRC)))
 $(eval $(call qnx_lib,nbt-frontend,$(FRONTEND_SRC)))
 $(eval $(call qnx_lib,nbt-retro,$(RETRO_SRC)))
 
-# The SDK for nbt-runner, with the QNX SDP.
-$(LIB_DIR)/libnbt-sdk-qnx-sdp.a: $(call objs,qnx-sdp,$(SDK_SRC)) | qnx-env
+# The SDK for nbt-runner, with the QNX SDP. The runner hosts no video decoder
+# (modules and guests have none either), and the manager's release image has
+# none of its resource-manager headers.
+RUNNER_SDK_SRC := $(filter-out src/video_decoder.cpp src/video_mdev.cpp src/video_mmr.cpp,$(SDK_SRC))
+$(LIB_DIR)/libnbt-sdk-qnx-sdp.a: $(call objs,qnx-sdp,$(RUNNER_SDK_SRC)) | qnx-env
 	@mkdir -p $(dir $@)
 	rm -f $@
 	. "$(QNX_ENV)" && $(QNX_AR) rcs $@ $(filter %.o,$^)

@@ -251,10 +251,13 @@ class Mixer {
     return false;
   }
 
-  // Each prompt over: where it played, to every prompt client ('D').
+  // To every prompt client, in order: each prompt over, where it played
+  // ('D'), and each change of the navigation focus ('F').
   void tell_prompts() {
-    for (int where = prompter_.take_done(); where >= 0; where = prompter_.take_done()) {
-      const uint8_t record[5] = {'D', 0, 1, 0, static_cast<uint8_t>(where)};
+    char type = 0;
+    int value = 0;
+    while (prompter_.take_event(&type, &value)) {
+      const uint8_t record[5] = {static_cast<uint8_t>(type), 0, 1, 0, static_cast<uint8_t>(value)};
       for (Client*& c : clients_) {
         if (!c || !c->prompt) continue;
         const ssize_t n = send(c->fd, record, sizeof(record), MSG_NOSIGNAL | MSG_DONTWAIT);
@@ -680,7 +683,7 @@ bool mix_send(int fd, char type, const void* data, uint16_t size) {
   return send_all(fd, record, 4u + size);
 }
 
-MixPrompts::MixPrompts() : fd_(-1), have_(0) {
+MixPrompts::MixPrompts() : fd_(-1), have_(0), focus_head_(0), focus_count_(0) {
   memset(played_, 0, sizeof(played_));
 }
 
@@ -765,7 +768,17 @@ unsigned MixPrompts::played(int where) {
   return where >= 0 && where < 3 ? played_[where] : 0;
 }
 
-// The mixer's 'D' records waiting, without blocking.
+int MixPrompts::take_focus() {
+  read_done();
+  if (!focus_count_) return -1;
+  const int focus = focus_[focus_head_];
+  focus_head_ = (focus_head_ + 1) % kFocusQueue;
+  --focus_count_;
+  return focus;
+}
+
+// The mixer's 'D' and 'F' records waiting, without blocking. Others of the
+// same shape are skipped: a later mixer's.
 void MixPrompts::read_done() {
   while (fd_ >= 0) {
     const ssize_t n = recv(fd_, in_ + have_, 5 - have_, MSG_DONTWAIT);
@@ -778,6 +791,14 @@ void MixPrompts::read_done() {
     if (have_ < 5) continue;
     have_ = 0;
     if (in_[0] == 'D' && in_[2] == 1 && in_[4] < 3) ++played_[in_[4]];
+    if (in_[0] == 'F' && in_[2] == 1 && in_[4] <= kMixFocusReturning) {
+      if (focus_count_ == kFocusQueue) {  // not taken: the oldest goes
+        focus_head_ = (focus_head_ + 1) % kFocusQueue;
+        --focus_count_;
+      }
+      focus_[(focus_head_ + focus_count_) % kFocusQueue] = in_[4];
+      ++focus_count_;
+    }
   }
 }
 
@@ -785,6 +806,7 @@ void MixPrompts::close() {
   if (fd_ >= 0) ::close(fd_);
   fd_ = -1;
   have_ = 0;
+  focus_head_ = focus_count_ = 0;
 }
 
 MixLevel mix_level(int level) {

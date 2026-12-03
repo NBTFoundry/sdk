@@ -2021,6 +2021,16 @@ static void send_prompt(nbt::app::MixPrompts* prompts, int rate, int channels, i
   CHECK(prompts->end());
 }
 
+/* The focus changes reported so far, as digits ("1230" = asked, held, being
+ * given back, none). */
+static void take_focus(nbt::app::MixPrompts* prompts, char* seen, size_t size) {
+  size_t used = strlen(seen);
+  for (int f = prompts->take_focus(); f >= 0; f = prompts->take_focus()) {
+    if (used + 1 < size) seen[used++] = static_cast<char>('0' + f);
+  }
+  seen[used] = '\0';
+}
+
 static bool wait_played(nbt::app::MixPrompts* prompts, int where, unsigned count, int ms) {
   for (int waited = 0; waited < ms; waited += 10) {
     if (prompts->played(where) >= count) return true;
@@ -2052,6 +2062,9 @@ static void test_audio_mix_prompts() {
   usleep(200000);
   send_prompt(&prompts, 16000, 1, 3000, 0, 0.3);
   CHECK(wait_played(&prompts, nbt::app::kMixPromptPrompter, 1, 5000));
+  char focus[16] = "";
+  take_focus(&prompts, focus, sizeof(focus));
+  CHECK(strcmp(focus, "1230") == 0); /* asked, held, given back, none: before 'D' */
   usleep(700000); /* the other sound back up */
   pcm.close();
   unsetenv("NBT_AUDIO_MIXER");
@@ -2084,6 +2097,9 @@ static void test_audio_mix_prompts_in_the_mix() {
   CHECK(wait_played(&prompts, nbt::app::kMixPromptMix, 1, 5000));
   send_prompt(&prompts, 48000, 1, 2000, 0, 0.2);
   CHECK(wait_played(&prompts, nbt::app::kMixPromptMix, 2, 5000));
+  char focus[16] = "";
+  take_focus(&prompts, focus, sizeof(focus));
+  CHECK(strcmp(focus, "10") == 0); /* asked, refused; not asked again */
   prompts.close();
   CHECK(count_text(m.calls, "-b 0x1a 0x1") == 1 && count_text(m.calls, "-r") == 0);
   CHECK(mix_frames_at(m.capture, 2000) > 2 * 8800 - 200);
@@ -2094,6 +2110,7 @@ static void test_audio_mix_prompts_in_the_mix() {
   CHECK(open_prompts(&prompts, m.address));
   send_prompt(&prompts, 44100, 1, 2500, 0, 0.1);
   CHECK(wait_played(&prompts, nbt::app::kMixPromptMix, 1, 5000));
+  CHECK(prompts.take_focus() == -1); /* no prompter: no focus */
   prompts.close();
   CHECK(access(m.calls, F_OK) != 0 && mix_frames_at(m.capture, 2500) >= 4400);
   voice_mixer_end(&m);
@@ -2112,6 +2129,9 @@ static void test_audio_mix_prompt_dropped() {
   for (int i = 0; i < 300 && (stat(m.dump, &st) != 0 || st.st_size < 20000); ++i) usleep(10000);
   write_file(m.off, "", 0600);
   CHECK(wait_played(&prompts, nbt::app::kMixPromptDropped, 1, 5000));
+  char focus[16] = "";
+  take_focus(&prompts, focus, sizeof(focus));
+  CHECK(strcmp(focus, "1230") == 0);
   prompts.close();
   CHECK(file_contains(m.calls, "-b 0x1a 0x1\n-r 0x1a 0x1\n"));
   CHECK(count_text(m.events, "close play /input_mono_0") == 1);

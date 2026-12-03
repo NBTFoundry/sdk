@@ -36,8 +36,14 @@
  *   'B'  a prompt begins: its rate (u32 LE, 8000..48000 Hz) and channels (u8, 1 or 2)
  *   'P'  its S16LE frames in that format, at most kMixRecordMax bytes
  *   'E'  the prompt's audio is all sent
- * and from the mixer, as each prompt is over:
- *   'D'  one byte, kMixPrompt*: where it played
+ * and from the mixer, in order:
+ *   'D'  one byte, kMixPrompt*: where a prompt played, once it is over
+ *   'F'  one byte, kMixFocus*: the navigation focus for the prompts, at each
+ *        change (asked, held, being given back, none), so that a client can
+ *        tell the car's own volume steps (the focus taken, given back) from
+ *        the driver's, and a level set while it is held for the navigation
+ *        volume (since SDK 0.8; earlier mixers send none)
+ * Clients skip records of this shape they do not know.
  * A prompt plays on the head unit's navigation prompter, its A2I input
  * "/input_mono_0" with the audio focus iDrive's own navigation asks for
  * (`audioconn -b 0x1a 0x1`), given back 0.5 s after its last sound; while it
@@ -74,6 +80,9 @@ enum {
 
 /* Where a prompt played ('D'). */
 enum { kMixPromptDropped = 0, kMixPromptPrompter = 1, kMixPromptMix = 2 };
+/* The navigation focus for prompts ('F'): none, asked for, held (the car's
+ * volume control sets the navigation volume), being given back. */
+enum { kMixFocusNone = 0, kMixFocusAsking = 1, kMixFocusHeld = 2, kMixFocusReturning = 3 };
 
 /* What the mixer's output queues, least first. The mixer starts at the level
  * its state file holds (0 without one) and moves to the next when the output
@@ -135,6 +144,10 @@ class MixPrompts {
   /* Prompts over since open(), by where they played (the mixer's 'D'
    * records, read without waiting). */
   unsigned played(int where);
+  /* The next change of the navigation focus (kMixFocus*, the mixer's 'F'
+   * records, read without waiting), oldest first; -1 when none is waiting.
+   * An older mixer reports none. */
+  int take_focus();
   void close();
 
  private:
@@ -143,10 +156,13 @@ class MixPrompts {
   bool send(char type, const void* data, size_t size);
   void read_done();
 
+  enum { kFocusQueue = 16 };
   int fd_;
   uint8_t in_[8];
   size_t have_;
   unsigned played_[3];
+  uint8_t focus_[kFocusQueue];
+  unsigned focus_head_, focus_count_;
 };
 
 /* The mixer itself: serves on `address` until neither a client nor a hold

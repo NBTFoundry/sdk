@@ -185,8 +185,8 @@ MixPrompter::MixPrompter()
       last_audio_ms_(0),
       taken_ms_(0),
       gain_(kUnity),
-      done_head_(0),
-      done_count_(0),
+      event_head_(0),
+      event_count_(0),
       carry_count_(0),
       carry_at_(0),
       source_(kPromptSource),
@@ -292,16 +292,36 @@ bool MixPrompter::in_mix() const {
   return mix;
 }
 
-int MixPrompter::take_done() {
+bool MixPrompter::take_event(char* type, int* value) {
   pthread_mutex_lock(&mutex_);
-  int outcome = -1;
-  if (done_count_) {
-    outcome = done_[done_head_];
-    done_head_ = (done_head_ + 1) % 8;
-    --done_count_;
+  const bool any = event_count_ != 0;
+  if (any) {
+    const uint16_t e = events_[event_head_];
+    *type = static_cast<char>(e >> 8);
+    *value = e & 0xff;
+    event_head_ = (event_head_ + 1) % kEvents;
+    --event_count_;
   }
   pthread_mutex_unlock(&mutex_);
-  return outcome;
+  return any;
+}
+
+// Under mutex_. A full queue drops the oldest: the clients are behind.
+void MixPrompter::push_event_locked(char type, int value) {
+  if (event_count_ == kEvents) {
+    event_head_ = (event_head_ + 1) % kEvents;
+    --event_count_;
+  }
+  events_[(event_head_ + event_count_) % kEvents] =
+      static_cast<uint16_t>(static_cast<uint8_t>(type) << 8 | (value & 0xff));
+  ++event_count_;
+}
+
+// The prompter thread: the navigation focus changed.
+void MixPrompter::note_focus(int focus) {
+  pthread_mutex_lock(&mutex_);
+  push_event_locked('F', focus);
+  pthread_mutex_unlock(&mutex_);
 }
 
 bool MixPrompter::render(int32_t* voice, int32_t* gain, int frames) {
@@ -353,10 +373,7 @@ bool MixPrompter::ended_locked(uint64_t now) const {
 void MixPrompter::finish(int outcome) {
   pthread_mutex_lock(&mutex_);
   active_ = false;
-  if (done_count_ < 8) {
-    done_[(done_head_ + done_count_) % 8] = outcome;
-    ++done_count_;
-  }
+  push_event_locked('D', outcome);
   // Audio that came during the release: another prompt.
   if (used_ || !ended_locked(monotonic_ms())) pending_ = true;
   pthread_mutex_unlock(&mutex_);
@@ -374,6 +391,7 @@ int MixPrompter::play_one() {
              number, kBackoffMs / 1000u);
     return play_in_mix();
   }
+  note_focus(kMixFocusAsking);
   FocusJob* build = focus_start(audioconn_, source_, sink_, true);
   int status = -1;
   bool granted = false, alive = true;
@@ -390,15 +408,17 @@ int MixPrompter::play_one() {
   }
   if (granted && !alive) {  // the endpoint stopped meanwhile: the focus goes back
     release_focus(number);
-    granted = false;
+  } else if (!granted) {
+    note_focus(kMixFocusNone);
   }
-  if (!granted) {
+  if (!granted || !alive) {
     out_.close();
     backoff_until_ = monotonic_ms() + kBackoffMs;
     log_info("mixer: prompt %u: the navigation focus was not granted (%d): in the mix (for %u s)",
              number, status, kBackoffMs / 1000u);
     return play_in_mix();
   }
+  note_focus(kMixFocusHeld);
   log_info("mixer: prompt %u on the navigation prompter, focus after %u ms", number,
            static_cast<unsigned>(monotonic_ms() - asked));
   const bool played = play_on_endpoint();
@@ -414,6 +434,7 @@ int MixPrompter::play_one() {
 
 // Gives the focus back, feeding the endpoint silence meanwhile.
 void MixPrompter::release_focus(unsigned number) {
+  note_focus(kMixFocusReturning);
   FocusJob* release = focus_start(audioconn_, source_, sink_, false);
   const uint64_t releasing = monotonic_ms();
   int status = -1;
@@ -421,10 +442,11 @@ void MixPrompter::release_focus(unsigned number) {
     if (monotonic_ms() - releasing >= static_cast<uint64_t>(kReleaseWaitMs)) {
       focus_abandon(release);
       log_info("mixer: prompt %u: the focus was not given back in time", number);
-      return;
+      break;
     }
     if (!out_.is_open() || !write_silence()) usleep(5000);
   }
+  note_focus(kMixFocusNone);
 }
 
 // The endpoint in the format it took last time, else each one in turn.

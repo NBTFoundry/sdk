@@ -52,8 +52,10 @@ class MixPrompter {
   // A prompt plays in the mix: the output must be open and its connection
   // wanted.
   bool in_mix() const;
-  // A prompt's outcome (kMixPrompt*), oldest first; -1 when none.
-  int take_done();
+  // What the prompt clients are told, oldest first: a prompt's outcome
+  // ('D', kMixPrompt*) or the navigation focus ('F', kMixFocus*). False when
+  // nothing waits.
+  bool take_event(char* type, int* value);
 
   // The render thread: for `frames` frames (kMixFragFrames at most), the
   // prompt's sample that plays in the mix and the gain of everything else
@@ -75,6 +77,8 @@ class MixPrompter {
   int take(int16_t* out, int count);
   bool ended_locked(uint64_t now) const;
   void finish(int outcome);
+  void note_focus(int focus);
+  void push_event_locked(char type, int value);
 
   mutable pthread_mutex_t mutex_;
   pthread_cond_t wake_;
@@ -89,8 +93,9 @@ class MixPrompter {
   bool pending_, active_, ended_, mix_;
   uint64_t last_audio_ms_, taken_ms_;
   int32_t gain_;
-  int done_[8];
-  unsigned done_head_, done_count_;
+  enum { kEvents = 32 };
+  uint16_t events_[kEvents];  // type << 8 | value
+  unsigned event_head_, event_count_;
   // The prompter thread's.
   A2iOutput out_;
   Resampler to_endpoint_;

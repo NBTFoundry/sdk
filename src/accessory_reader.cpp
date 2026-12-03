@@ -190,9 +190,11 @@ void Accessory::data(const nbt_accessory_frame& f) {
   const Receive receive = l.receive;
   void* const user = l.user;
   const uint32_t session = session_;
+  l.calling = true;
   pthread_mutex_unlock(&mutex_);
   const bool more = receive(f.link, f.body, f.size, user);
   pthread_mutex_lock(&mutex_);
+  l.calling = false;  // frame() wakes abort() and close()
   if (more || session_ != session || !l.receiving) return;
   l.receiving = false;
   snprintf(l.why, sizeof(l.why), "stopped by the application");
@@ -215,9 +217,11 @@ void Accessory::ended(const nbt_accessory_frame& f) {
   l.receiving = false;
   const Receive receive = l.receive;
   void* const user = l.user;
+  l.calling = true;
   pthread_mutex_unlock(&mutex_);
   (void)receive(f.link, NULL, 0, user);
   pthread_mutex_lock(&mutex_);
+  l.calling = false;
 }
 
 }  // namespace app

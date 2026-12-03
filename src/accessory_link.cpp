@@ -9,6 +9,14 @@
 namespace nbt {
 namespace app {
 
+/* Waits out a callback of `l` in progress, unless called from it (mutex_
+ * held). */
+void Accessory::settle(const Link* l) {
+  while (l->calling && started_ && !pthread_equal(pthread_self(), thread_)) {
+    pthread_cond_wait(&answered_, &mutex_);
+  }
+}
+
 int Accessory::open(const char* key, int timeout_ms) {
   const size_t n = key ? strlen(key) : 0;
   if (nbt_accessory_key_check(reinterpret_cast<const uint8_t*>(key), n)) {
@@ -110,6 +118,7 @@ void Accessory::abort(int index) {
     if (l->receiving) snprintf(l->why, sizeof(l->why), "aborted");
     l->receiving = false;  // no callback from now on
     pthread_cond_broadcast(&answered_);
+    settle(l);
   }
   pthread_mutex_unlock(&mutex_);
   if (l) (void)put(NBT_ACCESSORY_ABORT, index, 0, NULL, 0);
@@ -129,6 +138,7 @@ void Accessory::close(int index, int timeout_ms) {
     l->receiving = false;
     l->aborted = true;  // a write still waiting ends; wait() below is for CLOSED
     pthread_cond_broadcast(&answered_);
+    settle(l);
   }
   pthread_mutex_unlock(&mutex_);
   if (!l) return;

@@ -74,7 +74,8 @@ class Accessory {
   /* One USB transfer (several above NBT_ACCESSORY_BODY_MAX), waited for;
    * `timeout_ms` -1: as long as it takes. */
   bool write(int link, const uint8_t* data, size_t size, int timeout_ms);
-  /* Ends receiving and a write in progress (that write fails ECANCELED). */
+  /* Ends receiving and a write in progress (that write fails ECANCELED); no
+   * callback runs for the link once it returns. */
   void abort(int link);
   /* Why receiving ended ("" while it runs). */
   const char* why(int link) const;
@@ -99,6 +100,7 @@ class Accessory {
   bool wait(const int* answer, int timeout_ms, uint32_t session, const Link* l = NULL);
   Link* link(int link) const;
   void forget();
+  void settle(const Link* l);
 
   int fd_, wake_[2];
   pthread_t thread_;

@@ -17,6 +17,7 @@ struct Accessory::Link {
   bool zombie;     // a timed-out open or close: free once CLOSED comes
   bool receiving;  // RECEIVE sent, not ended, not aborted
   bool aborted;
+  bool calling;                 // its callback runs: abort() and close() wait for it
   int opened, written, closed;  // answers, -1 until they came
   Receive receive;
   void* user;

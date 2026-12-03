@@ -103,7 +103,7 @@ The application's side of the bridge described in
 | `settings()`, `settings_generation()` | `NBT_SETTING_*` values overlaid with `NBT_SETTINGS_FILE` (capability `live-settings`). |
 | `send_ready()` | Writes the readiness byte. |
 | `tick(now_ms, status, &changed)` | At most once a second: heartbeat, settings reload, status line. A failed heartbeat (the manager went away) stops the application. |
-| `stopping()`, `request_stop()`, `consume_show_requested()` | SIGTERM/SIGINT stop; SIGUSR1 asks to come to the front; SIGPIPE is ignored. |
+| `stopping()`, `request_stop()`, `consume_show_requested()` | SIGTERM/SIGINT stop; `request_stop()` also writes one fresh heartbeat when already ready so closing gets the full deadline; SIGUSR1 asks to come to the front; SIGPIPE is ignored. |
 | `close_fds()` | Closes every bridge descriptor. |
 
 ## Settings — `nbt/app/settings.hpp`
@@ -295,9 +295,11 @@ tester (declared `--bridge 1.8 --bridge-optional diag --bridge-diag
   1.9, `control` writes (2E), input/output control (2F) and routines (31),
   only parked unless the rule adds `drive`. The driver sees each class as a
   permission before the app installs (the manager's `docs/permissions.md`).
-- Each call blocks until the answer: call it off the drawing thread. A
-  negative answer is `kOk` with its code in `nrc`; `kRefused`, `kNoRoute`,
-  `kNotParked`, `kBusy` say why nothing was asked.
+- Each call blocks until the answer: call it off the drawing thread. Calling
+  `cancel()` from another thread aborts an in-flight request and makes
+  further calls return `kCancelled` immediately. A negative answer is `kOk`
+  with its code in `nrc`; `kRefused`, `kNoRoute`, `kNotParked`, `kBusy` say
+  why nothing was asked.
 - `last_via()`: the gateway or the head unit's MOST tunnel, for the last
   answer; `kNoRoute` with `kViaMost` is a unit the tunnel does not reach.
 - Native programs only: in modules and guests `init()` is false (`kNoChannel`).

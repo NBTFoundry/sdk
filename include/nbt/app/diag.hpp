@@ -2,6 +2,7 @@
 #ifndef NBT_APP_DIAG_HPP
 #define NBT_APP_DIAG_HPP
 
+#include <pthread.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -24,6 +25,7 @@ class Diag {
     kBusy = 5,       // another tester held the gateway
     kMalformed = 6,  // the request was not valid
     kNoChannel = 7,  // not granted, or the manager went away
+    kCancelled = 8,  // cancel() was called
   };
   /* How the last answer travelled. */
   enum Via {
@@ -32,9 +34,13 @@ class Diag {
     kViaMost = 2,     // the head unit's MOST tunnel, with no gateway in reach
   };
   Diag();
+  ~Diag();
   /* From NBT_DIAG_FD; false when the capability was not granted. */
   bool init();
   bool available() const { return fd_ >= 0; }
+  /* Aborts any request in flight and makes later requests return kCancelled
+   * immediately. Safe to call from another thread. */
+  void cancel();
   /* Sends `uds` to control unit `ecu` and waits up to `timeout_ms` (1-10000,
    * 0: 2000) plus a margin for its answer into `answer` (`*size` bytes). */
   Status request(uint8_t ecu, const uint8_t* uds, size_t uds_size, uint8_t* answer, size_t capacity,
@@ -53,9 +59,15 @@ class Diag {
   Via last_via() const { return via_; }
 
  private:
+  Diag(const Diag&);
+  Diag& operator=(const Diag&);
+
   int fd_;
+  int wake_fd_[2];
   uint16_t next_id_;
   Via via_;
+  bool cancelled_;
+  pthread_mutex_t mu_;
 };
 
 }  // namespace app

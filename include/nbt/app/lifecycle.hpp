@@ -81,6 +81,8 @@ class Lifecycle {
 
   bool stopping() const;
   bool consume_show_requested();
+  /* Marks the application stopping; when already ready, refreshes the
+   * heartbeat once so shutdown gets the full deadline. */
   void request_stop();
 
   /* Capability `hold` (bridge 1.6), for an application that places its own
@@ -119,6 +121,7 @@ class Lifecycle {
   bool check_mode_;
   bool user_mode_;
   bool can_show_;
+  bool ready_sent_;
   bool has_live_settings_;
   char caps_[256];
   char settings_file_[512];

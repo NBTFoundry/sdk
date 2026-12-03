@@ -142,6 +142,8 @@ int Lifecycle::init(int argc, char** argv) {
       reload_settings(NULL);
     }
   }
+  last_heartbeat_ms_ = 0;
+  ready_sent_ = false;
   settings_generation_ = 0; /* the starting values are not a change */
 
   struct sigaction sa;
@@ -200,7 +202,10 @@ int Lifecycle::hold_state(uint64_t* sequence) const {
 bool Lifecycle::send_ready() {
   if (ready_fd_ < 0) return true;
   const ssize_t n = write(ready_fd_, "R", 1);
-  if (n == 1) return true;
+  if (n == 1) {
+    ready_sent_ = true;
+    return true;
+  }
   if (n < 0 && (errno == EAGAIN || errno == EINTR)) return true;
   return false;
 }
@@ -263,7 +268,10 @@ bool Lifecycle::consume_show_requested() {
 }
 
 void Lifecycle::request_stop() {
-  g_stopping = 1;
+  if (!g_stopping) {
+    g_stopping = 1;
+    if (ready_sent_) (void)send_ready();
+  }
 }
 
 }  // namespace app

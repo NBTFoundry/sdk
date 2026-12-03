@@ -24,6 +24,7 @@ Lifecycle::Lifecycle()
       check_mode_(false),
       user_mode_(true),
       can_show_(false),
+      ready_sent_(false),
       has_live_settings_(false),
       last_settings_error_(NULL),
       last_heartbeat_ms_(0),

@@ -3,6 +3,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <math.h>
+#include <poll.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdint.h>
@@ -25,6 +26,7 @@
 #include "nbt/app/back_gesture.hpp"
 #include "nbt/app/bridge.hpp"
 #include "nbt/app/child.hpp"
+#include "nbt/app/clock.hpp"
 #include "nbt/app/input_mixer.hpp"
 #include "nbt/app/car_data.hpp"
 #include "nbt/app/companion.hpp"
@@ -590,6 +592,49 @@ void test_lifecycle() {
       "NBT_GAMEPAD_FD",    "NBT_DATA_DIR",          "NBT_LAUNCH",    "NBT_SETTINGS_FILE",
       "NBT_SETTING_SOUND", "NBT_SETTING_BRIGHTNESS"};
   for (size_t i = 0; i < sizeof(vars) / sizeof(vars[0]); ++i) unsetenv(vars[i]);
+  /* request_stop() refreshes the heartbeat once, only after send_ready(). */
+  {
+    int p1[2], p2[2];
+    CHECK(pipe(p1) == 0 && pipe(p2) == 0);
+    CHECK(fcntl(p1[0], F_SETFL, O_NONBLOCK) == 0 && fcntl(p2[0], F_SETFL, O_NONBLOCK) == 0);
+    const int l1 = open(lease_path, O_RDWR);
+    const int l2 = open(lease_path, O_RDWR);
+    CHECK(l1 >= 0 && l2 >= 0);
+    char r1[16], l1s[16], r2[16], l2s[16];
+    snprintf(r1, sizeof(r1), "%d", p1[1]);
+    snprintf(l1s, sizeof(l1s), "%d", l1);
+    snprintf(r2, sizeof(r2), "%d", p2[1]);
+    snprintf(l2s, sizeof(l2s), "%d", l2);
+    setenv("NBT_LAUNCH", "user", 1);
+    setenv("NBT_SURFACE", "12", 1);
+    {
+      char* a1[] = {name, ready_flag, r1, lease_flag, l1s, NULL};
+      Lifecycle lc_pre;
+      CHECK(lc_pre.init(5, a1) == 0 && !lc_pre.stopping());
+      lc_pre.request_stop();
+      CHECK(lc_pre.stopping());
+      char ch = 0;
+      CHECK(read(p1[0], &ch, 1) < 0 && errno == EAGAIN);
+      lc_pre.close_fds();
+    }
+    {
+      char* a2[] = {name, ready_flag, r2, lease_flag, l2s, NULL};
+      Lifecycle lc_post;
+      CHECK(lc_post.init(5, a2) == 0 && lc_post.send_ready());
+      char ch = 0;
+      CHECK(read(p2[0], &ch, 1) == 1 && ch == 'R');
+      lc_post.request_stop();
+      CHECK(lc_post.stopping());
+      CHECK(read(p2[0], &ch, 1) == 1 && ch == 'R');
+      lc_post.request_stop();
+      CHECK(read(p2[0], &ch, 1) < 0 && errno == EAGAIN);
+      lc_post.close_fds();
+    }
+    unsetenv("NBT_LAUNCH");
+    unsetenv("NBT_SURFACE");
+    close(p1[0]);
+    close(p2[0]);
+  }
   unlink(settings_path);
   unlink(status_path);
   unlink(lease_path);
@@ -1403,6 +1448,22 @@ void test_companion() {
 /* Bridge 1.6: the hold request and answer, the network rules, car data. */
 // Capability diag (bridge 1.8): requests out, answers matched by id, the
 // helpers unwrap positive and negative answers.
+struct DiagCancelCtx {
+  int peer_fd;
+  nbt::app::Diag* diag;
+};
+
+static void* cancel_diag_after_request(void* arg) {
+  DiagCancelCtx* ctx = static_cast<DiagCancelCtx*>(arg);
+  struct pollfd p = {ctx->peer_fd, POLLIN, 0};
+  if (poll(&p, 1, 2000) == 1) {
+    uint8_t buf[64];
+    (void)recv(ctx->peer_fd, buf, sizeof(buf), 0);
+  }
+  ctx->diag->cancel();
+  return NULL;
+}
+
 void test_diag() {
   using nbt::app::Diag;
   int pair[2];
@@ -1444,6 +1505,19 @@ void test_diag() {
   CHECK(send(pair[1], wire, static_cast<size_t>(n), 0) == n);
   CHECK(diag.read(0x19, 0xf150, out, sizeof(out), &size) == Diag::kNoRoute);
   CHECK(diag.last_via() == Diag::kViaMost);
+  /* cancel() aborts a waiting request promptly and rejects further ones. */
+  while (recv(pair[1], wire, sizeof(wire), MSG_DONTWAIT) > 0) {
+  }
+  DiagCancelCtx ctx = {pair[1], &diag};
+  pthread_t th;
+  CHECK(pthread_create(&th, NULL, cancel_diag_after_request, &ctx) == 0);
+  const uint64_t t0 = monotonic_ms();
+  CHECK(diag.request(0x12, value, 3, out, sizeof(out), &size, 5000) == Diag::kCancelled &&
+        size == 0);
+  CHECK(monotonic_ms() - t0 < 1000);
+  pthread_join(th, NULL);
+  CHECK(diag.request(0x12, value, 3, out, sizeof(out), &size, 5000) == Diag::kCancelled);
+  CHECK(recv(pair[1], wire, sizeof(wire), MSG_DONTWAIT) < 0);
   close(10);
   close(pair[0]);
   close(pair[1]);

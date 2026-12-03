@@ -10,8 +10,6 @@
 namespace nbt {
 namespace app {
 
-Diag::Diag() : fd_(-1), next_id_(1), via_(kViaNone) {}
-
 namespace {
 
 /* The answer after its positive service id and `skip` echoed bytes, or a

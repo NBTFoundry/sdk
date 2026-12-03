@@ -84,7 +84,9 @@ READER_FILES := \
 	include/nbt/someip_wire.h:include/nbt/someip_wire.h \
 	src/readers/someip_wire.cpp:src/sdk/someip_wire.cpp \
 	include/nbt/dsi_wire.h:include/nbt/dsi_wire.h \
-	src/readers/dsi_wire.cpp:src/sdk/dsi_wire.cpp
+	src/readers/dsi_wire.cpp:src/sdk/dsi_wire.cpp \
+	include/nbt/accessory_wire.h:include/nbt/accessory_wire.h \
+	src/readers/accessory_wire.cpp:src/sdk/accessory_wire.cpp
 
 SDK_SRC := $(sort $(wildcard src/*.cpp src/*.c src/readers/*.cpp))
 MIXER_SRC := mixer/audio_mixer.cpp
@@ -246,7 +248,8 @@ $(FAKE_A2I): tests/fake_a2i_client.cpp include/nbt/app/audio_a2i.hpp $(call stam
 	@mkdir -p $(dir $@)
 	$(CXX) $(INC) $(HOST_CXXFLAGS) -fPIC -shared -fvisibility=hidden $< -o $@
 
-$(UNIT_TEST): $(OBJ_DIR)/host/tests/sdk_test.o $(OBJ_DIR)/host/tests/video_test.o $(HOST_LIBS)
+$(UNIT_TEST): $(OBJ_DIR)/host/tests/sdk_test.o $(OBJ_DIR)/host/tests/video_test.o \
+		$(OBJ_DIR)/host/tests/accessory_test.o $(HOST_LIBS)
 	$(CXX) $^ $(LDFLAGS) $(HOST_LDLIBS) -o $@
 
 # The TLS client against mbedTLS's server (tls_test) and OpenSSL's (test_tls.py).
@@ -273,7 +276,8 @@ $(RETRO_APP): $(OBJ_DIR)/host/tests/retro_app.o $(OBJ_DIR)/host/tests/fake_core.
 		$(call front_libs,host) $(HOST_LIBS)
 	$(CXX) $^ $(LDFLAGS) $(HOST_LDLIBS) -o $@
 
-$(UNIT_ASAN): $(OBJ_DIR)/asan/tests/sdk_test.o $(OBJ_DIR)/asan/tests/video_test.o $(ASAN_LIBS)
+$(UNIT_ASAN): $(OBJ_DIR)/asan/tests/sdk_test.o $(OBJ_DIR)/asan/tests/video_test.o \
+		$(OBJ_DIR)/asan/tests/accessory_test.o $(ASAN_LIBS)
 	$(CXX) $(ASAN_FLAGS) $^ $(LDFLAGS) $(HOST_LDLIBS) -o $@
 
 $(SMOKE_ASAN): $(OBJ_DIR)/asan/tests/smoke_app.o $(ASAN_LIBS)

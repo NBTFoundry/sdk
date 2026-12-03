@@ -358,6 +358,32 @@ signed policy names (declared `--bridge 1.19 --bridge-optional dsi
   manager's own, READERS).
 - Native programs only: modules and guests have no DSI.
 
+## Phones on USB — `nbt/app/accessory.hpp`, bridge 1.19
+
+Android phones on the head unit's USB in Android Open Accessory mode,
+through NBT Manager (declared `--bridge 1.19 --bridge-optional accessory`;
+the manager's `docs/accessory-bridge.md`). The manager switches phones with
+the application's identity and keeps iDrive's accessory driver away.
+
+- `nbt::app::Accessory`, `init()` (from `NBT_ACCESSORY_FD`), then
+  `hello(identity, timeout_ms)`: a session. Another `hello()` (or a new
+  process on the same descriptor) starts over: earlier links close, the
+  accessories are told again.
+- `devices(out, max)`: the accessories ready to open (key, vendor, product,
+  when told); `take_present_at_start(key)`: true once for one already in
+  accessory mode before the session (a session of another process may run
+  on it: `reset(key)` it). `switch_phones(min_age_ms, timeout_ms)`: how many
+  devices it switched.
+- `open(key, timeout_ms)`: a link (0-3). `receive(link, callback, user)`:
+  each read in order on Accessory's thread, `NULL` when receiving ended
+  (`why(link)`); queue and return. `write(link, bytes, size, timeout_ms)`
+  waits for the transfer; `abort(link)`, `close(link, timeout_ms)`.
+- Failures set `errno`: `ENOTCONN`, `ETIMEDOUT`, `ENODEV`, `ENOENT` (not
+  plugged in), `EBUSY`, `EIO`, `EBADF`, `ECANCELED`, `EINVAL`.
+- `nbt/accessory_wire.h`: the channel's codec (`src/readers/accessory_wire.cpp`,
+  the manager's own, READERS).
+- Native programs only: modules and guests have no USB.
+
 ## TLS client — `nbt/app/tls.hpp`, `libnbt-tls`
 
 A TLS 1.2 client over memory, for a protocol that carries TLS records over
@@ -441,7 +467,7 @@ signed file.
   program to `<dir>/<name>` (mode 0700), normally into `data_dir()`.
 - `spawn_child(path, argv, envp, fds, count, own_group, &pid)` starts a
   program with a descriptor map (the child's descriptor i is `fds[i]`, -1
-  closed, nothing else inherited), default signal actions and an empty mask:
+  closed, nothing else inherited; 16 at most), default signal actions and an empty mask:
   QNX `spawn()`, since QNX 6.5's `fork()` fails in a process with threads.
   With `own_group` it leads its own process group.
 - `child_environment(environ, first, out, max, keep_preload)` gives a child

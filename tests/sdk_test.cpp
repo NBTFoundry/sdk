@@ -2803,9 +2803,11 @@ static void test_audio_mix_steps() {
 }
 
 int video_tests(); /* tests/video_test.cpp */
+int accessory_tests(); /* tests/accessory_test.cpp */
 
 int main() {
   g_tests_run += video_tests();
+  g_tests_run += accessory_tests();
   test_audio_mix();
   test_audio_mix_hold();
   test_resampler();

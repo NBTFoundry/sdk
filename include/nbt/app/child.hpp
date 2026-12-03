@@ -12,7 +12,7 @@ namespace app {
  * program carried inside the application's executable (nbt/app/payload.h). */
 
 /* The most descriptors spawn_child() maps. */
-const unsigned kChildFdsMax = 8;
+const unsigned kChildFdsMax = 16;
 
 /* Starts `path`. The child's descriptor i is the caller's fds[i] for
  * i < count (-1 leaves it closed; count is at least 1) and it inherits no

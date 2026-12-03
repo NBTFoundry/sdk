@@ -1559,8 +1559,37 @@ void test_bridge_16() {
     const int state = open(state_path, O_RDWR | O_CREAT | O_TRUNC, 0600);
     CHECK(state >= 0 && write(state, "5 aside\n", 8) == 8 && close(state) == 0);
     CHECK(lc.hold_state(&seq) == 2 && seq == 5);
+    /* Not granted `panel`: no surfaces. */
+    CHECK(!lc.panel_surfaces(NULL, NULL, NULL));
     lc.close_fds(); /* closes the hold descriptor */
   }
+  /* The panel (bridge 1.17): with `hold` and `panel`, three surfaces. */
+  const int again = open(hold_path, O_RDWR);
+  CHECK(again >= 0 && (again == hold || (dup2(again, hold) == hold && close(again) == 0)));
+  setenv("NBT_BRIDGE_CAPS", "hold,panel", 1);
+  setenv("NBT_PANEL", "1282,1281,1283", 1);
+  {
+    Lifecycle lc;
+    int picture = 0, overlay = 0, bar = 0;
+    CHECK(lc.init(1, argv) == 0 && lc.panel_surfaces(&picture, &overlay, &bar) && picture == 1282 &&
+          overlay == 1281 && bar == 1283);
+  }
+  const char* const bad_panels[] = {"1282,1281", "1282,1281,1283,1", "0,1281,1283",
+                                    "1282,1281,70000", "1282,1281,1283x"};
+  for (unsigned i = 0; i < sizeof(bad_panels) / sizeof(bad_panels[0]); ++i) {
+    setenv("NBT_PANEL", bad_panels[i], 1);
+    Lifecycle lc;
+    CHECK(lc.init(1, argv) == 0 && !lc.panel_surfaces(NULL, NULL, NULL));
+  }
+  setenv("NBT_PANEL", "1282,1281,1283", 1);
+  setenv("NBT_BRIDGE_CAPS", "panel", 1); /* no hold */
+  {
+    Lifecycle lc;
+    CHECK(lc.init(1, argv) == 0 && !lc.panel_surfaces(NULL, NULL, NULL));
+  }
+  unsetenv("NBT_PANEL");
+  close(hold);
+  setenv("NBT_BRIDGE_CAPS", "hold,car-data,net", 1);
   CarData cars;
   CHECK(cars.init());
   char value[201];

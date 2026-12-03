@@ -50,6 +50,7 @@ int Lifecycle::init(int argc, char** argv) {
   touch_fd_ = -1;
   mic_fd_ = -1;
   hold_fd_ = -1;
+  panel_[0] = panel_[1] = panel_[2] = 0;
   hold_sequence_ = 0;
   hold_state_[0] = '\0';
   net_[0] = '\0';
@@ -128,6 +129,15 @@ int Lifecycle::init(int argc, char** argv) {
       snprintf(hold_state_, sizeof(hold_state_), "%s", state);
     }
   }
+  const char* panel = getenv("NBT_PANEL");
+  if (hold_fd_ >= 0 && has_cap("panel") && panel) {
+    int ids[3] = {0, 0, 0}, used = 0;
+    if (sscanf(panel, "%d,%d,%d%n", &ids[0], &ids[1], &ids[2], &used) == 3 && !panel[used] &&
+        ids[0] > 0 && ids[1] > 0 && ids[2] > 0 && ids[0] <= 65535 && ids[1] <= 65535 &&
+        ids[2] <= 65535) {
+      memcpy(panel_, ids, sizeof(panel_));
+    }
+  }
   const char* net = getenv("NBT_NET");
   if (user_mode_ && has_cap("net") && net && strlen(net) < sizeof(net_)) {
     snprintf(net_, sizeof(net_), "%s", net);
@@ -180,6 +190,14 @@ bool Lifecycle::request_hold(HoldWord word) {
     w = pwrite(hold_fd_, line, static_cast<size_t>(n), 0);
   } while (w < 0 && errno == EINTR);
   return w == n && ftruncate(hold_fd_, n) == 0;
+}
+
+bool Lifecycle::panel_surfaces(int* picture, int* overlay, int* bar) const {
+  if (!panel_[0]) return false;
+  if (picture) *picture = panel_[0];
+  if (overlay) *overlay = panel_[1];
+  if (bar) *bar = panel_[2];
+  return true;
 }
 
 int Lifecycle::hold_state(uint64_t* sequence) const {

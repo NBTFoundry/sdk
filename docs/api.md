@@ -282,6 +282,17 @@ not, `NBT_MIC_OFF_UNAVAILABLE` when the car's input did not open (tried again
 every 5 s). `lost()` counts datagrams missed. The wire is the manager's
 (`nbt/mic_wire.h`, READERS).
 
+## Panel — `Lifecycle::panel_surfaces`, bridge 1.17
+
+For a program that holds iDrive (`hold`) and draws its own Screen windows:
+declare `--bridge 1.17 --bridge-optional hold,panel`. `panel_surfaces(&picture,
+&overlay, &bar)` gives the LayerManager surfaces to name the windows after
+(`SCREEN_PROPERTY_ID_STRING` = the number, all three panel-sized); NBT Manager
+then composes them as `request_hold()` says: kHold the overlay over the
+picture, kPeek the bar over both with iDrive behind, kRelease iDrive alone.
+False without the grant (an older manager, another application has them):
+place the windows yourself. Never call LayerManagerControl with it.
+
 ## Diagnostics — `nbt/app/diag.hpp`, bridge 1.8
 
 UDS requests to the car's control units, sent by NBT Manager as the car's one

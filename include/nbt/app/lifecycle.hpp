@@ -97,6 +97,13 @@ class Lifecycle {
    * screen: leave it; a new kHold comes back). `sequence` (may be NULL)
    * changes with each answer. */
   int hold_state(uint64_t* sequence) const;
+  /* NBT_PANEL (capabilities `hold` and `panel`, bridge 1.17): the LayerManager
+   * surfaces to name the windows after (the id string is the number): the
+   * picture, an overlay drawn over it and a bar over both while peeking. NBT
+   * Manager composes them as request_hold() says. False without (an older
+   * manager, or another application has them): the application places its
+   * windows itself. Any pointer may be NULL. */
+  bool panel_surfaces(int* picture, int* overlay, int* bar) const;
   /* NBT_NET: the network rules the manager let in (capability `net`), or "". */
   const char* net_rules() const { return net_; }
 
@@ -114,6 +121,7 @@ class Lifecycle {
   int touch_fd_;
   int mic_fd_;
   int hold_fd_;
+  int panel_[3];
   uint64_t hold_sequence_;
   char hold_state_[256];
   char net_[128];

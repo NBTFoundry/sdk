@@ -33,12 +33,14 @@
 #include "nbt/app/diag.hpp"
 #include "nbt/diag_wire.h"
 #include "nbt/someip_wire.h"
+#include "nbt/dsi_wire.h"
 #include "nbt/app/lifecycle.hpp"
 #include "nbt/app/log.hpp"
 #include "nbt/app/parse.hpp"
 #include "nbt/app/payload.h"
 #include "nbt/app/settings.hpp"
 #include "nbt/app/someip.hpp"
+#include "nbt/app/dsi.hpp"
 #include "nbt/app/version.hpp"
 #include "nbt/app/video.hpp"
 #include "nbt/controller/input.hpp"
@@ -1746,6 +1748,160 @@ void test_someip() {
   ++g_tests_run;
 }
 
+// A manager's side of `dsi`: "A.Gap" opens and attaches at once, a request
+// comes back as DATA (id | 0x80000000, its bytes), request 0x14 is refused,
+// "A.Slow" never answers, anything else is not in the policy.
+struct FakeDsiHost {
+  int fd;
+  volatile bool stop;
+  volatile int closes;
+};
+
+void* fake_dsi_host(void* arg) {
+  FakeDsiHost* h = static_cast<FakeDsiHost*>(arg);
+  static uint8_t data[NBT_DSI_WIRE_MAX + 1], out[NBT_DSI_WIRE_MAX];
+  while (!h->stop) {
+    struct pollfd p = {h->fd, POLLIN, 0};
+    if (poll(&p, 1, 20) <= 0) continue;
+    const ssize_t n = recv(h->fd, data, sizeof(data), 0);
+    nbt_dsi_datagram d;
+    if (n <= 0 || nbt_dsi_wire_decode(data, static_cast<size_t>(n), &d)) continue;
+    int m = -1, m2 = -1;
+    uint8_t second[16];
+    if (d.kind == NBT_DSI_OPEN) {
+      if (d.size == 5 && !memcmp(d.body, "A.Gap", 5)) {
+        m = nbt_dsi_wire_encode(NBT_DSI_OPENED, d.client, NBT_DSI_OK, 0, 0, 0, NULL, 0, out,
+                                sizeof(out));
+        m2 = nbt_dsi_wire_encode(NBT_DSI_ATTACHED, d.client, 0, 0, 0, 0, NULL, 0, second,
+                                 sizeof(second));
+      } else if (!(d.size == 6 && !memcmp(d.body, "A.Slow", 6))) {
+        m = nbt_dsi_wire_encode(NBT_DSI_OPENED, d.client, NBT_DSI_UNDECLARED, 0, 0, 0, NULL, 0, out,
+                                sizeof(out));
+      }
+    } else if (d.kind == NBT_DSI_REQUEST && d.id == 0x14) {
+      m = nbt_dsi_wire_encode(NBT_DSI_REFUSED, d.client, NBT_DSI_NO_REQUEST, d.id, 0, 0, NULL, 0,
+                              out, sizeof(out));
+    } else if (d.kind == NBT_DSI_REQUEST || d.kind == NBT_DSI_NOTIFY) {
+      m = nbt_dsi_wire_encode(NBT_DSI_DATA, d.client, 0, d.id | 0x80000000u, 0x101, 7, d.body,
+                              d.size, out, sizeof(out));
+    } else if (d.kind == NBT_DSI_CLOSE) {
+      ++h->closes;
+    }
+    if (m > 0) CHECK(send(h->fd, out, static_cast<size_t>(m), 0) == m);
+    if (m2 > 0) CHECK(send(h->fd, second, static_cast<size_t>(m2), 0) == m2);
+  }
+  return NULL;
+}
+
+struct DsiSeen {
+  pthread_mutex_t mutex;
+  int attached, messages, refused;
+  uint32_t id, type, sequence, refused_id;
+  unsigned reason;
+  uint8_t body[16];
+  size_t size;
+};
+
+void dsi_attached(int, void* user) {
+  DsiSeen* s = static_cast<DsiSeen*>(user);
+  pthread_mutex_lock(&s->mutex);
+  ++s->attached;
+  pthread_mutex_unlock(&s->mutex);
+}
+
+void dsi_message(int, uint32_t type, uint32_t id, uint32_t sequence, const uint8_t* body,
+                 size_t size, void* user) {
+  DsiSeen* s = static_cast<DsiSeen*>(user);
+  pthread_mutex_lock(&s->mutex);
+  ++s->messages;
+  s->type = type;
+  s->id = id;
+  s->sequence = sequence;
+  s->size = size < sizeof(s->body) ? size : sizeof(s->body);
+  if (s->size) memcpy(s->body, body, s->size);
+  pthread_mutex_unlock(&s->mutex);
+}
+
+void dsi_refused(int, unsigned reason, uint32_t id, void* user) {
+  DsiSeen* s = static_cast<DsiSeen*>(user);
+  pthread_mutex_lock(&s->mutex);
+  ++s->refused;
+  s->reason = reason;
+  s->refused_id = id;
+  pthread_mutex_unlock(&s->mutex);
+}
+
+// Waits up to a second for `*counter` to reach `want`.
+bool dsi_wait(DsiSeen* s, const int* counter, int want) {
+  for (int tries = 0; tries < 100; ++tries) {
+    pthread_mutex_lock(&s->mutex);
+    const bool done = *counter >= want;
+    pthread_mutex_unlock(&s->mutex);
+    if (done) return true;
+    usleep(10000);
+  }
+  return false;
+}
+
+void test_dsi() {
+  using nbt::app::Dsi;
+  unsetenv("NBT_DSI_FD");
+  DsiSeen seen;
+  memset(&seen, 0, sizeof(seen));
+  pthread_mutex_init(&seen.mutex, NULL);
+  Dsi::Handlers handlers;
+  memset(&handlers, 0, sizeof(handlers));
+  handlers.attached = dsi_attached;
+  handlers.message = dsi_message;
+  handlers.refused = dsi_refused;
+  handlers.user = &seen;
+  Dsi none;
+  CHECK(!none.init() && !none.available());
+  CHECK(none.open("A.Gap", handlers, 100) < 0 && errno == ENOTCONN);
+  int pair[2];
+  CHECK(socketpair(AF_UNIX, SOCK_DGRAM, 0, pair) == 0);
+  char number[16];
+  snprintf(number, sizeof(number), "%d", pair[0]);
+  setenv("NBT_DSI_FD", number, 1);
+  FakeDsiHost host;
+  memset(&host, 0, sizeof(host));
+  host.fd = pair[1];
+  pthread_t thread;
+  CHECK(pthread_create(&thread, NULL, fake_dsi_host, &host) == 0);
+  Dsi dsi;
+  CHECK(dsi.init() && dsi.available());
+  const int gap = dsi.open("A.Gap", handlers, 1000);
+  CHECK(gap == 0 && dsi_wait(&seen, &seen.attached, 1));
+  const uint8_t body[3] = {1, 2, 3};
+  CHECK(dsi.request(gap, 0x13, body, 3) && dsi_wait(&seen, &seen.messages, 1));
+  pthread_mutex_lock(&seen.mutex);
+  CHECK(seen.id == 0x80000013u && seen.type == 0x101 && seen.sequence == 7 && seen.size == 3 &&
+        !memcmp(seen.body, body, 3));
+  pthread_mutex_unlock(&seen.mutex);
+  CHECK(dsi.notify(gap, 0x80000001u) && dsi_wait(&seen, &seen.messages, 2));
+  CHECK(dsi.request(gap, 0x14, NULL, 0) && dsi_wait(&seen, &seen.refused, 1));
+  CHECK(seen.reason == NBT_DSI_NO_REQUEST && seen.refused_id == 0x14);
+  CHECK(dsi.open("B.Other", handlers, 1000) < 0 && errno == EACCES);
+  CHECK(dsi.open("A.Slow", handlers, 100) < 0 && errno == ETIMEDOUT);
+  CHECK(dsi.open("A.B.C", handlers, 100) < 0 && errno == EINVAL);  // the manager's codec refuses it
+  CHECK(dsi.open("", handlers, 100) < 0 && errno == EINVAL);
+  for (int i = 1; i < 8; ++i) CHECK(dsi.open("A.Gap", handlers, 1000) == i);
+  CHECK(dsi.open("A.Gap", handlers, 100) < 0 && errno == EMFILE);
+  dsi.close(3);
+  CHECK(dsi.open("A.Gap", handlers, 1000) == 3);
+  CHECK(!dsi.request(8, 1, NULL, 0) && !dsi.request(-1, 1, NULL, 0));
+  dsi.stop();
+  CHECK(!dsi.available());
+  for (int tries = 0; tries < 100 && host.closes < 10; ++tries) usleep(10000);
+  CHECK(host.closes >= 10);  // the timed-out open, close(3) and the eight on stop()
+  host.stop = true;
+  pthread_join(thread, NULL);
+  close(pair[1]);
+  pthread_mutex_destroy(&seen.mutex);
+  unsetenv("NBT_DSI_FD");
+  ++g_tests_run;
+}
+
 void test_bridge_16() {
   char dir[64], hold_path[128], state_path[128], value_path[160], fd_text[16];
   make_temp_dir(dir, sizeof(dir), "bridge16");
@@ -2672,6 +2828,7 @@ int main() {
   test_bridge_16();
   test_diag();
   test_someip();
+  test_dsi();
   test_companion();
   test_audio_mixer();
   test_audio_a2i();

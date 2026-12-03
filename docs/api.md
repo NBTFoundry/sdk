@@ -337,6 +337,27 @@ kombi:b006:0002-0004`; the manager's `docs/someip-bridge.md`):
   the manager's own, READERS).
 - Native programs only: modules and guests have no SOME/IP yet.
 
+## DSI — `nbt/app/dsi.hpp`, bridge 1.19
+
+Clients of iDrive's own services (Bluetooth GAP, the speech scenario...),
+held by NBT Manager, which lets out only the requests and notifications the
+signed policy names (declared `--bridge 1.19 --bridge-optional dsi
+--bridge-dsi BSS_GAP.SGBluetoothGap:35.0:13+18:80000001`; the manager's
+`docs/dsi-bridge.md`):
+
+- `nbt::app::Dsi`, `init()` (from `NBT_DSI_FD`), then
+  `open("<role>.<interface>", handlers, timeout_ms)`: a client number (0-7).
+  Its handlers run on Dsi's thread: `attached` (requests go out now; again
+  after each `detached`), `message` (type, id, sequence and the bytes the
+  service sent), `refused` (a request or notification that went nowhere).
+- `open()` fails with `EACCES` (not in the policy), `ENODEV` (no such
+  service), `EBUSY`, `EMFILE`, `ETIMEDOUT`, `EINVAL` or `ENOTCONN`.
+- `request(client, id, bytes, size)`, `notify(client, id)` from any thread;
+  `close(client)`.
+- `nbt/dsi_wire.h`: the channel's codec (`src/readers/dsi_wire.cpp`, the
+  manager's own, READERS).
+- Native programs only: modules and guests have no DSI.
+
 ## TLS client — `nbt/app/tls.hpp`, `libnbt-tls`
 
 A TLS 1.2 client over memory, for a protocol that carries TLS records over

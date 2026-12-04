@@ -220,7 +220,8 @@ $(call objs,qnx,$(MBEDTLS_SRC)): WARN := -w
 # The SDK for nbt-runner, with the QNX SDP. The runner hosts no video decoder
 # (modules and guests have none either), and the manager's release image has
 # none of its resource-manager headers.
-RUNNER_SDK_SRC := $(filter-out src/video_decoder.cpp src/video_mdev.cpp src/video_mmr.cpp src/video_memory.cpp,$(SDK_SRC))
+RUNNER_SDK_SRC := $(filter-out src/video_decoder.cpp src/video_mdev.cpp src/video_mmr.cpp src/video_memory.cpp \
+	src/video_renderer.cpp,$(SDK_SRC))
 $(LIB_DIR)/libnbt-sdk-qnx-sdp.a: $(call objs,qnx-sdp,$(RUNNER_SDK_SRC)) | qnx-env
 	@mkdir -p $(dir $@)
 	rm -f $@

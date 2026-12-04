@@ -12,6 +12,7 @@
 #include <unistd.h>
 
 #include "nbt/app/log.hpp"
+#include "video_renderer.hpp"
 
 extern "C" {
 typedef struct _screen_context* screen_context_t;
@@ -295,6 +296,7 @@ bool MmrPipeline::open(const char* mdev_path, const VideoStream& stream,
   connection_ = g_mmr.connect(NULL);
   if (!connection_) {
     log_info("video: mm-renderer does not answer");
+    renderer_ensure(); /* the car's own, when iDrive started none (video_renderer.hpp) */
     return false;
   }
   context_ = g_mmr.context_create(connection_, name_, 0, S_IRUSR | S_IWUSR);

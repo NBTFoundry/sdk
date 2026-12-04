@@ -12,6 +12,7 @@
 
 #include "../src/video_h264.hpp"
 #include "../src/video_mdev.hpp"
+#include "../src/video_renderer.hpp"
 #include "nbt/app/video_decoder.hpp"
 
 using nbt::app::H264Nal;
@@ -223,6 +224,23 @@ void test_destination() {
   unlink(path);
 }
 
+/* When the SDK starts the car's mm-renderer (src/video_renderer.hpp). */
+void test_renderer() {
+  using nbt::app::renderer_path_is;
+  using nbt::app::renderer_should_start;
+  VCHECK(renderer_should_start(false, false, false, 5, 60));   /* no CarPlay: at once */
+  VCHECK(!renderer_should_start(true, false, false, 59, 60));  /* CarPlay: iDrive's first */
+  VCHECK(renderer_should_start(true, false, false, 60, 60));
+  VCHECK(!renderer_should_start(false, true, false, 500, 60)); /* one runs */
+  VCHECK(!renderer_should_start(false, false, true, 500, 60)); /* tried once */
+  const char a[] = "/opt/conn/bin/carplay/mm-renderer\n";
+  const char b[] = "/fs/sda0/repository/istep/opt/conn/bin/carplay/mm-renderer";
+  const char c[] = "/opt/conn/bin/carplay/mm-renderer-helper";
+  VCHECK(renderer_path_is(a, sizeof(a) - 1) && renderer_path_is(b, sizeof(b)));
+  VCHECK(!renderer_path_is(c, sizeof(c) - 1) && !renderer_path_is("mm-renderer", 11));
+  ++g_run;
+}
+
 void test_clip() {
   FILE* in = fopen("tests/data/avsync-800x480.h264", "rb");
   VCHECK(in != NULL);
@@ -286,6 +304,7 @@ int video_tests() {
   test_nal_units();
   test_decoder_gating();
   test_destination();
+  test_renderer();
   test_clip();
   return g_run;
 }

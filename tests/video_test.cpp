@@ -114,6 +114,16 @@ void test_decoder_gating() {
   const nbt::app::VideoStream bad = {0, 480, 30};
   const nbt::app::VideoPlacement where = {1291, 1440, 540, nbt::app::kVideoStretch, NULL};
   VCHECK(!d.open(bad, where));
+  /* Too large, or too little memory: refused before any record. */
+  const nbt::app::VideoStream big = {3840, 2160, 30}, hd = {1920, 1080, 30};
+  VCHECK(!nbt::app::video_fits(big) && !d.open(big, where));
+  VCHECK(nbt::app::video_memory_needed(hd) == 1920ull * 1080 * 3 / 2 * 8 + (16ull << 20));
+  setenv("NBT_VIDEO_FREE_MB", "39", 1);
+  VCHECK(!nbt::app::video_fits(hd) && !d.open(hd, where));
+  setenv("NBT_VIDEO_FREE_MB", "40", 1);
+  VCHECK(nbt::app::video_fits(hd) && nbt::app::video_free_memory() == (40ll << 20));
+  unsetenv("NBT_VIDEO_FREE_MB");
+  VCHECK(nbt::app::video_fits(hd)); /* unknown on the desktop */
   const nbt::app::VideoStream stream = {800, 480, 30};
   VCHECK(d.open(stream, where) && d.wants_keyframe());
   const Bytes p = nal(1, 50);

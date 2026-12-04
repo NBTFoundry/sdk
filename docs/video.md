@@ -50,6 +50,17 @@ switch (video.decode(au, size)) {
   decoder as its configuration, and in front of an IDR picture that lacks
   them.
 
+## Memory
+
+- At most 1920x1088; `open()` refuses larger streams.
+- On the head unit `open()` also refuses a stream when free memory (the size
+  of `/proc` on QNX) is below `video_memory_needed()`: eight pictures plus
+  16 MiB (1080p about 40 MiB, 720p 27 MiB, 800x480 20 MiB). Converted or
+  busy units can have less.
+- `video_fits(stream)` asks first: pick a smaller size from the source when
+  it says no. The log line `video: decoding …` names the free memory.
+- Tests: `NBT_VIDEO_FREE_MB` sets the free memory.
+
 ## Placement
 
 The window takes the surface's number as its id: LayerManager shows it where

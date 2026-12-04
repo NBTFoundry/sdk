@@ -316,6 +316,14 @@ bool VideoDecoder::open(const VideoStream& stream, const VideoPlacement& where) 
              stream.fps, where.surface, where.width, where.height);
     return false;
   }
+  const int64_t free = video_free_memory();
+  if (!video_fits(stream)) {
+    log_info("video: %dx%d does not fit: at most %dx%d, %llu MiB needed, %lld MiB free",
+             stream.width, stream.height, kVideoMaxWidth, kVideoMaxHeight,
+             static_cast<unsigned long long>(video_memory_needed(stream) >> 20),
+             static_cast<long long>(free < 0 ? -1 : free >> 20));
+    return false;
+  }
   Backend* b = new (std::nothrow) Backend(send_timeout_ms_);
   const char* capture = getenv("NBT_VIDEO_CAPTURE");
   MdevFormat format;
@@ -336,9 +344,10 @@ bool VideoDecoder::open(const VideoStream& stream, const VideoPlacement& where) 
   memset(&last_, 0, sizeof(last_));
   if (sets_size_) (void)set_parameter_sets(sets_, sets_size_); /* given before open() */
   static const char* const kFits[] = {"stretched", "fitted", "covering"};
-  log_info("video: decoding %dx%d@%d to surface %d, %s%s%s%s", stream.width, stream.height,
-           stream.fps, where.surface, kFits[where.fit], where.group ? ", in the window group " : "",
-           where.group ? where.group : "", capture && capture[0] ? ", captured" : "");
+  log_info("video: decoding %dx%d@%d to surface %d, %s%s%s%s, %lld MiB free", stream.width,
+           stream.height, stream.fps, where.surface, kFits[where.fit],
+           where.group ? ", in the window group " : "", where.group ? where.group : "",
+           capture && capture[0] ? ", captured" : "", static_cast<long long>(free < 0 ? -1 : free >> 20));
   return true;
 }
 

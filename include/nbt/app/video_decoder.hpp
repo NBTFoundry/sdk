@@ -79,6 +79,20 @@ struct VideoStats {
   unsigned stalled_ms; /* how long the send under way has waited (0: none) */
 };
 
+/* The largest stream the decoder takes (1080p, coded in 16-line rows). */
+enum { kVideoMaxWidth = 1920, kVideoMaxHeight = 1088, kVideoPictures = 8 };
+
+/* The memory a stream needs while decoded: kVideoPictures pictures of its
+ * size and 16 MiB beside (1080p: about 40 MiB, 720p 27 MiB, 800x480 20 MiB). */
+uint64_t video_memory_needed(const VideoStream& stream);
+/* The head unit's free memory in bytes now; -1 when unknown (the desktop). */
+int64_t video_free_memory();
+/* Whether `stream` is at most kVideoMaxWidth x kVideoMaxHeight and the free
+ * memory holds video_memory_needed() (unknown: yes). open() refuses a stream
+ * that does not fit; ask first to pick a smaller size from the source (a
+ * converted unit with less memory, a busy one). */
+bool video_fits(const VideoStream& stream);
+
 class VideoDecoder {
  public:
   enum Result {
@@ -91,8 +105,9 @@ class VideoDecoder {
   VideoDecoder();
   ~VideoDecoder();
 
-  /* Builds the pipeline for `stream`, shown at `where`. False when the head
-   * unit's decoder is not there or refuses (logged). */
+  /* Builds the pipeline for `stream`, shown at `where`. False when the
+   * stream does not fit (video_fits) or the head unit's decoder is not there
+   * or refuses (logged). */
   bool open(const VideoStream& stream, const VideoPlacement& where);
   bool is_open() const { return state_ != kClosed; }
 

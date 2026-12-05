@@ -54,9 +54,9 @@ MOD_PLATFORM_SRC := src/lifecycle.cpp src/video_qnx.cpp src/video_egl.cpp src/au
 	src/video_decoder.cpp src/video_mdev.cpp src/video_mmr.cpp src/video_renderer.cpp \
 	src/readers/mic_input.cpp src/readers/mic_wire.cpp src/someip.cpp src/dsi.cpp \
 	src/accessory.cpp src/accessory_link.cpp src/accessory_reader.cpp \
-	src/car_link.cpp src/wifi.cpp src/spp.cpp src/tap.cpp
+	src/car_link.cpp src/wifi.cpp src/spp.cpp src/tap.cpp src/capture.cpp
 # (The microphone reader sends requests: no `mic` for modules and guests yet;
-# no `someip`, `dsi`, `accessory`, `wifi`, `spp` or `tap` either.)
+# no `someip`, `dsi`, `accessory`, `wifi`, `spp`, `tap` or `capture` either.)
 MOD_SDK_SRC := $(filter-out $(MOD_PLATFORM_SRC),$(SDK_SRC)) $(sort $(wildcard module/sdk/*.cpp))
 MOD_GL_C := $(BUILD_DIR)/module-gl/gl_table.c
 

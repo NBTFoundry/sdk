@@ -411,6 +411,23 @@ the manager's `docs/spp-bridge.md`):
   `EINVAL`, `ENOTCONN` or `ETIMEDOUT`.
 - `nbt/spp_wire.h`: the channel's codec (`src/readers/spp_wire.cpp`, READERS).
 
+## iDrive's favourites bar — `nbt/app/capture.hpp`, bridge 1.22
+
+For the application that holds the panel (`panel`): copies of iDrive's
+favourites bar and the panel's bar surface shown or hidden, by NBT Manager,
+never LayerManagerControl (declared `--bridge 1.22 --bridge-optional
+hold,panel,capture`; the manager's `docs/capture-bridge.md`):
+
+- `nbt::app::Capture`, `init()` (from `NBT_CAPTURE_FD`), then
+  `copy(timeout_ms)`: a read-only descriptor of a panel-sized BMP with only
+  the bar's band (`nbt_capture_band_rows()`, the top 64 of every 540 rows),
+  the caller's to read and close; `bar(visible, timeout_ms)`: the bar surface
+  (NBT_PANEL's third) shown or hidden.
+- Both fail with `EAGAIN` (no panel, no copy or no window on the bar now),
+  `ENOTCONN` or `ETIMEDOUT`; `bar()` with `EIO` when LayerManager refused.
+- `nbt/capture_wire.h`: the channel's codec (`src/readers/capture_wire.cpp`,
+  READERS).
+
 ## Copies of the car's network traffic — `nbt/app/tap.hpp`, bridge 1.21
 
 Copies of the UDP datagrams and TCP segments the signed policy names, as

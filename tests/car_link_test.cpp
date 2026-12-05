@@ -12,13 +12,16 @@
 #include <sys/uio.h>
 #include <unistd.h>
 
+#include "nbt/app/capture.hpp"
 #include "nbt/app/car_profile.hpp"
 #include "nbt/app/spp.hpp"
 #include "nbt/app/tap.hpp"
 #include "nbt/app/wifi.hpp"
+#include "nbt/capture_wire.h"
 #include "nbt/spp_wire.h"
 #include "nbt/tap_wire.h"
 
+using nbt::app::Capture;
 using nbt::app::Spp;
 using nbt::app::Tap;
 using nbt::app::Wifi;
@@ -181,6 +184,90 @@ void test_spp() {
   pthread_join(thread, NULL);
 }
 
+/* The manager's `capture` side: COPY answers a pipe's reading end holding
+ * "BM", once without a panel; BAR on is refused once, then done. */
+struct FakeCapture {
+  int fd, copies, bars;
+};
+
+void capture_answer(int fd, uint8_t kind, uint8_t argument, int file) {
+  uint8_t data[NBT_CAPTURE_WIRE_SIZE];
+  LCHECK(nbt_capture_wire_encode(kind, argument, data, sizeof(data)) == 4);
+  struct iovec part = {data, sizeof(data)};
+  union {
+    struct cmsghdr header;
+    char room[CMSG_SPACE(sizeof(int))];
+  } control;
+  memset(&control, 0, sizeof(control));
+  struct msghdr message;
+  memset(&message, 0, sizeof(message));
+  message.msg_iov = &part;
+  message.msg_iovlen = 1;
+  if (file >= 0) {
+    message.msg_control = control.room;
+    message.msg_controllen = sizeof(control.room);
+    struct cmsghdr* c = CMSG_FIRSTHDR(&message);
+    c->cmsg_level = SOL_SOCKET;
+    c->cmsg_type = SCM_RIGHTS;
+    c->cmsg_len = CMSG_LEN(sizeof(int));
+    memcpy(CMSG_DATA(c), &file, sizeof(int));
+  }
+  LCHECK(sendmsg(fd, &message, 0) == 4);
+}
+
+void* fake_capture_host(void* arg) {
+  FakeCapture* host = static_cast<FakeCapture*>(arg);
+  uint8_t data[8];
+  for (;;) {
+    const ssize_t n = recv(host->fd, data, sizeof(data), 0);
+    nbt_capture_datagram d;
+    if (n <= 0) return NULL;
+    if (nbt_capture_wire_decode(data, static_cast<size_t>(n), &d)) continue;
+    if (d.kind == NBT_CAPTURE_COPY && host->copies++ == 0) {
+      capture_answer(host->fd, NBT_CAPTURE_COPIED, NBT_CAPTURE_UNAVAILABLE, -1);
+    } else if (d.kind == NBT_CAPTURE_COPY) {
+      int ends[2];
+      LCHECK(pipe(ends) == 0 && write(ends[1], "BM", 2) == 2);
+      close(ends[1]);
+      capture_answer(host->fd, NBT_CAPTURE_COPIED, NBT_CAPTURE_OK, ends[0]);
+      close(ends[0]);
+    } else if (d.argument && host->bars++ == 0) {
+      capture_answer(host->fd, NBT_CAPTURE_BAR_SET, NBT_CAPTURE_UNAVAILABLE, -1);
+    } else {
+      capture_answer(host->fd, NBT_CAPTURE_BAR_SET,
+                     d.argument ? NBT_CAPTURE_OK : NBT_CAPTURE_FAILED, -1);
+    }
+  }
+}
+
+void test_capture() {
+  unsetenv("NBT_CAPTURE_FD");
+  Capture none;
+  LCHECK(!none.init() && none.copy(10) < 0 && errno == ENOTCONN);
+  int pair[2];
+  LCHECK(socketpair(AF_UNIX, SOCK_DGRAM, 0, pair) == 0);
+  FakeCapture host = {pair[1], 0, 0};
+  pthread_t thread;
+  LCHECK(pthread_create(&thread, NULL, fake_capture_host, &host) == 0);
+  Capture capture;
+  LCHECK(capture.init(pair[0]) && capture.available());
+  LCHECK(capture.copy(1000) < 0 && errno == EAGAIN);
+  const int file = capture.copy(1000);
+  LCHECK(file >= 0 && (fcntl(file, F_GETFD) & FD_CLOEXEC));
+  char got[4] = {0};
+  LCHECK(read(file, got, sizeof(got)) == 2 && !memcmp(got, "BM", 2));
+  close(file);
+  LCHECK(!capture.bar(true, 1000) && errno == EAGAIN);
+  LCHECK(capture.bar(true, 1000));
+  LCHECK(!capture.bar(false, 1000) && errno == EIO);
+  capture.stop();
+  LCHECK(!capture.bar(true, 10) && errno == ENOTCONN);
+  shutdown(pair[1], SHUT_RDWR);
+  close(pair[1]);
+  pthread_join(thread, NULL);
+  LCHECK(nbt_capture_band_rows(540) == 64);
+}
+
 struct TapSeen {
   pthread_mutex_t mutex;
   int states, copies, frames;
@@ -323,7 +410,8 @@ void test_car_profile() {
 int car_link_tests() {
   test_wifi();
   test_spp();
+  test_capture();
   test_tap();
   test_car_profile();
-  return 4;
+  return 5;
 }

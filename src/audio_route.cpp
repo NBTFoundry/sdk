@@ -381,7 +381,7 @@ int AudioRoute::run_audioconn(const char* path, char op, uint32_t conn_id, char*
 int AudioRoute::run(const char* path, char op, const uint32_t* args, int count, char* out_buf,
                     size_t out_size) {
   if (out_buf && out_size > 0) out_buf[0] = '\0';
-  if (!path || count < 1 || count > 2) return -1;
+  if (!path || count < 0 || count > 2) return -1;
   int pipefd[2] = {-1, -1};
   if (pipe(pipefd) != 0) return -1;
   (void)fcntl(pipefd[0], F_SETFD, FD_CLOEXEC);

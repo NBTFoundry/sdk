@@ -426,6 +426,15 @@ manager's `docs/tap-bridge.md`):
 - Copies the application is too slow to take are dropped by the manager.
 - `nbt/tap_wire.h`: the channel's codec (`src/readers/tap_wire.cpp`, READERS).
 
+## Car profile — `nbt/app/car_profile.hpp`
+
+`read_car_profile()` reads the car's CarPlay configuration, which the head
+unit writes from the vehicle coding on cars with CarPlay coded: its coding
+line, manufacturer, model, logo file and the coded CarPlay picture size. False
+on a car without one (CarPlay never coded). The make is best taken from the
+logo (`OEM_MINI.png`: a MINI keeps BMW as its manufacturer). No capability:
+nothing is asked of the manager.
+
 ## TLS client — `nbt/app/tls.hpp`, `libnbt-tls`
 
 A TLS 1.2 client over memory, for a protocol that carries TLS records over

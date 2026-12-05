@@ -12,6 +12,7 @@
 #include <sys/uio.h>
 #include <unistd.h>
 
+#include "nbt/app/car_profile.hpp"
 #include "nbt/app/spp.hpp"
 #include "nbt/app/tap.hpp"
 #include "nbt/app/wifi.hpp"
@@ -286,9 +287,43 @@ void test_tap() {
 
 }  // namespace
 
+/* The car's CarPlay configuration as the head unit writes it (a MINI). */
+void test_car_profile() {
+  static const char kIni[] =
+      "#Coded is: def,1180_480,touch_screen\r\n"
+      "[General]\n"
+      "  Manufacturer = BMW \n"
+      "Model=F56-NBTEvo-0719\n"
+      "OEMIconSet=Path:/opt/conn/data/carplay/OEM_MINI.png;Width:120;Height:120\n"
+      "[Screen]\n"
+      "Width=1180\n"
+      "Height=480\n"
+      "[Screen]\n"
+      "Width=900\n"
+      "[Other]\n"
+      "Manufacturer=Toyota\n";
+  nbt::app::CarProfile p;
+  nbt::app::parse_car_profile(kIni, sizeof(kIni) - 1, &p);
+  LCHECK(!strcmp(p.coding, "def,1180_480,touch_screen"));
+  LCHECK(!strcmp(p.manufacturer, "BMW") && !strcmp(p.model, "F56-NBTEvo-0719"));
+  LCHECK(!strcmp(p.logo, "OEM_MINI.png"));
+  LCHECK(p.width == 1180 && p.height == 480);
+  nbt::app::parse_car_profile("[Screen]\nWidth=99999\nHeight=x\n", 30, &p);
+  LCHECK(p.width == 0 && p.height == 0 && !p.manufacturer[0]);
+
+  char path[] = "/tmp/nbt-sdk-carplay-XXXXXX";
+  const int fd = mkstemp(path);
+  LCHECK(fd >= 0 && write(fd, kIni, sizeof(kIni) - 1) == static_cast<ssize_t>(sizeof(kIni) - 1));
+  close(fd);
+  LCHECK(nbt::app::read_car_profile(&p, path) && !strcmp(p.path, path) && p.width == 1180);
+  unlink(path);
+  LCHECK(!nbt::app::read_car_profile(&p, path) && !p.path[0] && !p.manufacturer[0]);
+}
+
 int car_link_tests() {
   test_wifi();
   test_spp();
   test_tap();
-  return 3;
+  test_car_profile();
+  return 4;
 }

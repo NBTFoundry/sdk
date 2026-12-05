@@ -62,7 +62,8 @@ class AudioRoute {
   static bool find_binary(char* out, size_t size);
   /* Runs `<path> -<op> 0x<arg>...` without LD_PRELOAD and waits for it, 5 s
    * at most: its exit status, or -1 (its output in `out_buf`). Two
-   * arguments ask for an audio focus, `<source> <sink>`, as the HMI does. */
+   * arguments ask for an audio focus, `<source> <sink>`, as the HMI does;
+   * none, as `-l`, lists the connections. */
   static int run(const char* path, char op, const uint32_t* args, int count, char* out_buf,
                  size_t out_size);
   /* The connection named in <data_dir>/audio-conn (one number, e.g. 0x9a), or

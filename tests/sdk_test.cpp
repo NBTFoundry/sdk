@@ -1048,6 +1048,16 @@ void test_audio_route() {
   fclose(lf);
   lbuf[lread] = '\0';
   CHECK(strcmp(lbuf, "-b 0xb8 ld=\n-r 0xb8 ld=\n-b 0xb8 ld=\n-r 0xb8 ld=\n") == 0);
+  /* No argument: the connections' list. */
+  char list_out[64];
+  CHECK(AudioRoute::run(script_path, 'l', NULL, 0, list_out, sizeof(list_out)) == 0);
+  lf = fopen(log_path, "r");
+  CHECK(lf != NULL);
+  const size_t lread2 = fread(lbuf, 1, sizeof(lbuf) - 1, lf);
+  fclose(lf);
+  lbuf[lread2] = '\0';
+  CHECK(strstr(lbuf, "\n-l ld=\n") != NULL);
+  CHECK(AudioRoute::run(script_path, 'l', NULL, 3, list_out, sizeof(list_out)) == -1);
 
   /* A missing audioconn binary fails configure() cleanly. */
   setenv("NBT_AUDIOCONN", "/nonexistent/audioconn_missing", 1);

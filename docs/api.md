@@ -363,7 +363,10 @@ signed policy names (declared `--bridge 1.19 --bridge-optional dsi
 Android phones on the head unit's USB in Android Open Accessory mode,
 through NBT Manager (declared `--bridge 1.19 --bridge-optional accessory`;
 the manager's `docs/accessory-bridge.md`). The manager switches phones with
-the application's identity and keeps iDrive's accessory driver away.
+the application's identity and keeps iDrive's accessory driver away. One
+process holds USB at a time: declared optional, the application starts without
+the channel while another holds it (`init()` fails: carry on without USB);
+declared with `--bridge-uses`, its start is refused.
 
 - `nbt::app::Accessory`, `init()` (from `NBT_ACCESSORY_FD`), then
   `hello(identity, timeout_ms)`: a session. Another `hello()` (or a new

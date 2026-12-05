@@ -384,6 +384,48 @@ the application's identity and keeps iDrive's accessory driver away.
   the manager's own, READERS).
 - Native programs only: modules and guests have no USB.
 
+## The car's Wi-Fi — `nbt/app/wifi.hpp`, bridge 1.21
+
+What a phone needs to join the car's Wi-Fi, read by NBT Manager (declared
+`--bridge 1.21 --bridge-optional wifi`; the manager's `docs/wifi-bridge.md`):
+
+- `nbt::app::Wifi`, `init()` (from `NBT_WIFI_FD`), then
+  `ask(NBT_WIFI_HOTSPOT or NBT_WIFI_DIRECT, &ap, timeout_ms)`: `nbt_wifi_ap`
+  with up or down, SSID, 0-2 passphrases (the second an older one the car
+  may still run), BSSID, IPv4 address and interface. An empty SSID or no
+  passphrase: the car keeps none the manager can read.
+- Fails with `ENOTCONN`, `EINVAL` or `ETIMEDOUT`. Clear `ap` after use.
+- `nbt/wifi_wire.h`: the channel's codec (`src/readers/wifi_wire.cpp`, the
+  manager's own, READERS).
+
+## Bluetooth serial links — `nbt/app/spp.hpp`, bridge 1.21
+
+The head unit's SPP links (`/dev/btspp0-7`), opened by NBT Manager, which
+hands over the open link (declared `--bridge 1.21 --bridge-optional spp`;
+the manager's `docs/spp-bridge.md`):
+
+- `nbt::app::Spp`, `init()` (from `NBT_SPP_FD`), then `list(timeout_ms)`:
+  bit n set for each link there now; `open(node, timeout_ms)`: the link's
+  descriptor, the caller's to read, write and close.
+- `open()` fails with `ENOENT` (no such link now), `EIO` (it did not open),
+  `EINVAL`, `ENOTCONN` or `ETIMEDOUT`.
+- `nbt/spp_wire.h`: the channel's codec (`src/readers/spp_wire.cpp`, READERS).
+
+## Copies of the car's network traffic — `nbt/app/tap.hpp`, bridge 1.21
+
+Copies of the UDP datagrams and TCP segments the signed policy names, as
+they pass the head unit; nothing is sent (declared `--bridge 1.21
+--bridge-optional tap --bridge-tap udp:30567@vlan73,tcp:30502@vlan73`; the
+manager's `docs/tap-bridge.md`):
+
+- `nbt::app::Tap`, `init(handlers)` (from `NBT_TAP_FD`): on Tap's thread,
+  `state(rule, on)` once per rule (off: the interface is missing or cannot
+  be watched), then `datagram(rule, source, port, body, size)` for a `udp`
+  rule's copies and `frame(rule, data, size)` (the Ethernet frame) for a
+  `tcp` rule's.
+- Copies the application is too slow to take are dropped by the manager.
+- `nbt/tap_wire.h`: the channel's codec (`src/readers/tap_wire.cpp`, READERS).
+
 ## TLS client — `nbt/app/tls.hpp`, `libnbt-tls`
 
 A TLS 1.2 client over memory, for a protocol that carries TLS records over

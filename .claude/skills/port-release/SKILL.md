@@ -29,6 +29,10 @@ Reference: nf-android-auto `.github/workflows/`, manager
    (https://github.com/NBTFoundry/nf-doom). Files installed next to the
    executable: `assets: <folder the build fills>` (port-package; a manager
    pin from 0.20.1).
+   App-owned icons need a pin with `tools/presentation.py` and the signing
+   checkout's `release/` files (Manager 0.27.2 or later). Use port-package to
+   validate the real payload and artwork before tagging. For changes to the
+   shared workflow itself, follow the manager-release skill's signing preflight.
 3. **GitHub settings**, same as the other nf-* repositories (`R=NBTFoundry/nf-<name>`):
    ```sh
    gh api -X PUT repos/$R/environments/release --input - <<'EOF'
@@ -87,10 +91,15 @@ Reference: nf-android-auto `.github/workflows/`, manager
    `release/notes/X.Y.Z.md`, committed and pushed (the manager's
    `release-notes` skill and `release/notes/README.md`: what changed for a car
    owner; the build fails without the file). Then tag `vX.Y.Z` on `main`,
-   push it; the user approves the sign job under the run's "Review
-   deployments"; the release gets `<id>-X.Y.Z.nbt` with the notes on top.
-   Tags are never moved or deleted.
+   push it; the sign job waits under "Review deployments". Apply existing
+   session authorization to approve signing when it explicitly covers the
+   gate; otherwise the user approves. The release gets `<id>-X.Y.Z.nbt`
+   with the notes on top. Pushed tags stay unchanged, including failed builds;
+   use a fresh version when a fix requires another commit.
 8. **The catalog:** add the app to `apps.json` in `NBTFoundry/NBTFoundry.github.io`
    (fields: its README), commit and push. The landing page and the phone
-   app's Apps tab list it at its first release (a `0.x` tag is a beta), two
-   minutes after the release run's `catalog` job.
+   app's Apps tab list it at its first release (a `0.x` tag is a beta), after
+   the release run's catalog rebuild has deployed.
+   Set `iconSource: "release/icon.png"`; app-catalog owns the direct repository
+   lookup and the community release case. Verify the published package and
+   catalog icon match the app's released source, along with their checksums.

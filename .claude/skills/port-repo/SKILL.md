@@ -1,6 +1,6 @@
 ---
 name: port-repo
-description: Create the nf-<name> repository of an application being ported to the NBT App SDK - GitHub repository, NBTFoundry fork when upstream needs changes, upstream as an SSH submodule, and the standard skeleton files.
+description: Create an nf-* application repository for the NBT App SDK, with its upstream source, app-owned artwork and standard skeleton. Use when starting a port repository.
 ---
 <!-- SPDX-License-Identifier: MPL-2.0 -->
 # Create the repository
@@ -29,6 +29,9 @@ Needs the answers from port-survey. Ask before creating anything on GitHub.
    - `.gitignore` (`build/`, `*.o`, `*.d`, `*.nbt`, `__pycache__/`, `*.pyc`) and `.clang-format`, copied;
    - `release/sdk.ref`: the SDK commit to build against, on the SDK's `main`
      (`git -C ../sdk rev-parse origin/main`); CI and releases read it.
+   - App artwork belongs under this repository's `release/`, with its licence;
+     package it with `--icon` and `--name` (port-package). Use the app-owned
+     artwork for the catalog as well.
 4. An SPDX line heads every file we write (`# SPDX-License-Identifier: MPL-2.0`;
    `<!-- ... -->` in Markdown, after any front matter).
 5. Commit ("Skeleton: <upstream> <tag> as a submodule") and push `main`.

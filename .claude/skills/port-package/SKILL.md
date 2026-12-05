@@ -1,6 +1,6 @@
 ---
 name: port-package
-description: Describe and sign an NBT application package (release/package.args for the manager's tools/package.py) - app id, bridge version and capabilities, settings, files policy, versions and sequences - and check it with nbt-verify. Use when packaging a ported app.
+description: Describe, sign and verify an NBT application package, including app-owned icons and display names. Use when packaging a port or changing its artwork, package arguments, capabilities or assets.
 ---
 <!-- SPDX-License-Identifier: MPL-2.0 -->
 # The package
@@ -23,9 +23,22 @@ show,controller
 status,live-settings,gamepad
 --setting
 <key>|<Label>|<default>|<choice>,<choice>
+--icon
+release/icon.png
+--name
+My app
 ```
 
 - `--app`: the lowercase id from port-survey; never changes.
+- Artwork lives in the app repository: `release/icon.png`, its editable
+  source when available, and `release/ICON-LICENSE.md`. `--icon` takes a
+  non-interlaced 256 x 256, 8-bit RGBA PNG of at most 128 KiB; `--name`
+  takes 1-64 printable ASCII characters without outer spaces. Paths are
+  relative to the repository root. The packager adds signed
+  `nbt/icon.png` and `nbt/name.txt` assets automatically; keep those reserved
+  paths out of other asset folders. The app's artwork follows updates and
+  rollback; missing artwork uses the letter fallback. Export and community
+  submission details: [app icon guide](https://github.com/NBTFoundry/community-apps/blob/main/docs/app-icons.md).
 - `--bridge`: the bridge version, 1.5 or newer (1.6 for `hold`, `car-data`,
   `net`; 1.7 for `runner`). The manager does not start an application
   declaring an older one than 1.5.
@@ -51,6 +64,8 @@ status,live-settings,gamepad
   required notices: when the version comes from the pin, generate that line
   and check it in `make test` (nf-android-auto's `tools/package_args.py`).
   A manager older than this format refuses such a package.
+  For generated package arguments, add artwork to their source file and
+  regenerate; retain the generator's stale-file check.
 - Files besides the executable (data, levels, sounds, a helper program):
   `--assets <folder>` on the `package.py` command line, not in
   `package.args` (CI passes the folder itself). They install in
@@ -77,3 +92,7 @@ make -C ../manager host        # builds nbt-verify, if missing
 
 The test key is the workspace's (`CLAUDE.md`); `nbt-verify` against
 `apps-public.pem` passes only for packages signed with it.
+Package the real release payload with its intended version and sequence before
+tagging: artwork adds asset metadata to the same 2,048-byte manifest. If it
+overflows, shorten descriptive text while retaining required notices and every
+capability declaration. The shared packager validates the PNG's pixels and CRCs.

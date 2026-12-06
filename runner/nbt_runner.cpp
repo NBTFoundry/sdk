@@ -158,6 +158,10 @@ void video_swap() {
   g_video->swap();
 }
 
+void video_swap_interval(int32_t interval) {
+  g_video->set_swap_interval(interval);
+}
+
 void video_close() {
   g_video->shutdown();
 }
@@ -272,6 +276,7 @@ int main(int argc, char** argv) {
   g_host.bridge_recv = bridge_recv;
   g_host.video_open = video_open;
   g_host.video_swap = video_swap;
+  g_host.video_swap_interval = video_swap_interval;
   g_host.video_close = video_close;
   g_host.video_poll_event = video_poll_event;
   g_host.gl_proc = gl_proc;

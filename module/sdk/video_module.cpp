@@ -57,6 +57,10 @@ void VideoEgl::swap() {
   if (ready_) nbt_host->video_swap();
 }
 
+void VideoEgl::set_swap_interval(int interval) {
+  if (ready_ && NBT_HAS(video_swap_interval)) nbt_host->video_swap_interval(interval ? 1 : 0);
+}
+
 void VideoEgl::shutdown() {
   if (!ready_) return;
   nbt_host->video_close();

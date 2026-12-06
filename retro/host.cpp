@@ -362,7 +362,9 @@ int run_frames(Host& h, uint64_t now) {
   }
   for (int n = 0; n < 2 && static_cast<double>(now) >= h.next_frame_ms; ++n) {
     if (h.sound && h.pcm.active() && h.audio.fill() > 2 * h.audio.target()) break;
-    h.video_on = draw_this_frame(h, now);
+    // Two frames due: the first would be drawn over before any swap shows it.
+    const bool covered = n == 0 && static_cast<double>(now) >= h.next_frame_ms + h.frame_ms;
+    h.video_on = draw_this_frame(h, now) && !covered;
     retro_run();
     if (h.video_on) ++drawn;
     ++h.frames_this_second;
@@ -417,6 +419,16 @@ int play(Host& h) {
     phone_poll(h, now);
     /* A new frame, or the menus, are drawn; a swap waits for the panel. */
     if (run_frames(h, now) || !h.loaded || h.menu_kind != kMenuClosed) {
+      // The next frame is due already: this swap does not wait for the display.
+      // Waiting costs a late frame a whole refresh more, and a game whose
+      // frames take a little longer than one refresh ran at two thirds of its
+      // speed (PCSX in the car, 0.3.2).
+      const bool late = h.loaded && h.menu_kind == kMenuClosed &&
+                        static_cast<double>(app::monotonic_ms()) >= h.next_frame_ms;
+      if (late != h.swap_now) {
+        h.video.set_swap_interval(late ? 0 : 1);
+        h.swap_now = late;
+      }
       draw(h, now);
     } else {
       usleep(1000);
@@ -459,6 +471,7 @@ Host::Host(const HostConfig& c)
       frameskip(0),
       skipped(0),
       video_on(true),
+      swap_now(false),
       frame_ms(1000.0 / 60.0),
       next_frame_ms(0),
       frames_this_second(0),

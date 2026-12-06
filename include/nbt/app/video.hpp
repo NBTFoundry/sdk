@@ -68,6 +68,11 @@ class VideoEgl {
    * the manager can bind the surface at once). */
   bool init(int surface_id, const VideoConfig* config = NULL);
   void swap();
+  /* Whether swap() waits for the display: 1 (from the start) or 0, for a frame
+   * that is already late (waiting would cost it a whole refresh more). Kept
+   * until changed; nothing happens where the runner or driver has no such
+   * choice. */
+  void set_swap_interval(int interval);
   void shutdown();
 
   /* The next host event; false when there is none (always on the head unit). */

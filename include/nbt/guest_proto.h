@@ -92,7 +92,8 @@ enum nbt_guest_op {
   NBT_GUEST_DIR_CLOSE,    /* a = dir */
   /* video, GL and audio (the arena: include/nbt/gl_stream.h) */
   NBT_GUEST_VIDEO_OPEN,   /* a = surface; reply: int32 width, height */
-  NBT_GUEST_VIDEO_SWAP,   /* a = GL command bytes to run first */
+  NBT_GUEST_VIDEO_SWAP,   /* a = GL command bytes to run first; b = 1: do not wait for the
+                             display (host ABI video_swap_interval 0; an older runner waits) */
   NBT_GUEST_VIDEO_CLOSE,
   NBT_GUEST_GL_RUN,       /* a = GL command bytes; results in the arena */
   NBT_GUEST_AUDIO_OPEN,   /* a = route wanted, b = preferred rate; reply: int32 rate, fragment */

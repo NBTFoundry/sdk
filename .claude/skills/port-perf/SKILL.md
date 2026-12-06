@@ -5,8 +5,9 @@ description: Make an application ported to the NBT App SDK run at full speed on 
 <!-- SPDX-License-Identifier: MPL-2.0 -->
 # Performance
 
-The head unit's ARMv7 CPU is shared with iDrive, and applications run at a
-lower priority (`sdk/docs/porting.md`, "The head unit"). Only the car gives
+The head unit's ARMv7 CPU is shared with iDrive: an application on screen
+runs at iDrive's priority (services two below), and is stopped while iDrive is
+shown. Only the car gives
 real numbers; the desktop and the VM find regressions and hot spots.
 
 Where each measure is valid:
@@ -16,6 +17,11 @@ Where each measure is valid:
 | Desktop host build | hot spots (`perf record`/`perf report` on `build/nbt-<name>-host`), allocation counts, relative change between two commits | absolute speed |
 | QNX 6.5 VM | that it runs; crash and hang behaviour | any timing: no GPU, emulated CPU |
 | Car | frame rate (the app's **Show FPS** setting), sound, CPU (`pidin` over SSH, if the user agrees) | |
+
+Frame rates without the driver: the runner logs `N frames presented in all`
+at the end of a run, and the log's `--- <time> started/exited` lines give its
+length. A swap waits for the display; a frame that is already late should not
+(`VideoEgl::set_swap_interval(0)`, libnbt-retro does it by itself).
 
 In the car (the user runs it, port-car-test writes the steps): one scene, the
 same game or level each time, for a minute; note the FPS shown, whether sound

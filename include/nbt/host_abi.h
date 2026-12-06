@@ -245,6 +245,10 @@ typedef struct nbt_host_v1 {
   /* The phone's last events (the file NBT_COMPANION_EVENTS names, whole):
    * bytes, 0 when there are none, -NBT_EBADF without a page. */
   int32_t (*companion_events)(char* buf, uint32_t len);
+  /* Video: whether video_swap waits for the display (1, as from the start) or
+   * returns at once (0), for a frame that is already late. Optional, as the
+   * phone page: without it every swap waits. */
+  void (*video_swap_interval)(int32_t interval);
 } nbt_host_v1;
 
 /* The single export of a module. argv[0] is the application's name. Returns

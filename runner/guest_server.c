@@ -66,6 +66,7 @@ static void ring_render(void* context, int16_t* out, int32_t frames) {
 static uint32_t g_frames;
 static GLenum g_first_gl_error = GL_NO_ERROR;
 
+static int g_swap_now; /* the guest's last swap did not wait for the display */
 static void frame_presented(void) {
   const GLenum e = nbtgl_fn.GetError ? nbtgl_fn.GetError() : GL_NO_ERROR;
   ++g_frames;
@@ -191,6 +192,7 @@ static void serve(const nbt_host_v1* H, int rcvid, int len) {
       if (NBT_HOST_HAS(H, video_open) && NBT_HOST_HAS(H, gl_proc)) {
         int32_t wh[2] = {0, 0};
         rep.result = H->video_open(req->a, &wh[0], &wh[1]);
+        g_swap_now = 0; /* a new window waits for the display */
         if (rep.result == 0 && !g_gl_loaded) {
           const int missing = nbtgl_load(H->gl_proc);
           if (missing) printf("runner: %d OpenGL ES entry points missing\n", missing);
@@ -205,6 +207,11 @@ static void serve(const nbt_host_v1* H, int rcvid, int len) {
       rep.result = nbtgl_run(g_arena, (uint32_t)req->a);
       if (rep.result < 0) printf("runner: malformed GL commands from the guest\n");
       if (req->op == NBT_GUEST_VIDEO_SWAP && rep.result == 0) {
+        const int now = req->b == 1;
+        if (now != g_swap_now && NBT_HOST_HAS(H, video_swap_interval)) {
+          H->video_swap_interval(now ? 0 : 1);
+          g_swap_now = now;
+        }
         H->video_swap();
         frame_presented();
       }

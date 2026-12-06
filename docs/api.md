@@ -166,6 +166,10 @@ context current, then shows a black frame so the manager can bind the surface.
 - Linux host: an X11 window (`config.host_title`, default size 1280×480).
   `poll_event()` reports key presses as `HostKey` values (printable ASCII
   lower-cased, or a named key), window resizes and the close button.
+- `swap()` waits for the display. `set_swap_interval(0)` makes it return at
+  once, for a frame that is already late (waiting costs it a whole refresh
+  more); `set_swap_interval(1)` waits again. An older NBT Manager's runner
+  always waits. libnbt-retro does this by itself.
 
 ## Video decoding — `nbt/app/video_decoder.hpp`
 

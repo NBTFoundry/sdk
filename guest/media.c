@@ -26,8 +26,10 @@ static int32_t g_video_open(int32_t surface_id, int32_t* width, int32_t* height)
   nbtgl_attach((volatile uint8_t*)guest_arena, gl_run);
   return 0;
 }
+static int32_t g_swap_now; /* 1: the next swaps do not wait for the display */
+static void g_video_swap_interval(int32_t interval) { g_swap_now = interval ? 0 : 1; }
 static void g_video_swap(void) {
-  if (guest_call(NBT_GUEST_VIDEO_SWAP, (int32_t)nbtgl_take(), 0, NULL, 0, NULL, 0) < 0) {
+  if (guest_call(NBT_GUEST_VIDEO_SWAP, (int32_t)nbtgl_take(), g_swap_now, NULL, 0, NULL, 0) < 0) {
     nbtgl_invalidate_state();
   }
 }
@@ -110,6 +112,7 @@ void guest_media_fill(nbt_host_v1* h) {
   h->video_swap = g_video_swap;
   h->video_close = g_video_close;
   h->video_poll_event = g_video_poll_event;
+  h->video_swap_interval = g_video_swap_interval;
   h->gl_proc = nbtgl_proc;
   h->audio_open = g_audio_open;
   h->audio_close = g_audio_close;

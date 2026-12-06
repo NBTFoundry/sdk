@@ -34,6 +34,10 @@ static int32_t video_open(int32_t surface, int32_t* w, int32_t* h) {
 static void video_swap(void) {
   if (++rec.frames == 1 || rec.frames % 100 == 0) report("swap");
 }
+static void video_swap_interval(int32_t interval) {
+  printf("fake-gl: swap interval %d\n", (int)interval);
+  fflush(stdout);
+}
 static void video_close(void) { report("closed"); }
 
 static GLuint GL_APIENTRY f_create(void) { return ++rec.next_name; }
@@ -91,6 +95,7 @@ static void* gl_proc(const char* name) {
 void runner_fake_gl(nbt_host_v1* host) {
   host->video_open = video_open;
   host->video_swap = video_swap;
+  host->video_swap_interval = video_swap_interval;
   host->video_close = video_close;
   host->gl_proc = gl_proc;
 }

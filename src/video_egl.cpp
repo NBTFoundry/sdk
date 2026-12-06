@@ -209,6 +209,10 @@ void VideoEgl::swap() {
   }
 }
 
+void VideoEgl::set_swap_interval(int interval) {
+  if (ready_ && dpy_ != EGL_NO_DISPLAY) eglSwapInterval(dpy_, interval ? 1 : 0);
+}
+
 void VideoEgl::shutdown() {
   ready_ = false;
 #ifdef __QNXNTO__

@@ -91,6 +91,7 @@ struct Host {
   int frameskip;    /* 0 off, -1 auto, n: draw one frame in n + 1 */
   unsigned skipped; /* frames not drawn in a row */
   bool video_on;    /* the frame running is drawn (GET_AUDIO_VIDEO_ENABLE) */
+  bool swap_now;    /* swaps do not wait for the display: the next frame is due */
   double frame_ms, next_frame_ms;
   unsigned frames_this_second, fps;
   uint64_t fps_since_ms;

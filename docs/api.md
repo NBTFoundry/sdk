@@ -624,6 +624,25 @@ answer `GET_CORE_OPTIONS_VERSION`. Software rendering only.
 
 ## Helpers
 
+- `nbt/app/completion.hpp`: `Completion`, a one-shot signal for worker completion.
+  Check `valid()` before starting a worker. The worker calls `complete()` after
+  its last use of shared resources; `wait(timeout_ms)` returns `kCompleted`,
+  `kTimeout` or `kError`. Waits use one `CLOCK_MONOTONIC` deadline, including
+  across spurious wakeups. `wait(0)` checks without blocking. Completion persists
+  for later waits and wakes all current waiters. Supported in native programs
+  and modules.
+
+  ```cpp
+  nbt::app::Completion finished; // owned alongside the worker's state
+  // Worker: finished.complete(); return NULL;
+  // Owner, after asking the worker to stop:
+  if (finished.wait(1200) == nbt::app::Completion::kCompleted)
+    pthread_join(worker, NULL);
+  ```
+
+  A timeout or error leaves the worker running: keep the completion and its
+  shared resources alive. Cancellation, joining and any process-exit fallback
+  belong to the caller. Destroy the completion only after all users have stopped.
 - `nbt/app/clock.hpp`: `monotonic_ms()`.
 - `nbt/app/parse.hpp`: `parse_int`, `parse_int_range`, `parse_bool`.
 - `nbt/app/bridge.hpp`: `bridge_cap_has`, `bridge_status_sanitize`,

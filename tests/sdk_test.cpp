@@ -27,6 +27,7 @@
 #include "nbt/app/bridge.hpp"
 #include "nbt/app/child.hpp"
 #include "nbt/app/clock.hpp"
+#include "nbt/app/completion.hpp"
 #include "nbt/app/input_mixer.hpp"
 #include "nbt/app/car_data.hpp"
 #include "nbt/app/companion.hpp"
@@ -2997,7 +2998,28 @@ int video_tests(); /* tests/video_test.cpp */
 int accessory_tests(); /* tests/accessory_test.cpp */
 int car_link_tests(); /* tests/car_link_test.cpp */
 
+static void* completion_waiter(void* arg) {
+  nbt::app::Completion* c = static_cast<nbt::app::Completion*>(arg);
+  CHECK(c->wait(1000) == nbt::app::Completion::kCompleted);
+  return NULL;
+}
+
+static void test_completion() {
+  nbt::app::Completion c;
+  CHECK(c.valid());
+  CHECK(c.wait(0) == nbt::app::Completion::kTimeout);
+  pthread_t a, b;
+  CHECK(pthread_create(&a, NULL, completion_waiter, &c) == 0);
+  CHECK(pthread_create(&b, NULL, completion_waiter, &c) == 0);
+  c.complete();
+  CHECK(pthread_join(a, NULL) == 0);
+  CHECK(pthread_join(b, NULL) == 0);
+  CHECK(c.wait(0) == nbt::app::Completion::kCompleted);
+  g_tests_run++;
+}
+
 int main() {
+  test_completion();
   g_tests_run += video_tests();
   g_tests_run += accessory_tests();
   g_tests_run += car_link_tests();

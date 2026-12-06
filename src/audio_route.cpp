@@ -518,12 +518,29 @@ void AudioRoute::release(const char* path, uint32_t conn, bool for_good) {
   const int rc = run_audioconn(path, 'r', conn, out, sizeof(out));
   trim_output(out);
   if (for_good) {
-    note_route(conn, false);  // kept for a refresh: the build that follows stays hidden too
     log_debug("audio route 0x%x released rc=%d %s", static_cast<unsigned>(conn), rc, out);
   } else {
     log_info("audio route 0x%x released to build it again (rc=%d)", static_cast<unsigned>(conn), rc);
   }
   build_again(path, conn, again, again_count);
+  if (for_good) {
+    // The note outlives the source built again: while it holds, the manager
+    // keeps iDrive from reading that the source left and came back, which it
+    // counts as a new source, switching to its screen (car, manager 0.31.2:
+    // the manager closed half a second after the build). Kept for a refresh:
+    // the build that follows stays hidden too.
+    for (unsigned waited = 0; again_count && waited <= kTableWaitMs; waited += kTablePollMs) {
+      uint16_t now[kTableRows];
+      const int n = read_table(table, now, kTableRows);
+      size_t back = 0;
+      for (size_t i = 0; n >= 0 && i < again_count; ++i) {
+        back += has_row(now, static_cast<size_t>(n), again[i]) ? 1u : 0u;
+      }
+      if (back == again_count) break;
+      sleep_ms(kTablePollMs);
+    }
+    note_route(conn, false);
+  }
   pthread_mutex_lock(&mu_);
   built_ = false;
 }

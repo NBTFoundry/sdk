@@ -51,5 +51,6 @@ Rules:
   (scene, setting, FPS) in the memory note and in the commit message.
 - Never trade correctness for speed silently: a default that drops frames or
   sound is the user's decision.
-- NEON and unaligned memory access stay off until the car session says they
-  are safe (`sdk/docs/native-apps.md`, "The car session").
+- NEON works in the car: `-mfpu=neon` for the code that uses it. A NEON load
+  or store at an address that is not a multiple of its element size faults
+  (`SIGBUS`), in the VM too. Unaligned memory access stays off.

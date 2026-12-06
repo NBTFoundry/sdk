@@ -11,7 +11,8 @@ namespace frontend {
 
 /* Stereo S16 frames from an application's loop (an emulator's frame at a
  * time) to AudioPcm's playback thread, at another rate: linear resampling
- * from the source rate to the device's, with the ratio nudged (at most
+ * (in integers: the head unit's floating point is slow) from the source
+ * rate to the device's, with the ratio nudged (at most
  * 0.5%) to keep the queue near its target, so the two clocks never drift
  * apart. An empty queue plays silence; a full one drops what does not fit.
  * The target grows by a quarter each time the queue ran empty
@@ -57,8 +58,8 @@ class AudioQueue {
   bool flowing_, dry_;
   size_t dry_frames_, pause_frames_;
   unsigned late_;
-  double step_;  /* source frames per device frame */
-  double phase_; /* position between the first two queued frames */
+  double step_;    /* source frames per device frame */
+  uint64_t phase_; /* position between the first two queued frames, in 1/2^32 */
   uint64_t dropped_, starved_;
 };
 

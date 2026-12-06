@@ -82,7 +82,9 @@ Overlay::Overlay()
       saved_depth_(GL_FALSE),
       saved_scissor_(GL_FALSE),
       saved_cull_(GL_FALSE),
-      begun_(false) {
+      begun_(false),
+      entered_(false),
+      restore_(true) {
   memset(saved_viewport_, 0, sizeof(saved_viewport_));
   memset(saved_enabled_, 0, sizeof(saved_enabled_));
 }
@@ -172,27 +174,36 @@ int Overlay::scale_for(int window_h) {
 void Overlay::begin(int window_w, int window_h) {
   if (!program_ || begun_) return;
   begun_ = true;
+  entered_ = false;
   window_w_ = window_w;
   window_h_ = window_h;
   quads_ = 0;
-  glGetIntegerv(GL_CURRENT_PROGRAM, &saved_program_);
-  glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &saved_buffer_);
-  glGetIntegerv(GL_ACTIVE_TEXTURE, &saved_active_);
-  glActiveTexture(GL_TEXTURE0);
-  glGetIntegerv(GL_TEXTURE_BINDING_2D, &saved_texture_);
-  glGetIntegerv(GL_VIEWPORT, saved_viewport_);
-  glGetIntegerv(GL_BLEND_SRC_RGB, &saved_src_rgb_);
-  glGetIntegerv(GL_BLEND_DST_RGB, &saved_dst_rgb_);
-  glGetIntegerv(GL_BLEND_SRC_ALPHA, &saved_src_alpha_);
-  glGetIntegerv(GL_BLEND_DST_ALPHA, &saved_dst_alpha_);
-  saved_blend_ = glIsEnabled(GL_BLEND);
-  saved_depth_ = glIsEnabled(GL_DEPTH_TEST);
-  saved_scissor_ = glIsEnabled(GL_SCISSOR_TEST);
-  saved_cull_ = glIsEnabled(GL_CULL_FACE);
-  for (GLuint i = 0; i < 3; ++i) {
-    glGetVertexAttribiv(i, GL_VERTEX_ATTRIB_ARRAY_ENABLED, &saved_enabled_[i]);
+}
+
+/* The state is read and set at the first thing drawn: a frame with no text
+ * costs no OpenGL call (each query is a round trip for a guest). */
+void Overlay::enter() {
+  entered_ = true;
+  if (restore_) {
+    glGetIntegerv(GL_CURRENT_PROGRAM, &saved_program_);
+    glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &saved_buffer_);
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &saved_active_);
+    glActiveTexture(GL_TEXTURE0);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &saved_texture_);
+    glGetIntegerv(GL_VIEWPORT, saved_viewport_);
+    glGetIntegerv(GL_BLEND_SRC_RGB, &saved_src_rgb_);
+    glGetIntegerv(GL_BLEND_DST_RGB, &saved_dst_rgb_);
+    glGetIntegerv(GL_BLEND_SRC_ALPHA, &saved_src_alpha_);
+    glGetIntegerv(GL_BLEND_DST_ALPHA, &saved_dst_alpha_);
+    saved_blend_ = glIsEnabled(GL_BLEND);
+    saved_depth_ = glIsEnabled(GL_DEPTH_TEST);
+    saved_scissor_ = glIsEnabled(GL_SCISSOR_TEST);
+    saved_cull_ = glIsEnabled(GL_CULL_FACE);
+    for (GLuint i = 0; i < 3; ++i) {
+      glGetVertexAttribiv(i, GL_VERTEX_ATTRIB_ARRAY_ENABLED, &saved_enabled_[i]);
+    }
   }
-  glViewport(0, 0, window_w, window_h);
+  glViewport(0, 0, window_w_, window_h_);
   glEnable(GL_BLEND);
   glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
   glDisable(GL_DEPTH_TEST);
@@ -240,6 +251,7 @@ void Overlay::text(int x, int y, int scale, const char* text, uint32_t rgba) {
 
 void Overlay::flush() {
   if (!quads_) return;
+  if (!entered_) enter();
   glUseProgram(program_);
   glActiveTexture(GL_TEXTURE0);
   glBindTexture(GL_TEXTURE_2D, texture_);
@@ -266,6 +278,12 @@ void Overlay::end() {
   if (!begun_) return;
   flush();
   begun_ = false;
+  if (!entered_) return;
+  if (!restore_) { /* the caller sets its own state; only ours is put away */
+    for (GLuint i = 0; i < 3; ++i) glDisableVertexAttribArray(i);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    return;
+  }
   for (GLuint i = 0; i < 3; ++i) {
     if (saved_enabled_[i]) {
       glEnableVertexAttribArray(i);

@@ -155,4 +155,5 @@ Applications and the runner are built and shipped apart: a payload keeps working
   - one GL thread;
   - `glGetUniform*v` is not streamed;
   - an indexed draw from a bound element buffer must take all its vertex data from buffers.
-- **Defaults the car session decides:** NEON (`-mfpu=neon`) and unaligned access.
+- **Default the car session decides:** unaligned access.
+- **NEON** works in the car (`-mfpu=neon` for the code that uses it). Its loads and stores fault at an address that is not a multiple of the element size, as in the VM. The SDK uses it in `frontend/pixel_convert.cpp`.

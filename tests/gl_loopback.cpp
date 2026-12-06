@@ -116,6 +116,21 @@ Scene draw(bool stream) {
       run(nbtgl_take());
     }
   }
+  if (stream) {
+    /* Nothing drawn: no call at all. A caller that sets its own state
+     * (set_restore(false)): no query either. Both leave the picture alone. */
+    const int before = runs;
+    overlay.begin(kWidth, kHeight);
+    overlay.end();
+    CHECK(runs == before && nbtgl_take() == 0);
+    overlay.set_restore(false);
+    overlay.begin(kWidth, kHeight);
+    overlay.box(20, 20, 100, 40, 0x00ff00ffu);
+    overlay.end();
+    CHECK(runs == before);
+    overlay.set_restore(true);
+    run(nbtgl_take());
+  }
   nbtgl_fn.Finish();
   Scene s;
   s.frame = read_pixel(kWidth / 2, kHeight / 2);

@@ -172,10 +172,11 @@ void RETRO_CALLCONV video_refresh(const void* data, unsigned width, unsigned hei
 }
 
 void RETRO_CALLCONV audio_sample(int16_t left, int16_t right) {
-  if (g_host && g_host->sound && g_host->pcm.active()) {
-    const int16_t lr[2] = {left, right};
-    g_host->audio.push(lr, 1);
-  }
+  Host* h = g_host;
+  if (!h) return;
+  h->samples[2 * h->sample_count] = left;
+  h->samples[2 * h->sample_count + 1] = right;
+  if (++h->sample_count == sizeof(h->samples) / sizeof(h->samples[0]) / 2) flush_samples(*h);
 }
 
 size_t RETRO_CALLCONV audio_sample_batch(const int16_t* data, size_t frames) {
@@ -203,6 +204,11 @@ int16_t RETRO_CALLCONV input_state(unsigned port, unsigned device, unsigned inde
 }
 
 }  // namespace
+
+void flush_samples(Host& h) {
+  if (h.sample_count && h.sound && h.pcm.active()) h.audio.push(h.samples, h.sample_count);
+  h.sample_count = 0;
+}
 
 Host* host() {
   return g_host;

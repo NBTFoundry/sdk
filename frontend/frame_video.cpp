@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "nbt/app/log.hpp"
+#include "nbt/frontend/pixel_convert.hpp"
 
 namespace nbt {
 namespace frontend {
@@ -20,35 +21,35 @@ const char kVertex[] =
     "  gl_Position = vec4(a_position, 0.0, 1.0);\n"
     "}\n";
 
-/* Sharp: each texel keeps its colour across its middle and blends only over
+/* One program per filter and byte order, each with only its own work: the
+ * head unit's GPU runs this for every pixel of the window, every frame.
+ * Sharp: each texel keeps its colour across its middle and blends only over
  * the last output pixel at its edges (bilinear on moved coordinates). */
-const char kFragment[] =
+const char kHead[] =
     "#ifdef GL_FRAGMENT_PRECISION_HIGH\n"
     "precision highp float;\n"
     "#else\n"
     "precision mediump float;\n"
     "#endif\n"
     "varying vec2 v_uv;\n"
-    "uniform sampler2D u_texture;\n"
+    "uniform sampler2D u_texture;\n";
+const char kSharpUv[] =
     "uniform vec2 u_size;\n"
     "uniform vec2 u_scale;\n"
-    "uniform float u_swizzle;\n"
-    "uniform float u_sharp;\n"
     "void main() {\n"
-    "  vec2 uv = v_uv;\n"
-    "  if (u_sharp > 0.5) {\n"
-    "    vec2 texel = v_uv * u_size;\n"
-    "    vec2 f = fract(texel) - 0.5;\n"
-    "    vec2 range = 0.5 - 0.5 / u_scale;\n"
-    "    uv = (floor(texel) + (f - clamp(f, -range, range)) * u_scale + 0.5) / u_size;\n"
-    "  }\n"
-    "  vec4 c = texture2D(u_texture, uv);\n"
-    "  gl_FragColor = vec4(u_swizzle > 0.5 ? c.bgr : c.rgb, 1.0);\n"
-    "}\n";
+    "  vec2 texel = v_uv * u_size;\n"
+    "  vec2 f = fract(texel) - 0.5;\n"
+    "  vec2 range = 0.5 - 0.5 / u_scale;\n"
+    "  vec2 uv = (floor(texel) + (f - clamp(f, -range, range)) * u_scale + 0.5) / u_size;\n";
+const char kPlainUv[] =
+    "void main() {\n"
+    "  vec2 uv = v_uv;\n";
+const char kRgb[] = "  gl_FragColor = vec4(texture2D(u_texture, uv).rgb, 1.0);\n}\n";
+const char kBgr[] = "  gl_FragColor = vec4(texture2D(u_texture, uv).bgr, 1.0);\n}\n";
 
-GLuint compile(GLenum type, const char* source) {
+GLuint compile(GLenum type, const char* const* sources, GLsizei count) {
   const GLuint shader = glCreateShader(type);
-  glShaderSource(shader, 1, &source, NULL);
+  glShaderSource(shader, count, sources, NULL);
   glCompileShader(shader);
   GLint ok = 0;
   glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
@@ -65,56 +66,60 @@ GLuint compile(GLenum type, const char* source) {
 }  // namespace
 
 FrameVideo::FrameVideo()
-    : program_(0),
-      texture_(0),
+    : texture_(0),
       buffer_(0),
-      position_(-1),
-      uv_(-1),
-      sampler_(-1),
-      size_(-1),
-      scale_(-1),
-      swizzle_(-1),
-      sharp_(-1),
       width_(0),
       height_(0),
       texture_w_(0),
       texture_h_(0),
       texture_format_(kRgb565),
-      staging_(NULL) {}
+      texture_filter_(-1),
+      staging_(NULL) {
+  memset(programs_, 0, sizeof(programs_));
+}
 
 FrameVideo::~FrameVideo() {
   free(staging_);
 }
 
-bool FrameVideo::init() {
-  const GLuint vs = compile(GL_VERTEX_SHADER, kVertex);
-  const GLuint fs = compile(GL_FRAGMENT_SHADER, kFragment);
-  staging_ = static_cast<unsigned char*>(malloc(kMaxWidth * kMaxHeight * 4));
-  if (!vs || !fs || !staging_) {
-    if (vs) glDeleteShader(vs);
-    if (fs) glDeleteShader(fs);
-    return false;
-  }
-  program_ = glCreateProgram();
-  glAttachShader(program_, vs);
-  glAttachShader(program_, fs);
-  glLinkProgram(program_);
-  glDeleteShader(vs);
-  glDeleteShader(fs);
+/* The program for a filter and byte order, built at its first use. */
+FrameVideo::Program* FrameVideo::program(bool sharp, bool bgr) {
+  Program& p = programs_[(sharp ? 2 : 0) + (bgr ? 1 : 0)];
+  if (p.id || p.failed) return p.id ? &p : NULL;
+  const char* vertex[] = {kVertex};
+  const char* fragment[] = {kHead, sharp ? kSharpUv : kPlainUv, bgr ? kBgr : kRgb};
+  const GLuint vs = compile(GL_VERTEX_SHADER, vertex, 1);
+  const GLuint fs = vs ? compile(GL_FRAGMENT_SHADER, fragment, 3) : 0;
   GLint ok = 0;
-  glGetProgramiv(program_, GL_LINK_STATUS, &ok);
-  if (!ok) {
-    glDeleteProgram(program_);
-    program_ = 0;
-    return false;
+  if (vs && fs) {
+    p.id = glCreateProgram();
+    glAttachShader(p.id, vs);
+    glAttachShader(p.id, fs);
+    glBindAttribLocation(p.id, kPosition, "a_position");
+    glBindAttribLocation(p.id, kUv, "a_uv");
+    glLinkProgram(p.id);
+    glGetProgramiv(p.id, GL_LINK_STATUS, &ok);
   }
-  position_ = glGetAttribLocation(program_, "a_position");
-  uv_ = glGetAttribLocation(program_, "a_uv");
-  sampler_ = glGetUniformLocation(program_, "u_texture");
-  size_ = glGetUniformLocation(program_, "u_size");
-  scale_ = glGetUniformLocation(program_, "u_scale");
-  swizzle_ = glGetUniformLocation(program_, "u_swizzle");
-  sharp_ = glGetUniformLocation(program_, "u_sharp");
+  if (vs) glDeleteShader(vs);
+  if (fs) glDeleteShader(fs);
+  if (!ok) {
+    if (p.id) glDeleteProgram(p.id);
+    p.id = 0;
+    p.failed = true;
+    return NULL;
+  }
+  p.size = sharp ? glGetUniformLocation(p.id, "u_size") : -1;
+  p.scale = sharp ? glGetUniformLocation(p.id, "u_scale") : -1;
+  p.width = p.height = 0;
+  p.sx = p.sy = 0.0f;
+  glUseProgram(p.id);
+  glUniform1i(glGetUniformLocation(p.id, "u_texture"), 0); /* kept by the program */
+  return &p;
+}
+
+bool FrameVideo::init() {
+  staging_ = static_cast<unsigned char*>(malloc(kMaxWidth * kMaxHeight * 4));
+  if (!staging_ || !program(false, false)) return false;
   glGenTextures(1, &texture_);
   glGenBuffers(1, &buffer_);
   /* Two triangles over the target rectangle (bottom left, bottom right, top
@@ -134,8 +139,12 @@ bool FrameVideo::init() {
 void FrameVideo::shutdown() {
   if (texture_) glDeleteTextures(1, &texture_);
   if (buffer_) glDeleteBuffers(1, &buffer_);
-  if (program_) glDeleteProgram(program_);
-  texture_ = buffer_ = program_ = 0;
+  for (size_t i = 0; i < sizeof(programs_) / sizeof(programs_[0]); ++i) {
+    if (programs_[i].id) glDeleteProgram(programs_[i].id);
+  }
+  memset(programs_, 0, sizeof(programs_));
+  texture_ = buffer_ = 0;
+  texture_filter_ = -1;
   width_ = height_ = texture_w_ = texture_h_ = 0;
   free(staging_);
   staging_ = NULL;
@@ -143,7 +152,7 @@ void FrameVideo::shutdown() {
 
 bool FrameVideo::upload(const void* pixels, int width, int height, size_t pitch,
                         PixelFormat format) {
-  if (!program_ || !pixels || width <= 0 || height <= 0 || width > kMaxWidth ||
+  if (!texture_ || !pixels || width <= 0 || height <= 0 || width > kMaxWidth ||
       height > kMaxHeight) {
     return false;
   }
@@ -152,15 +161,11 @@ bool FrameVideo::upload(const void* pixels, int width, int height, size_t pitch,
   if (pitch < row) return false;
   const unsigned char* src = static_cast<const unsigned char*>(pixels);
   const void* data = pixels;
-  if (format == k0rgb1555) { /* to RGB565: G widened to 6 bits */
+  if (format == k0rgb1555) { /* to RGB565 */
     uint16_t* out = reinterpret_cast<uint16_t*>(staging_);
-    for (int y = 0; y < height; ++y) {
-      const uint16_t* in = reinterpret_cast<const uint16_t*>(src + y * pitch);
-      for (int x = 0; x < width; ++x) {
-        const unsigned v = in[x], g = (v >> 5) & 31u;
-        *out++ =
-            static_cast<uint16_t>(((v >> 10) & 31u) << 11 | (g << 1 | g >> 4) << 5 | (v & 31u));
-      }
+    for (int y = 0; y < height; ++y, out += width) {
+      rgb1555_to_565(reinterpret_cast<const uint16_t*>(src + y * pitch), out,
+                     static_cast<size_t>(width));
     }
     data = staging_;
   } else if (pitch != row) { /* GLES2 has no row length: pack the rows */
@@ -179,6 +184,7 @@ bool FrameVideo::upload(const void* pixels, int width, int height, size_t pitch,
     texture_w_ = width;
     texture_h_ = height;
     texture_format_ = stored;
+    texture_filter_ = -1;
   } else {
     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, wide ? GL_RGBA : GL_RGB,
                     wide ? GL_UNSIGNED_BYTE : GL_UNSIGNED_SHORT_5_6_5, data);
@@ -227,36 +233,49 @@ void FrameVideo::draw(int window_w, int window_h, const FrameOptions& options, i
   glDisable(GL_CULL_FACE);
   glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
   glClear(GL_COLOR_BUFFER_BIT);
-  if (program_ && width_ && height_) {
+  const bool sharp = options.filter == kFilterSharp;
+  Program* p = texture_ && width_ && height_ ? program(sharp, texture_format_ == kXrgb8888) : NULL;
+  if (!p && sharp && texture_ && width_) p = program(false, texture_format_ == kXrgb8888);
+  if (p) {
     place(window_w, window_h, width_, height_, options, &rx, &ry, &rw, &rh);
     glViewport(rx, ry, rw, rh);
-    glUseProgram(program_);
+    glUseProgram(p->id);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, texture_);
     const GLint filter = options.filter == kFilterNearest ? GL_NEAREST : GL_LINEAR;
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
-    glUniform1i(sampler_, 0);
-    glUniform2f(size_, static_cast<GLfloat>(width_), static_cast<GLfloat>(height_));
-    /* Output pixels per texel along the texture's axes: turned on its side,
-     * its rows run across the screen's height. */
-    const unsigned turns = options.rotation & 3u;
-    const int across = turns & 1u ? rh : rw, down = turns & 1u ? rw : rh;
-    const GLfloat sx = static_cast<GLfloat>(across) / width_,
-                  sy = static_cast<GLfloat>(down) / height_;
-    glUniform2f(scale_, sx > 1.0f ? sx : 1.0f, sy > 1.0f ? sy : 1.0f);
-    glUniform1f(swizzle_, texture_format_ == kXrgb8888 ? 1.0f : 0.0f);
-    glUniform1f(sharp_, options.filter == kFilterSharp ? 1.0f : 0.0f);
+    if (filter != texture_filter_) { /* kept by the texture */
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
+      texture_filter_ = filter;
+    }
+    if (p->size >= 0) {
+      /* Output pixels per texel along the texture's axes: turned on its side,
+       * its rows run across the screen's height. Sent when they change. */
+      const unsigned side = options.rotation & 1u;
+      const int across = side ? rh : rw, down = side ? rw : rh;
+      GLfloat sx = static_cast<GLfloat>(across) / width_, sy = static_cast<GLfloat>(down) / height_;
+      sx = sx > 1.0f ? sx : 1.0f;
+      sy = sy > 1.0f ? sy : 1.0f;
+      if (p->width != width_ || p->height != height_) {
+        glUniform2f(p->size, static_cast<GLfloat>(width_), static_cast<GLfloat>(height_));
+        p->width = width_;
+        p->height = height_;
+      }
+      if (p->sx != sx || p->sy != sy) {
+        glUniform2f(p->scale, sx, sy);
+        p->sx = sx;
+        p->sy = sy;
+      }
+    }
     glBindBuffer(GL_ARRAY_BUFFER, buffer_);
-    glEnableVertexAttribArray(static_cast<GLuint>(position_));
-    glEnableVertexAttribArray(static_cast<GLuint>(uv_));
-    glVertexAttribPointer(static_cast<GLuint>(position_), 2, GL_FLOAT, GL_FALSE,
-                          4 * sizeof(GLfloat), 0);
-    glVertexAttribPointer(static_cast<GLuint>(uv_), 2, GL_FLOAT, GL_FALSE, 4 * sizeof(GLfloat),
+    glEnableVertexAttribArray(kPosition);
+    glEnableVertexAttribArray(kUv);
+    glVertexAttribPointer(kPosition, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(GLfloat), 0);
+    glVertexAttribPointer(kUv, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(GLfloat),
                           reinterpret_cast<const void*>(2 * sizeof(GLfloat)));
-    glDrawArrays(GL_TRIANGLE_STRIP, static_cast<GLint>(turns * 4), 4);
-    glDisableVertexAttribArray(static_cast<GLuint>(position_));
-    glDisableVertexAttribArray(static_cast<GLuint>(uv_));
+    glDrawArrays(GL_TRIANGLE_STRIP, static_cast<GLint>((options.rotation & 3u) * 4), 4);
+    glDisableVertexAttribArray(kPosition);
+    glDisableVertexAttribArray(kUv);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
     glViewport(0, 0, window_w, window_h);
   }

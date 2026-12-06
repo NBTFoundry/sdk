@@ -17,11 +17,13 @@ namespace app {
 namespace {
 
 bool g_show_pending = false;
+bool g_polled = false; // the runner was asked since the last consume_show_requested()
 
 uint32_t poll_events() {
   if (!NBT_HAS(app_poll)) return 0;
   const uint32_t ev = nbt_host->app_poll();
   if (ev & NBT_APP_EV_SHOW) g_show_pending = true;
+  g_polled = true;
   return ev;
 }
 
@@ -88,6 +90,7 @@ void Lifecycle::tick(uint64_t now_ms, const char* status_text, bool* settings_ch
   if (!NBT_HAS(app_tick)) return;
   const uint32_t ev = nbt_host->app_tick(status_fd_ >= 0 ? status_text : NULL);
   if (ev & NBT_APP_EV_SHOW) g_show_pending = true;
+  g_polled = true;
   if (ev & NBT_APP_EV_SETTINGS) reload_settings(settings_changed);
 }
 
@@ -96,7 +99,10 @@ bool Lifecycle::stopping() const {
 }
 
 bool Lifecycle::consume_show_requested() {
-  poll_events();
+  // A loop asks stopping() then this: one question to the runner answers
+  // both (for a guest each is a message there and back).
+  if (!g_polled) poll_events();
+  g_polled = false;
   if (!g_show_pending) return false;
   g_show_pending = false;
   return true;

@@ -15,6 +15,7 @@
 #include "nbt/frontend/frame_video.hpp"
 #include "nbt/frontend/hints.hpp"
 #include "nbt/frontend/menu.hpp"
+#include "nbt/frontend/pixel_convert.hpp"
 #include "nbt/frontend/pad_profiles.hpp"
 #include "nbt/frontend/save_file.hpp"
 #include "nbt/retro/core_options.hpp"
@@ -525,7 +526,26 @@ void test_menu_and_placement() {
 
 }  // namespace
 
+/* Every 15-bit colour, at each position of a NEON step and past its end. */
+void test_pixel_convert() {
+  static uint16_t in[65536 + 16], out[65536 + 16];
+  for (unsigned i = 0; i < 65536 + 16; ++i) in[i] = static_cast<uint16_t>(i * 40503u >> 3);
+  for (size_t start = 0; start < 9; ++start) {
+    const size_t count = 65536 + 7 - start;
+    memset(out, 0xa5, sizeof(out));
+    nbt::frontend::rgb1555_to_565(in + start, out + start, count);
+    bool same = out[start + count] == 0xa5a5; /* nothing past the end */
+    for (size_t i = 0; i < count; ++i) {
+      const unsigned v = in[start + i], g = (v >> 5) & 31u;
+      const unsigned want = ((v >> 10) & 31u) << 11 | (g << 1 | g >> 4) << 5 | (v & 31u);
+      same = same && out[start + i] == want;
+    }
+    CHECK(same);
+  }
+}
+
 int main() {
+  test_pixel_convert();
   test_audio_queue();
   test_pad_mapper();
   test_hints();

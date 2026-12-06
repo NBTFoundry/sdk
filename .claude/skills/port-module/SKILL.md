@@ -75,8 +75,9 @@ indexed draw from a bound element buffer takes all its vertex data from
 buffers. Code that needs any of these: port-sdk-gap, or a native QNX program
 built with the NBT toolchain's QNX target (port-build), never the QNX SDP.
 
-Defaults until the car session settles them: aligned accesses
-(`NBT_MOD_UNALIGNED=0`; the VM faults on unaligned ones), no NEON, ARM state.
+Defaults: aligned accesses (`NBT_MOD_UNALIGNED=0`; the VM faults on unaligned
+ones), ARM state, no NEON unless the code that uses it is built with
+`-mfpu=neon` (it works in the car).
 
 Check: `make module` (or `guest`) links and passes its check; the VM run
 passes; the package installs on the car (port-car-test, a manager kit with

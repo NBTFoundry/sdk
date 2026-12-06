@@ -216,6 +216,11 @@ $(eval $(call qnx_lib,nbt-frontend,$(FRONTEND_SRC)))
 $(eval $(call qnx_lib,nbt-retro,$(RETRO_SRC)))
 $(eval $(call qnx_lib,nbt-tls,$(TLS_SRC)))
 
+# NEON, where a source has it (the head unit's CPU: docs/native-apps.md); the
+# same sources build without it for the host.
+NEON_SRC := frontend/pixel_convert.cpp
+$(call objs,qnx,$(NEON_SRC)): QNX_CXXFLAGS += -mfpu=neon
+
 # mbedTLS's own sources: its configuration, its include directory, its
 # warnings left alone.
 TLS_TEST_SRC := tests/tls_test.cpp tests/tls_peer.cpp
@@ -257,7 +262,8 @@ $(FAKE_A2I): tests/fake_a2i_client.cpp include/nbt/app/audio_a2i.hpp $(call stam
 	@mkdir -p $(dir $@)
 	$(CXX) $(INC) $(HOST_CXXFLAGS) -fPIC -shared -fvisibility=hidden $< -o $@
 
-$(UNIT_TEST): $(OBJ_DIR)/host/tests/sdk_test.o $(OBJ_DIR)/host/tests/video_test.o \
+$(UNIT_TEST): $(addprefix $(OBJ_DIR)/host/tests/,sdk_test.o sdk_test_audio.o sdk_test_bridge.o sdk_test_mix.o) \
+		$(OBJ_DIR)/host/tests/video_test.o \
 		$(OBJ_DIR)/host/tests/accessory_test.o $(OBJ_DIR)/host/tests/car_link_test.o $(HOST_LIBS)
 	$(CXX) $^ $(LDFLAGS) $(HOST_LDLIBS) -o $@
 
@@ -285,7 +291,8 @@ $(RETRO_APP): $(OBJ_DIR)/host/tests/retro_app.o $(OBJ_DIR)/host/tests/fake_core.
 		$(call front_libs,host) $(HOST_LIBS)
 	$(CXX) $^ $(LDFLAGS) $(HOST_LDLIBS) -o $@
 
-$(UNIT_ASAN): $(OBJ_DIR)/asan/tests/sdk_test.o $(OBJ_DIR)/asan/tests/video_test.o \
+$(UNIT_ASAN): $(addprefix $(OBJ_DIR)/asan/tests/,sdk_test.o sdk_test_audio.o sdk_test_bridge.o sdk_test_mix.o) \
+		$(OBJ_DIR)/asan/tests/video_test.o \
 		$(OBJ_DIR)/asan/tests/accessory_test.o $(OBJ_DIR)/asan/tests/car_link_test.o $(ASAN_LIBS)
 	$(CXX) $(ASAN_FLAGS) $^ $(LDFLAGS) $(HOST_LDLIBS) -o $@
 

@@ -87,6 +87,7 @@ void apply_settings(Host& h) {
     h.pcm.set_route_wanted(sound);
   }
   h.options.apply(s);
+  h.screen_dirty = true;
 }
 
 /* A core with several discs (and the calls to change them): the pause menu
@@ -126,6 +127,7 @@ void open_pause(Host& h) {
   h.mapper.release_all();
   h.menu_input.reset();
   h.audio.clear();
+  h.screen_dirty = true;
   h.menu_kind = kMenuPause;
   h.menu.open(h.title);
   h.menu.add("Resume");
@@ -184,6 +186,7 @@ void open_games(Host& h) {
   h.mapper.release_all();
   h.menu_input.reset();
   h.audio.clear();
+  h.screen_dirty = true;
   h.files.load(h.lifecycle.files_dir(),
                h.config.extensions ? h.config.extensions : h.extension_list, h.config.folder_mains);
   h.menu_kind = kMenuGames;
@@ -257,6 +260,7 @@ void pause_choice(Host& h, uint64_t now) {
 void menu_keys(Host& h, uint64_t now) {
   for (frontend::MenuKey key; (key = h.menu_input.next(now)) != frontend::kMenuNone;) {
     const frontend::Menu::Result r = h.menu.key(key);
+    h.screen_dirty = true;
     if (r == frontend::Menu::kClosed) { /* back: to the game, or the list stays */
       if (h.loaded) {
         h.menu_kind = kMenuClosed;
@@ -285,6 +289,7 @@ void input(Host& h, uint64_t now) {
   app::HostEvent ev;
   while (h.video.poll_event(&ev)) {
     if (ev.type == app::HostEvent::kClose) h.quit = true;
+    h.screen_dirty = true; /* a key, or the window changed */
     if (ev.type != app::HostEvent::kKeyDown && ev.type != app::HostEvent::kKeyUp) continue;
     const bool down = ev.type == app::HostEvent::kKeyDown;
     if (h.menu_kind != kMenuClosed) {
@@ -328,6 +333,18 @@ void draw(Host& h, uint64_t now) {
   }
   h.overlay.end();
   h.video.swap();
+  h.screen_dirty = false;
+  h.drawn_ms = now;
+}
+
+/* Whether the menus are drawn again: something they show changed, a notice
+ * ran out, or half a second passed. */
+bool menus_due(Host& h, uint64_t now) {
+  if (h.notice[0] && now >= h.notice_until_ms) {
+    h.notice[0] = '\0';
+    h.screen_dirty = true;
+  }
+  return h.screen_dirty || now - h.drawn_ms >= 500;
 }
 
 /* Whether the frame about to run is drawn: a fixed frame skip draws one in
@@ -366,6 +383,7 @@ int run_frames(Host& h, uint64_t now) {
     const bool covered = n == 0 && static_cast<double>(now) >= h.next_frame_ms + h.frame_ms;
     h.video_on = draw_this_frame(h, now) && !covered;
     retro_run();
+    flush_samples(h);
     if (h.video_on) ++drawn;
     ++h.frames_this_second;
     h.next_frame_ms += h.frame_ms;
@@ -392,6 +410,7 @@ int play(Host& h) {
     app::log_info("video unavailable");
     return 1;
   }
+  h.overlay.set_restore(false); /* the frame sets all its state at each draw */
   apply_settings(h);
   h.pcm.open(48000, &frontend::AudioQueue::render_callback, &h.audio, h.sound);
   app::log_stage("core");
@@ -417,8 +436,10 @@ int play(Host& h) {
     const uint64_t now = app::monotonic_ms();
     input(h, now);
     phone_poll(h, now);
-    /* A new frame, or the menus, are drawn; a swap waits for the panel. */
-    if (run_frames(h, now) || !h.loaded || h.menu_kind != kMenuClosed) {
+    /* A new frame, or the menus when they changed, are drawn; a swap waits
+     * for the panel. */
+    const bool menus = !h.loaded || h.menu_kind != kMenuClosed;
+    if (run_frames(h, now) || (menus && menus_due(h, now))) {
       // The next frame is due already: this swap does not wait for the display.
       // Waiting costs a late frame a whole refresh more, and a game whose
       // frames take a little longer than one refresh ran at two thirds of its
@@ -430,8 +451,11 @@ int play(Host& h) {
         h.swap_now = late;
       }
       draw(h, now);
-    } else {
-      usleep(1000);
+    } else if (!menus) {
+      // Nothing due: asleep until the next frame, not woken every millisecond
+      // to read the controls again (a sleep ends up to a tick late).
+      const double left = h.next_frame_ms - static_cast<double>(app::monotonic_ms());
+      usleep(left >= 3.0 ? static_cast<useconds_t>((left - 2.0) * 1000.0) : 1000);
     }
     bool changed = false;
     char status[25];
@@ -440,9 +464,9 @@ int play(Host& h) {
     if (dot) *dot = '\0';
     h.lifecycle.tick(now, status, &changed);
     if (changed) apply_settings(h);
-    (void)h.lifecycle.consume_show_requested();
+    if (h.lifecycle.consume_show_requested()) h.screen_dirty = true;
     phone_show(h, now);
-    if (!h.loaded || h.menu_kind != kMenuClosed) usleep(8000);
+    if (menus) usleep(8000);
   }
   unload_game(h);
   retro_deinit();
@@ -478,6 +502,9 @@ Host::Host(const HostConfig& c)
       fps(0),
       fps_since_ms(0),
       notice_until_ms(0),
+      sample_count(0),
+      screen_dirty(true),
+      drawn_ms(0),
       quit(false),
       phone_window(0),
       phone_shown_ms(0),

@@ -37,6 +37,7 @@ void notice(Host& h, uint64_t now_ms, const char* fmt, ...) {
   vsnprintf(h.notice, sizeof(h.notice), fmt, ap);
   va_end(ap);
   h.notice_until_ms = now_ms + 3000;
+  h.screen_dirty = true;
   app::log_info("%s", h.notice);
 }
 

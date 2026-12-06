@@ -50,7 +50,7 @@ MOD_OBJ := $(OBJ_DIR)/mod
 MOD_CFLAGS := $(MODULE_CFLAGS) $(INC) -std=gnu99
 MOD_CXXFLAGS := $(MODULE_CXXFLAGS) $(INC) -std=c++11 -fno-exceptions -fno-rtti
 MOD_PLATFORM_SRC := src/lifecycle.cpp src/video_qnx.cpp src/video_egl.cpp src/audio_pcm.cpp src/audio_a2i.cpp \
-	src/child.cpp src/diag_channel.cpp src/audio_mix.cpp src/audio_voice.cpp src/companion_port.cpp \
+	src/child.cpp src/diag_channel.cpp src/audio_mix.cpp src/audio_mix_client.cpp src/audio_voice.cpp src/companion_port.cpp \
 	src/video_decoder.cpp src/video_mdev.cpp src/video_mmr.cpp src/video_renderer.cpp \
 	src/readers/mic_input.cpp src/readers/mic_wire.cpp src/someip.cpp src/dsi.cpp \
 	src/accessory.cpp src/accessory_link.cpp src/accessory_reader.cpp \
@@ -67,6 +67,8 @@ $(MOD_OBJ)/%.o: %.cpp $(MODULE_RUNTIME_LIBS) $(call stamp,module)
 $(MOD_OBJ)/%.o: %.c $(MODULE_LIBC) $(call stamp,module)
 	@mkdir -p $(dir $@)
 	$(NBT_MOD_CC) $(MOD_CFLAGS) -MMD -MP -c $< -o $@
+
+$(call objs,mod,$(NEON_SRC)): MOD_CXXFLAGS += -mfpu=neon
 
 $(MOD_GL_C): tools/gen_gl_table.py tools/glregistry.py third_party/OpenGL-Registry/xml/gl.xml
 	@mkdir -p $(dir $@)

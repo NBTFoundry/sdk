@@ -94,7 +94,7 @@ void phone_poll(Host& h, uint64_t now) {
   app::Companion::Event ev;
   while (h.phone.available() && h.phone.next(&ev)) {
     app::log_info("phone: %s %s", ev.id, ev.value);
-    h.phone_dirty = true;
+    h.phone_dirty = h.screen_dirty = true;
     unsigned first = 0;
     size_t row = 0;
     if (!strcmp(ev.id, "games")) {

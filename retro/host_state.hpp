@@ -82,6 +82,11 @@ struct Host {
   frontend::SaveWriter saves; /* battery saves and states, written off the main loop */
   unsigned slot;
 
+  /* A core that gives its sound a frame at a time (audio_sample): kept
+   * here and queued in runs, not one lock per frame. */
+  int16_t samples[2 * 256];
+  size_t sample_count;
+
   /* The front end. */
   const char* start_game; /* --game: a file to start instead of the list */
   MenuKind menu_kind;
@@ -97,6 +102,10 @@ struct Host {
   uint64_t fps_since_ms;
   char notice[96];
   uint64_t notice_until_ms;
+  /* The menus are drawn when what they show changed (and now and then):
+   * a list nobody touches costs the GPU nothing. */
+  bool screen_dirty;
+  uint64_t drawn_ms;
   bool quit;
 
   /* The page in the phone app: the game list's window shown there. */
@@ -125,6 +134,8 @@ void save_sram(Host& h, bool force);
 bool save_state(Host& h);
 bool load_state(Host& h);
 void notice(Host& h, uint64_t now_ms, const char* fmt, ...);
+/* environment.cpp: queues what audio_sample kept. */
+void flush_samples(Host& h);
 /* The data folder's sub-folder `name`, created when absent: "<data>/<name>". */
 bool data_path(const Host& h, const char* name, const char* file, char* out, size_t size);
 /* The frame's display aspect: the application's, else the core's geometry's. */

@@ -39,7 +39,7 @@ class FrameVideo {
   /* With the context current. */
   bool init();
   void shutdown();
-  bool ready() const { return program_ != 0; }
+  bool ready() const { return texture_ != 0; }
 
   /* A frame of `width` x `height` pixels, `pitch` bytes per row; false when
    * it is larger than kMaxWidth x kMaxHeight. */
@@ -58,10 +58,21 @@ class FrameVideo {
   FrameVideo(const FrameVideo&);
   FrameVideo& operator=(const FrameVideo&);
 
-  GLuint program_, texture_, buffer_;
-  GLint position_, uv_, sampler_, size_, scale_, swizzle_, sharp_;
+  enum { kPosition = 0, kUv = 1 }; /* attribute locations, in every program */
+  struct Program {
+    GLuint id;
+    bool failed;
+    GLint size, scale;  /* uniforms of the sharp filter; -1 without it */
+    int width, height;  /* what they hold */
+    GLfloat sx, sy;
+  };
+  Program* program(bool sharp, bool bgr);
+
+  Program programs_[4]; /* by filter (plain, sharp) and byte order (RGB, BGR) */
+  GLuint texture_, buffer_;
   int width_, height_, texture_w_, texture_h_;
   PixelFormat texture_format_;
+  GLint texture_filter_; /* the texture's filter, -1 not set yet */
   unsigned char* staging_; /* rows packed tightly for upload */
 };
 

@@ -54,6 +54,7 @@ vm-test: $(RUNNER_PROBE_QNX) $(NBT_RUNNER) $(PROBE_MODULE) $(PROBE_GUEST) $(SMOK
 		$(call vm_background,$(VM_FAKE) nbt-runner --nbt-payload /proc/boot/car-probe.guest,40) \
 		-x 'settings gen=0 speed=fast' -x 'runner: guest exited status=0' -x '$(VM_GL_RECORD)' \
 		-x 'audio: tone kept up +ok' -x 'neon: d16-d31 preserved +ok' \
+		-x 'pixels: 1555 to 565 +ok' \
 		-x 'companion smoke-module event go' -x 'companion smoke-module published rows from 20' \
 		-x 'companion smoke-guest event go' -x 'companion smoke-guest published rows from 20' \
 		$^

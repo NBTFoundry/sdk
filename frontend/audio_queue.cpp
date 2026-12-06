@@ -34,7 +34,7 @@ AudioQueue::AudioQueue()
       pause_frames_(0),
       late_(0),
       step_(1.0),
-      phase_(0.0),
+      phase_(0),
       dropped_(0),
       starved_(0) {
   pthread_mutex_init(&mutex_, NULL);
@@ -64,7 +64,7 @@ void AudioQueue::configure(double source_rate, int device_rate, unsigned latency
   dry_frames_ = 0;
   late_ = 0;
   read_ = count_ = 0;
-  phase_ = 0.0;
+  phase_ = 0;
   dropped_ = starved_ = 0;
 }
 
@@ -74,11 +74,10 @@ size_t AudioQueue::push(const int16_t* lr, size_t frames) {
   const size_t room = kCapacity - count_;
   const size_t kept = frames < room ? frames : room;
   dropped_ += frames - kept;
-  for (size_t i = 0; i < kept; ++i) {
-    const size_t at = (read_ + count_ + i) % kCapacity;
-    buffer_[2 * at] = lr[2 * i];
-    buffer_[2 * at + 1] = lr[2 * i + 1];
-  }
+  const size_t at = (read_ + count_) % kCapacity;
+  const size_t first = kept < kCapacity - at ? kept : kCapacity - at; /* up to the end */
+  memcpy(&buffer_[2 * at], lr, first * 2 * sizeof(int16_t));
+  memcpy(&buffer_[0], lr + 2 * first, (kept - first) * 2 * sizeof(int16_t));
   count_ += kept;
   return kept;
 }
@@ -98,7 +97,8 @@ void AudioQueue::render(int16_t* out, int frames) {
   double adjust = target_ ? (static_cast<double>(count_) - target_) / target_ * kMaxAdjust : 0.0;
   if (adjust > kMaxAdjust) adjust = kMaxAdjust;
   if (adjust < -kMaxAdjust) adjust = -kMaxAdjust;
-  const double step = step_ * (1.0 + adjust);
+  /* The step and the position as 32.32 fixed point; the blend in 15 bits. */
+  const uint64_t step = static_cast<uint64_t>(step_ * (1.0 + adjust) * 4294967296.0);
   for (int i = 0; i < frames; ++i) {
     if (count_ < 2) {
       out[2 * i] = out[2 * i + 1] = 0;
@@ -110,17 +110,18 @@ void AudioQueue::render(int16_t* out, int frames) {
       ++dry_frames_;
       continue;
     }
-    const size_t a = read_, b = (read_ + 1) % kCapacity;
-    for (int c = 0; c < 2; ++c) {
-      const double first = buffer_[2 * a + c], second = buffer_[2 * b + c];
-      out[2 * i + c] = static_cast<int16_t>(first + (second - first) * phase_);
-    }
+    const int16_t* a = &buffer_[2 * read_];
+    const int16_t* b = &buffer_[2 * ((read_ + 1) % kCapacity)];
+    /* Past the second frame only after the queue ran down to one: held there. */
+    const int32_t blend = phase_ >> 32 ? 32767 : static_cast<int32_t>(phase_ >> 17);
+    out[2 * i] = static_cast<int16_t>(a[0] + (b[0] - a[0]) * blend / 32768);
+    out[2 * i + 1] = static_cast<int16_t>(a[1] + (b[1] - a[1]) * blend / 32768);
     phase_ += step;
-    while (phase_ >= 1.0 && count_ >= 2) {
-      phase_ -= 1.0;
-      read_ = (read_ + 1) % kCapacity;
-      --count_;
-    }
+    const uint64_t whole = phase_ >> 32;
+    const size_t taken = whole < count_ - 1 ? static_cast<size_t>(whole) : count_ - 1;
+    phase_ -= static_cast<uint64_t>(taken) << 32;
+    read_ = (read_ + taken) % kCapacity;
+    count_ -= taken;
   }
 }
 
@@ -146,7 +147,7 @@ uint64_t AudioQueue::starved() const {
 void AudioQueue::clear() {
   Lock lock(&mutex_);
   read_ = count_ = 0;
-  phase_ = 0.0;
+  phase_ = 0;
   flowing_ = dry_ = false; /* a pause, not late frames */
   dry_frames_ = 0;
 }

@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "check.h"
+#include "nbt/frontend/pixel_convert.hpp"
 
 namespace {
 
@@ -178,9 +179,29 @@ void check_threads() {
   check("c++: steady_clock sleep", ms >= 15 && ms < 2000);
 }
 
+// The SDK's NEON row conversion, from and to addresses that are even but
+// not a multiple of eight or sixteen (the head unit faults on a misaligned
+// NEON access, as the VM does).
+void check_pixels() {
+  static uint16_t in[2 + 259], out[2 + 259 + 1];
+  bool same = true;
+  for (unsigned start = 0; start < 3; ++start) {
+    for (unsigned i = 0; i < 259; ++i) in[start + i] = static_cast<uint16_t>((i * 40503u + start) >> 1);
+    out[start + 259] = 0xa5a5;
+    nbt::frontend::rgb1555_to_565(in + start, out + start, 259);
+    for (unsigned i = 0; i < 259; ++i) {
+      const unsigned v = in[start + i], g = (v >> 5) & 31u;
+      same = same && out[start + i] == (((v >> 10) & 31u) << 11 | (g << 1 | g >> 4) << 5 | (v & 31u));
+    }
+    same = same && out[start + 259] == 0xa5a5;
+  }
+  check("pixels: 1555 to 565", same);
+}
+
 }  // namespace
 
 extern "C" void probe_cxx(void) {
+  check_pixels();
   check("c++: static constructors", global_ctor_value == 77);
   check_exceptions();
   check_library();

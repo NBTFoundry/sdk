@@ -15,7 +15,7 @@ namespace frontend {
  * its own; begin() saves the state it changes and end() restores it (program,
  * array buffer, texture 0, blending, depth, scissor and culling, viewport, and
  * whether attributes 0-2 are enabled; their pointers are left as it set them).
- * Colours are 0xRRGGBBAA. */
+ * Both happen only in a frame that draws something. Colours are 0xRRGGBBAA. */
 class Overlay {
  public:
   enum { kGlyph = 8, kMaxQuads = 2048 };
@@ -25,6 +25,12 @@ class Overlay {
   bool init();
   void shutdown();
   bool ready() const { return program_ != 0; }
+
+  /* false: for a caller that sets all its state before each of its draws.
+   * The state is then neither read nor put back (attributes 0-2 end disabled,
+   * no array buffer bound, blending on); reading it costs a guest a round
+   * trip per value. */
+  void set_restore(bool restore) { restore_ = restore; }
 
   void begin(int window_w, int window_h);
   void box(int x, int y, int w, int h, uint32_t rgba);
@@ -42,6 +48,7 @@ class Overlay {
 
   void quad(float x0, float y0, float x1, float y1, int glyph, uint32_t rgba);
   void flush();
+  void enter();
 
   GLuint program_, texture_, buffer_;
   GLint position_, uv_, color_, sampler_, window_;
@@ -53,7 +60,7 @@ class Overlay {
   GLint saved_src_rgb_, saved_dst_rgb_, saved_src_alpha_, saved_dst_alpha_;
   GLboolean saved_blend_, saved_depth_, saved_scissor_, saved_cull_;
   GLint saved_enabled_[3];
-  bool begun_;
+  bool begun_, entered_, restore_;
 };
 
 }  // namespace frontend

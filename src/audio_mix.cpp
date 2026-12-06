@@ -90,6 +90,7 @@ enum {
   kPushTarget = 2048,
   kSocketBuffer = 4096,
   kIdleCloseMs = 3000,
+  kMixGreetTimeoutMs = 400,
 };
 
 const MixLevel kLevels[kMixLevels] = {{2, 3}, {3, 4}, {6, 8}, {10, 16}};
@@ -122,14 +123,32 @@ class Mixer {
         grown_saved_(0),
         stalls_seen_(0),
         stall_count_(0),
+        next_open_try_ms_(0),
         capture_path_(NULL),
         capture_(NULL),
-        capture_stop_(false) {
+        capture_stop_(false),
+        output_started_(false),
+        output_stop_(false),
+        want_open_(false),
+        want_route_(false),
+        want_level_(0),
+        want_open_seq_(0),
+        want_reopen_seq_(0),
+        output_open_(false),
+        output_busy_(false),
+        open_route_(false),
+        open_level_(0),
+        open_seq_(0),
+        open_reopen_seq_(0),
+        new_client_(false) {
     pthread_mutex_init(&mutex_, NULL);
+    pthread_mutex_init(&output_mu_, NULL);
+    pthread_cond_init(&output_cond_, NULL);
     memset(clients_, 0, sizeof(clients_));
     wake_[0] = wake_[1] = -1;
   }
   ~Mixer() {
+    stop_output_worker();
     prompter_.stop();
     mic_.stop();
     for (Client*& c : clients_) drop(c);
@@ -138,6 +157,8 @@ class Mixer {
     for (int fd : wake_) {
       if (fd >= 0) close(fd);
     }
+    pthread_cond_destroy(&output_cond_);
+    pthread_mutex_destroy(&output_mu_);
     pthread_mutex_destroy(&mutex_);
   }
 
@@ -165,6 +186,10 @@ class Mixer {
       close(listener);
       return 1;
     }
+    if (!capture_ && !start_output_worker()) {
+      close(listener);
+      return 1;
+    }
     audio_thread_priority();  // asks and reads on the output's time
     state_ = mix_state_load();
     level_ = state_.level;
@@ -187,7 +212,7 @@ class Mixer {
         }
       }
       // Nothing to play: the listener and the holds wake it.
-      const int ready = poll(fds, count, device_open_ || connected() ? 100 : 1000);
+      const int ready = poll(fds, count, output_active() || connected() ? 100 : 1000);
       if (ready < 0 && errno != EINTR) break;
       for (nfds_t i = 0; ready > 0 && i < count; ++i) {
         if (!fds[i].revents) continue;
@@ -211,10 +236,15 @@ class Mixer {
         }
       }
       tell_prompts();
-      update_output(anyone || prompter_.in_mix(), now - quiet_since);
+      if (new_client_) {
+        next_open_try_ms_ = 0;
+        new_client_ = false;
+      }
+      update_output(anyone || prompter_.in_mix(), now, now - quiet_since);
       ask();
       if (ending_ || now - alone_since >= idle_ms) break;
     }
+    stop_output_worker();
     close(listener);
     if (ending_) {
       log_info("mixer: asked to end");
@@ -351,6 +381,7 @@ class Mixer {
       c->target = kPullFrags * kMixFragFrames;
       c->have = 0;
       pthread_mutex_unlock(&mutex_);
+      new_client_ = true;
       return;
     }
     const size_t want =
@@ -495,11 +526,105 @@ class Mixer {
     }
   }
 
+  bool start_output_worker() {
+    pthread_mutex_lock(&output_mu_);
+    output_stop_ = false;
+    const bool ok = pthread_create(&output_thread_, NULL, &Mixer::output_entry, this) == 0;
+    output_started_ = ok;
+    pthread_mutex_unlock(&output_mu_);
+    return ok;
+  }
+
+  void stop_output_worker() {
+    pthread_mutex_lock(&output_mu_);
+    const bool join = output_started_;
+    output_stop_ = true;
+    want_open_ = false;
+    pthread_cond_signal(&output_cond_);
+    pthread_mutex_unlock(&output_mu_);
+    if (join) {
+      pthread_join(output_thread_, NULL);
+      pthread_mutex_lock(&output_mu_);
+      output_started_ = false;
+      pthread_mutex_unlock(&output_mu_);
+    }
+  }
+
+  bool output_active() {
+    if (capture_) return device_open_;
+    pthread_mutex_lock(&output_mu_);
+    const bool active = output_open_ || want_open_ || output_busy_;
+    pthread_mutex_unlock(&output_mu_);
+    return active;
+  }
+
+  static void* output_entry(void* self) {
+    static_cast<Mixer*>(self)->output_loop();
+    return NULL;
+  }
+
+  void output_loop() {
+    pthread_mutex_lock(&output_mu_);
+    for (;;) {
+      const bool stop = output_stop_;
+      const bool close_now =
+          output_open_ && (stop || !want_open_ || open_reopen_seq_ != want_reopen_seq_);
+      const bool reopen =
+          output_open_ && !stop && want_open_ && open_reopen_seq_ != want_reopen_seq_;
+      const bool open_now = !output_open_ && !stop && want_open_ && open_seq_ != want_open_seq_;
+      const bool set_route = output_open_ && !stop && want_open_ &&
+                             open_reopen_seq_ == want_reopen_seq_ && open_route_ != want_route_;
+      if (!close_now && !open_now && !set_route) {
+        if (stop) break;
+        pthread_cond_wait(&output_cond_, &output_mu_);
+        continue;
+      }
+      const int level = want_level_;
+      const bool route = want_route_;
+      const unsigned seq = want_open_seq_;
+      const unsigned rseq = want_reopen_seq_;
+      output_busy_ = true;
+      pthread_mutex_unlock(&output_mu_);
+
+      bool opened = output_open_;
+      if (close_now) {
+        out_.close();
+        opened = false;
+        if (reopen) {
+          opened = open_output(level, route);
+          if (!opened) log_info("mixer: no audio output");
+        }
+      } else if (open_now) {
+        opened = open_output(level, route);
+        if (!opened) log_info("mixer: no audio output");
+      } else if (set_route) {
+        out_.set_route_wanted(route);
+      }
+
+      pthread_mutex_lock(&output_mu_);
+      output_busy_ = false;
+      output_open_ = opened;
+      if (open_now || reopen) {
+        open_level_ = level;
+        open_route_ = route;
+        open_seq_ = seq;
+        open_reopen_seq_ = rseq;
+        if (!opened && want_open_seq_ == seq) want_open_ = false;
+      } else if (set_route) {
+        open_route_ = route;
+      }
+      const char byte = 1;
+      if (wake_[1] >= 0 && write(wake_[1], &byte, 1) < 0) {
+        // full: the loop is already due to wake
+      }
+    }
+    pthread_mutex_unlock(&output_mu_);
+  }
+
   // The device opens with the first client and closes kIdleCloseMs after the last.
-  void update_output(bool anyone, uint64_t alone_ms) {
+  void update_output(bool anyone, uint64_t now, uint64_t alone_ms) {
     bool route = prompter_.in_mix();
     for (const Client* c : clients_) route = route || (c && c->greeted && c->route);
-    if (device_open_ && !capture_) watch_stalls(route);
     pthread_mutex_lock(&mutex_);
     const unsigned grown = grown_;
     pthread_mutex_unlock(&mutex_);
@@ -509,23 +634,58 @@ class Mixer {
       mix_state_save(state_);
       log_info("mixer: a client's queue made longer (%u so far)", state_.grown);
     }
-    if (anyone && !device_open_) {
-      device_open_ = capture_ ? start_capture() : open_output(route);
-      route_ = route;
-      if (!device_open_) log_info("mixer: no audio output");
-    } else if (device_open_ && !anyone && alone_ms >= kIdleCloseMs) {
-      close_output();
-    } else if (device_open_ && !capture_ && route != route_) {
-      out_.set_route_wanted(route);
-      route_ = route;
+    if (capture_) {
+      if (anyone && !device_open_) {
+        device_open_ = start_capture();
+        route_ = route;
+        if (!device_open_) log_info("mixer: no audio output");
+      } else if (device_open_ && !anyone && alone_ms >= kIdleCloseMs) {
+        close_output();
+      }
+      return;
     }
+    pthread_mutex_lock(&output_mu_);
+    const bool settled = output_open_ && !output_busy_ && open_reopen_seq_ == want_reopen_seq_;
+    pthread_mutex_unlock(&output_mu_);
+    const bool step = settled && watch_stalls();
+    pthread_mutex_lock(&output_mu_);
+    bool wake_worker = false;
+    if (step) {
+      want_open_ = true;
+      want_route_ = route;
+      want_level_ = level_;
+      ++want_reopen_seq_;
+      wake_worker = true;
+    }
+    if (anyone) {
+      if (!want_open_) {
+        if (output_open_ || (!output_busy_ && now >= next_open_try_ms_)) {
+          want_open_ = true;
+          want_route_ = route;
+          want_level_ = level_;
+          ++want_open_seq_;
+          next_open_try_ms_ = now + 1000;
+          wake_worker = true;
+        }
+      } else if (want_route_ != route) {
+        want_route_ = route;
+        wake_worker = true;
+      }
+    } else if ((want_open_ || output_open_) && alone_ms >= kIdleCloseMs) {
+      if (want_open_) {
+        want_open_ = false;
+        wake_worker = true;
+      }
+    }
+    if (wake_worker) pthread_cond_signal(&output_cond_);
+    pthread_mutex_unlock(&output_mu_);
   }
 
-  bool open_output(bool route) {
-    const MixLevel level = mix_level(level_);
+  bool open_output(int level, bool route) {
+    const MixLevel cfg = mix_level(level);
     out_.set_fragment_frames(kMixFragFrames);
-    out_.set_buffer_frags(level.frags);
-    out_.set_a2i_buffers(level.a2i_buffers);
+    out_.set_buffer_frags(cfg.frags);
+    out_.set_a2i_buffers(cfg.a2i_buffers);
     stalls_seen_ = 0;
     stall_count_ = 0;
     return out_.open(kMixRate, &Mixer::render_entry, this, route);
@@ -534,9 +694,9 @@ class Mixer {
   // The output played kMixStallsToStep gaps within kMixStallWindowMs: it
   // queues too little for this car now. The next level, kept in the state
   // file, at the price of a moment's silence while the output opens again.
-  void watch_stalls(bool route) {
+  bool watch_stalls() {
     const unsigned stalls = out_.stalls();
-    if (stalls == stalls_seen_) return;
+    if (stalls == stalls_seen_) return false;
     const uint64_t now = monotonic_ms();
     for (; stalls_seen_ != stalls; ++stalls_seen_) {
       stall_ms_[stall_count_ % kMixStallsToStep] = now;
@@ -548,11 +708,11 @@ class Mixer {
     if (step) state_.level = ++level_;
     mix_state_save(state_);
     log_info("mixer: the output played a gap (%u so far)", state_.gaps);
-    if (!step) return;
+    if (!step) return false;
     log_info("mixer: the output played gaps, level %d from now on", level_);
-    out_.close();
-    device_open_ = open_output(route);
-    if (!device_open_) log_info("mixer: no audio output");
+    stalls_seen_ = 0;
+    stall_count_ = 0;
+    return true;
   }
 
   void close_output() {
@@ -603,6 +763,9 @@ class Mixer {
   }
 
   pthread_mutex_t mutex_;
+  pthread_mutex_t output_mu_;
+  pthread_cond_t output_cond_;
+  pthread_t output_thread_;
   int wake_[2];
   Client* clients_[kMixClientsMax];
   MixPrompter prompter_;
@@ -615,60 +778,126 @@ class Mixer {
   unsigned grown_, grown_saved_;  // clients' queues made longer (grown_: under the mutex)
   unsigned stalls_seen_, stall_count_;
   uint64_t stall_ms_[kMixStallsToStep];  // the last gaps' times, a ring
+  uint64_t next_open_try_ms_;
   const char* capture_path_;
   FILE* capture_;
   pthread_t capture_thread_;
   volatile bool capture_stop_;
+  bool output_started_, output_stop_, want_open_, want_route_;
+  int want_level_;
+  unsigned want_open_seq_, want_reopen_seq_;
+  bool output_open_, output_busy_, open_route_;
+  int open_level_;
+  unsigned open_seq_, open_reopen_seq_;
+  bool new_client_;
 };
 
 // One connection, greeted in `version`: the socket, or -1.
-int connect_version(const struct sockaddr_in& where, int version, int* rate) {
+// `retry_v1` is true only when the peer explicitly closed or rejected the v2
+// greeting (an older mixer), never on connect failure or timeout.
+int connect_version(const struct sockaddr_in& where, int version, int* rate, bool* retry_v1) {
+  *retry_v1 = false;
   const int fd = socket(AF_INET, SOCK_STREAM, 0);
   const int buffer = kSocketBuffer, on = 1;  // little latency between the application and the mix
   if (fd < 0) return -1;
   (void)setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &buffer, sizeof(buffer));
   (void)setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &on, sizeof(on));
-  char reply[32];
-  size_t have = 0;
-  const char* hello = version == 2 ? kHello2 : kHello1;
-  if (connect(fd, reinterpret_cast<const struct sockaddr*>(&where), sizeof(where)) ||
-      !send_all(fd, hello, sizeof(kHello1) - 1)) {
+  const int saved_flags = fcntl(fd, F_GETFL);
+  if (saved_flags < 0 || fcntl(fd, F_SETFL, saved_flags | O_NONBLOCK) != 0) {
     close(fd);
     return -1;
   }
-  const uint64_t deadline = monotonic_ms() + 1000;
+  const uint64_t deadline = monotonic_ms() + kMixGreetTimeoutMs;
+  if (connect(fd, reinterpret_cast<const struct sockaddr*>(&where), sizeof(where)) != 0) {
+    if (errno != EINPROGRESS) {
+      close(fd);
+      return -1;
+    }
+    for (;;) {
+      const uint64_t now = monotonic_ms();
+      if (now >= deadline) {
+        close(fd);
+        return -1;
+      }
+      struct pollfd p = {fd, POLLOUT, 0};
+      const int ready = poll(&p, 1, static_cast<int>(deadline - now));
+      if (ready < 0 && errno == EINTR) continue;
+      if (ready <= 0) {
+        close(fd);
+        return -1;
+      }
+      break;
+    }
+    int err = 0;
+    socklen_t err_len = sizeof(err);
+    if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &err_len) != 0 || err != 0) {
+      close(fd);
+      return -1;
+    }
+  }
+  (void)fcntl(fd, F_SETFL, saved_flags);
+  char reply[32];
+  size_t have = 0;
+  const char* hello = version == 2 ? kHello2 : kHello1;
+  if (!send_all(fd, hello, sizeof(kHello1) - 1)) {
+    close(fd);
+    return -1;
+  }
   while (have < sizeof(reply) - 1 && (!have || reply[have - 1] != '\n')) {
     const uint64_t now = monotonic_ms();
+    if (now >= deadline) {
+      close(fd);
+      return -1;
+    }
     struct pollfd p = {fd, POLLIN, 0};
-    if (now >= deadline || poll(&p, 1, static_cast<int>(deadline - now)) <= 0) break;
+    const int ready = poll(&p, 1, static_cast<int>(deadline - now));
+    if (ready < 0 && errno == EINTR) continue;
+    if (ready <= 0) {
+      close(fd);
+      return -1;
+    }
     const ssize_t n = recv(fd, reply + have, 1, 0);
-    if (n <= 0) break;
+    if (n == 0) {
+      *retry_v1 = true;
+      break;
+    }
+    if (n < 0) {
+      if (errno == EINTR) continue;
+      if (errno == ECONNRESET) *retry_v1 = true;
+      break;
+    }
     have += static_cast<size_t>(n);
   }
   reply[have] = 0;
   int agreed = 0, value = 0;
-  if (sscanf(reply, "NBTMIX%d %d\n", &agreed, &value) != 2 || agreed != version || value < 8000 ||
-      value > 48000) {
-    close(fd);
-    return -1;
+  if (have && reply[have - 1] == '\n') {
+    if (sscanf(reply, "NBTMIX%d %d\n", &agreed, &value) == 2 && agreed == version &&
+        value >= 8000 && value <= 48000) {
+      *rate = value;
+      return fd;
+    }
+    *retry_v1 = true;
   }
-  *rate = value;
-  return fd;
+  close(fd);
+  return -1;
 }
 
 }  // namespace
 
 // Version 2 first when asked; a mixer of an older SDK closes on its greeting,
-// and version 1 follows.
+// and version 1 follows. Timeouts and connection failures fail fast.
 int mix_connect(const char* address, int* rate, bool* pull) {
   struct sockaddr_in where;
   if (!parse_address(address, &where) || !rate || !pull) return -1;
   if (*pull) {
-    const int fd = connect_version(where, 2, rate);
+    bool retry_v1 = false;
+    const int fd = connect_version(where, 2, rate, &retry_v1);
     if (fd >= 0) return fd;
+    if (!retry_v1) return -1;
     *pull = false;
   }
-  return connect_version(where, 1, rate);
+  bool unused = false;
+  return connect_version(where, 1, rate, &unused);
 }
 
 // One send per record: a header sent alone would wait for its ACK (Nagle).

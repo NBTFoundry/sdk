@@ -2812,6 +2812,187 @@ static void test_audio_mix_steps() {
   g_tests_run++;
 }
 
+static void test_audio_mix_fast_fail_and_nonblocking_close() {
+  /* 1. Silent listener: mix_connect() fails fast (~400 ms) without retrying v1. */
+  {
+    const int listener = socket(AF_INET, SOCK_STREAM, 0);
+    CHECK(listener >= 0);
+    const int on = 1;
+    CHECK(setsockopt(listener, SOL_SOCKET, SO_REUSEADDR, &on, sizeof(on)) == 0);
+    struct sockaddr_in addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    CHECK(bind(listener, reinterpret_cast<struct sockaddr*>(&addr), sizeof(addr)) == 0);
+    socklen_t addr_len = sizeof(addr);
+    CHECK(getsockname(listener, reinterpret_cast<struct sockaddr*>(&addr), &addr_len) == 0);
+    CHECK(listen(listener, 4) == 0);
+
+    int pipefd[2];
+    CHECK(pipe(pipefd) == 0);
+    const pid_t peer = fork();
+    CHECK(peer >= 0);
+    if (peer == 0) {
+      close(pipefd[0]);
+      int accepted[4] = {-1, -1, -1, -1};
+      int count = 0;
+      const uint64_t end = nbt::app::monotonic_ms() + 1200;
+      while (nbt::app::monotonic_ms() < end && count < 4) {
+        struct pollfd p = {listener, POLLIN, 0};
+        if (poll(&p, 1, 50) > 0 && (p.revents & POLLIN)) {
+          accepted[count] = accept(listener, NULL, NULL);
+          if (accepted[count] >= 0) {
+            const char byte = 1;
+            (void)write(pipefd[1], &byte, 1);
+            ++count;
+          }
+        }
+      }
+      for (int i = 0; i < count; ++i) close(accepted[i]);
+      close(listener);
+      close(pipefd[1]);
+      _exit(0);
+    }
+    close(listener);
+    close(pipefd[1]);
+    char address[32];
+    snprintf(address, sizeof(address), "127.0.0.1:%u", static_cast<unsigned>(ntohs(addr.sin_port)));
+    int rate = 0;
+    bool pull = true;
+    const uint64_t started = nbt::app::monotonic_ms();
+    const int fd = nbt::app::mix_connect(address, &rate, &pull);
+    const uint64_t elapsed = nbt::app::monotonic_ms() - started;
+    CHECK(fd < 0 && elapsed < 800);
+    int status = -1;
+    CHECK(waitpid(peer, &status, 0) == peer && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+    char accepts[8];
+    CHECK(read(pipefd[0], accepts, sizeof(accepts)) == 1);
+    close(pipefd[0]);
+  }
+
+  /* 2. Older mixer that closes immediately on v2 still falls back to v1. */
+  {
+    const int listener = socket(AF_INET, SOCK_STREAM, 0);
+    CHECK(listener >= 0);
+    const int on = 1;
+    CHECK(setsockopt(listener, SOL_SOCKET, SO_REUSEADDR, &on, sizeof(on)) == 0);
+    struct sockaddr_in addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    CHECK(bind(listener, reinterpret_cast<struct sockaddr*>(&addr), sizeof(addr)) == 0);
+    socklen_t addr_len = sizeof(addr);
+    CHECK(getsockname(listener, reinterpret_cast<struct sockaddr*>(&addr), &addr_len) == 0);
+    CHECK(listen(listener, 4) == 0);
+
+    const pid_t peer = fork();
+    CHECK(peer >= 0);
+    if (peer == 0) {
+      char buf[16];
+      const int c1 = accept(listener, NULL, NULL);
+      if (c1 >= 0) {
+        (void)recv(c1, buf, 8, 0);
+        close(c1);
+      }
+      const int c2 = accept(listener, NULL, NULL);
+      if (c2 >= 0) {
+        const ssize_t n = recv(c2, buf, 8, 0);
+        if (n == 8 && !memcmp(buf, "NBTMIX1\n", 8)) {
+          (void)send(c2, "NBTMIX1 44100\n", 14, 0);
+          (void)recv(c2, buf, 1, 0);
+        }
+        close(c2);
+      }
+      close(listener);
+      _exit(0);
+    }
+    close(listener);
+    char address[32];
+    snprintf(address, sizeof(address), "127.0.0.1:%u", static_cast<unsigned>(ntohs(addr.sin_port)));
+    int rate = 0;
+    bool pull = true;
+    const int fd = nbt::app::mix_connect(address, &rate, &pull);
+    CHECK(fd >= 0 && rate == 44100 && !pull);
+    close(fd);
+    int status = -1;
+    CHECK(waitpid(peer, &status, 0) == peer && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+  }
+
+  /* 3. Slow output teardown runs off Mixer::serve(), so new connects stay fast. */
+  {
+    const char* fake = getenv("NBT_TEST_FAKE_A2I");
+    CHECK(fake && fake[0]);
+    char tmpdir[] = "/tmp/nbt-mix-nb-XXXXXX";
+    CHECK(mkdtemp(tmpdir) != NULL);
+    char script[256], marker[256];
+    snprintf(script, sizeof(script), "%s/audioconn", tmpdir);
+    snprintf(marker, sizeof(marker), "%s/released", tmpdir);
+    FILE* f = fopen(script, "w");
+    CHECK(f != NULL);
+    fprintf(f, "#!/bin/sh\nif [ \"$1\" = \"-r\" ]; then\n  : > \"%s\"\n  sleep 1.2\nfi\nexit 0\n",
+            marker);
+    fclose(f);
+    CHECK(chmod(script, 0700) == 0);
+
+    const int probe = socket(AF_INET, SOCK_STREAM, 0);
+    CHECK(probe >= 0);
+    struct sockaddr_in addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    CHECK(bind(probe, reinterpret_cast<struct sockaddr*>(&addr), sizeof(addr)) == 0);
+    socklen_t addr_len = sizeof(addr);
+    CHECK(getsockname(probe, reinterpret_cast<struct sockaddr*>(&addr), &addr_len) == 0);
+    const int port = ntohs(addr.sin_port);
+    close(probe);
+    char address[32];
+    snprintf(address, sizeof(address), "127.0.0.1:%d", port);
+
+    const pid_t mixer = fork();
+    CHECK(mixer >= 0);
+    if (mixer == 0) {
+      setenv("NBT_A2I_LIB", fake, 1);
+      setenv("NBT_AUDIO_A2I", "input_stereo_0", 1);
+      setenv("NBT_AUDIO_CONN", "0xb8", 1);
+      setenv("NBT_AUDIOCONN", script, 1);
+      _exit(nbt::app::mix_serve(address, 60000));
+    }
+
+    int rate = 0, fd1 = -1;
+    bool pull = true;
+    for (int i = 0; i < 100 && fd1 < 0; ++i) {
+      fd1 = nbt::app::mix_connect(address, &rate, &pull);
+      if (fd1 < 0) usleep(20000);
+    }
+    CHECK(fd1 >= 0 && pull);
+    const uint8_t route = 1;
+    CHECK(nbt::app::mix_send(fd1, 'R', &route, 1));
+    int16_t silence[2 * 256];
+    memset(silence, 0, sizeof(silence));
+    CHECK(nbt::app::mix_send(fd1, 'P', silence, sizeof(silence)));
+    usleep(300000);
+    close(fd1);
+
+    struct stat st;
+    for (int i = 0; i < 300 && stat(marker, &st) != 0; ++i) usleep(20000);
+    CHECK(stat(marker, &st) == 0);
+
+    const uint64_t started = nbt::app::monotonic_ms();
+    pull = true;
+    const int fd2 = nbt::app::mix_connect(address, &rate, &pull);
+    const uint64_t elapsed = nbt::app::monotonic_ms() - started;
+    CHECK(fd2 >= 0 && elapsed < 400);
+    close(fd2);
+    usleep(50000);
+    CHECK(mix_end(port) == '1');
+    CHECK(ends_within(mixer, 4000));
+    unlink(marker);
+    unlink(script);
+    rmdir(tmpdir);
+  }
+  g_tests_run++;
+}
+
 int video_tests(); /* tests/video_test.cpp */
 int accessory_tests(); /* tests/accessory_test.cpp */
 int car_link_tests(); /* tests/car_link_test.cpp */
@@ -2832,6 +3013,7 @@ int main() {
   test_audio_pace();
   test_audio_mix_levels();
   test_audio_mix_steps();
+  test_audio_mix_fast_fail_and_nonblocking_close();
   test_gles2_matrix_and_batch();
   test_readers();
   test_input_mixer();

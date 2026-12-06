@@ -51,6 +51,7 @@ namespace {
 Lifecycle* g_lc;
 VideoEgl* g_video;
 AudioPcm* g_audio;
+bool g_ready_sent = false;
 nbt_host_v1 g_host;
 
 /* --- application services --- */
@@ -88,7 +89,9 @@ int32_t app_settings(char* buf, uint32_t len, uint32_t* generation) {
 }
 
 int32_t app_ready() {
-  return g_lc->send_ready() ? 0 : -NBT_EIO;
+  if (!g_lc->send_ready()) return -NBT_EIO;
+  g_ready_sent = true;
+  return 0;
 }
 
 uint32_t events(bool settings_changed) {
@@ -182,16 +185,20 @@ void* gl_proc(const char* name) {
 
 int32_t audio_open(int32_t preferred_rate, nbt_audio_render_fn render, void* context,
                    int32_t route_wanted, int32_t* rate, int32_t* frag_frames) {
-  if (!g_audio->open(preferred_rate, reinterpret_cast<nbt::app::AudioRenderFn>(render), context,
-                     route_wanted != 0))
-    return -NBT_EIO;
+  if (g_ready_sent) (void)g_lc->send_ready();
+  const bool ok = g_audio->open(preferred_rate, reinterpret_cast<nbt::app::AudioRenderFn>(render),
+                                context, route_wanted != 0);
+  if (g_ready_sent) (void)g_lc->send_ready();
+  if (!ok) return -NBT_EIO;
   *rate = g_audio->sample_rate();
   *frag_frames = g_audio->frag_frames();
   return 0;
 }
 
 void audio_close() {
+  if (g_ready_sent) (void)g_lc->send_ready();
   g_audio->close();
+  if (g_ready_sent) (void)g_lc->send_ready();
 }
 
 void audio_set_route(int32_t wanted) {

@@ -112,7 +112,7 @@ class RetroHostTest(unittest.TestCase):
         self.x.wait(timeout=5)
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    def start(self, *args, page=None, **settings):
+    def start(self, *args, page=None, extra_fds=(), **settings):
         env = {
             "NBT_LAUNCH": "user", "DISPLAY": self.display, "LIBGL_ALWAYS_SOFTWARE": "1",
             "NBT_NO_AUDIO": "1", "NBT_FILES_DIR": self.files, "NBT_DATA_DIR": self.data,
@@ -125,7 +125,7 @@ class RetroHostTest(unittest.TestCase):
                     if not k.startswith("NBT_TEST_")})
         if page is not None:
             env.update({"NBT_COMPANION_FD": "11", "NBT_COMPANION_EVENTS": page + ".events"})
-        app = App(env, (self.pad_app.fileno(), self.knob_app.fileno()), args, page)
+        app = App(env, (self.pad_app.fileno(), self.knob_app.fileno(), *extra_fds), args, page)
         app.wait(r"^init$")
         return app
 
@@ -284,6 +284,28 @@ class RetroHostTest(unittest.TestCase):
         app.wait(r"^disc eject=0$")
         self.assertEqual(app.stop(), 0)
         self.assertIn("Disc 2 of 2 inserted: Side B", app.stderr)
+
+    def test_a_slow_load_keeps_the_heartbeat_up(self):
+        """The manager stops an application silent for 3 s: a load must beat from a thread."""
+        with open(os.path.join(self.files, "Slow.fake"), "wb") as f:
+            f.write(b"SLOW")
+        ready_r, ready_w = os.pipe()
+        lease = os.open(os.path.join(self.tmp, "lease"), os.O_RDWR | os.O_CREAT, 0o600)
+        app = self.start("--ready-fd", str(ready_w), "--lease-fd", str(lease),
+                         "--game", "Slow.fake", extra_fds=(ready_w, lease))
+        os.close(ready_w)
+        try:
+            line = app.wait(r"^load ")
+            self.assertTrue(line.endswith("/Slow.fake size=4"), line)
+            time.sleep(1.8)  # past the sleep in retro_load_game
+            os.set_blocking(ready_r, False)
+            beats = os.read(ready_r, 4096)
+            # ready, then the beats from the load (every 250 ms, about five in 1.3 s)
+            self.assertGreaterEqual(len(beats), 4, beats)
+        finally:
+            app.stop()
+            os.close(ready_r)
+            os.close(lease)
 
     def test_an_unknown_game_shows_the_list(self):
         app = self.start("--game", "Missing.fake")

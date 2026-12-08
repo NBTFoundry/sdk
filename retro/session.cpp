@@ -93,6 +93,9 @@ static bool finish_saves(Host& h) {
 
 bool load_game(Host& h, size_t index) {
   if (index >= h.files.count()) return false;
+  /* Reading a big romset and the core's load run for seconds on the main
+   * thread, past the manager's 3 s heartbeat deadline: beat from a thread. */
+  const app::Lifecycle::Beat beat(h.lifecycle);
   unload_game(h);
   const app::FileEntry& entry = h.files.at(index);
   char path[768];
@@ -166,6 +169,7 @@ bool load_game(Host& h, size_t index) {
 
 void unload_game(Host& h) {
   if (!h.loaded) return;
+  const app::Lifecycle::Beat beat(h.lifecycle);
   save_sram(h, true);
   retro_unload_game();
   free(h.content);

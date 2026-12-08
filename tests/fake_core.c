@@ -17,6 +17,7 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "libretro.h"
 
@@ -204,6 +205,8 @@ bool retro_load_game(const struct retro_game_info* game) {
     unsigned turns = 1;
     say("rotation %s", environ_cb(RETRO_ENVIRONMENT_SET_ROTATION, &turns) ? "on" : "refused");
   }
+  /* A big romset: the load takes longer than the manager's heartbeat deadline. */
+  if (game->size >= 4 && memcmp(game->data, "SLOW", 4) == 0) usleep(1300000);
   disc_count = game->size >= 5 && memcmp(game->data, "DISCS", 5) == 0 ? 2 : 1;
   disc_index = 0;
   disc_ejected = false;

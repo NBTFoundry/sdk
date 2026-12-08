@@ -536,6 +536,46 @@ void test_lifecycle() {
       CHECK(read(p2[0], &ch, 1) < 0 && errno == EAGAIN);
       lc_post.close_fds();
     }
+    /* Beat: heartbeats from a thread while the main loop is blocked, only
+     * once ready was sent, and it stops with its scope. */
+    {
+      int p3[2], p4[2];
+      CHECK(pipe(p3) == 0 && pipe(p4) == 0);
+      CHECK(fcntl(p3[0], F_SETFL, O_NONBLOCK) == 0 && fcntl(p4[0], F_SETFL, O_NONBLOCK) == 0);
+      const int l3 = open(lease_path, O_RDWR);
+      const int l4 = open(lease_path, O_RDWR);
+      CHECK(l3 >= 0 && l4 >= 0);
+      char r3[16], l3s[16], r4[16], l4s[16];
+      snprintf(r3, sizeof(r3), "%d", p3[1]);
+      snprintf(l3s, sizeof(l3s), "%d", l3);
+      snprintf(r4, sizeof(r4), "%d", p4[1]);
+      snprintf(l4s, sizeof(l4s), "%d", l4);
+      char* a3[] = {name, ready_flag, r3, lease_flag, l3s, NULL};
+      char* a4[] = {name, ready_flag, r4, lease_flag, l4s, NULL};
+      char buf[64];
+      Lifecycle not_ready;
+      CHECK(not_ready.init(5, a3) == 0);
+      {
+        const Lifecycle::Beat beat(not_ready);
+        usleep(700000);
+      }
+      CHECK(read(p3[0], buf, sizeof(buf)) < 0 && errno == EAGAIN); /* no R before ready */
+      Lifecycle ready_lc;
+      CHECK(ready_lc.init(5, a4) == 0 && ready_lc.send_ready());
+      CHECK(read(p4[0], buf, sizeof(buf)) == 1);
+      {
+        const Lifecycle::Beat beat(ready_lc);
+        usleep(1300000); /* a load longer than the manager's 3 s deadline would starve it */
+      }
+      const ssize_t beats = read(p4[0], buf, sizeof(buf));
+      CHECK(beats >= 3 && beats <= 7 && buf[0] == 'R'); /* every 250 ms */
+      usleep(400000);
+      CHECK(read(p4[0], buf, sizeof(buf)) < 0 && errno == EAGAIN); /* stopped with its scope */
+      not_ready.close_fds();
+      ready_lc.close_fds();
+      close(p3[0]);
+      close(p4[0]);
+    }
     unsetenv("NBT_LAUNCH");
     unsetenv("NBT_SURFACE");
     close(p1[0]);

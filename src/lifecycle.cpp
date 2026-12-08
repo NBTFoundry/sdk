@@ -3,6 +3,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -273,6 +274,29 @@ void Lifecycle::tick(uint64_t now_ms, const char* status_text, bool* settings_ch
   }
   reload_settings(settings_changed);
   if (status_text) send_status(now_ms, status_text);
+}
+
+Lifecycle::Beat::Beat(const Lifecycle& lifecycle)
+    : fd_(lifecycle.ready_sent_ ? lifecycle.ready_fd_ : -1), started_(false), stop_(0) {
+  if (fd_ >= 0 && pthread_create(&thread_, NULL, &Beat::run, this) == 0) started_ = true;
+}
+
+Lifecycle::Beat::~Beat() {
+  if (!started_) return;
+  stop_ = 1;
+  pthread_join(thread_, NULL);
+}
+
+void* Lifecycle::Beat::run(void* self) {
+  Beat* beat = static_cast<Beat*>(self);
+  /* Woken every 50 ms so the destructor does not wait; a beat every fifth. */
+  for (unsigned i = 1; !beat->stop_; ++i) {
+    usleep(50000);
+    if (i % 5 != 0 || beat->stop_) continue;
+    const ssize_t n = write(beat->fd_, "R", 1);
+    (void)n; /* a full pipe or a closed one: tick() sees it on return */
+  }
+  return NULL;
 }
 
 bool Lifecycle::stopping() const {

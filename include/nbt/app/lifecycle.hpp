@@ -2,7 +2,6 @@
 #ifndef NBT_APP_LIFECYCLE_HPP
 #define NBT_APP_LIFECYCLE_HPP
 
-#include <pthread.h>
 #include <stdint.h>
 
 #include "nbt/app/settings.hpp"
@@ -80,12 +79,13 @@ class Lifecycle {
    * reload, status. `settings_changed` is set when the settings changed. */
   void tick(uint64_t now_ms, const char* status_text, bool* settings_changed);
 
-  /* Keeps the heartbeat up from a thread while one call blocks the main loop
+  /* Keeps the heartbeat up while one call blocks the main loop for seconds
    * (a core loading a large game, a library start-up): tick() cannot run
-   * there and the manager stops an application silent for 3 s. Beats every
-   * 250 ms from construction to destruction, only once ready was sent (before
-   * that the start-up deadline applies). Put it around the blocking call
-   * only. */
+   * there, and the manager stops an application silent for 3 s. Beats every
+   * 250 ms from construction to destruction, for at most 30 s, and only once
+   * ready was sent (before that the start-up deadline applies). Put it around
+   * the blocking call only. In a module or guest the runner beats (host ABI
+   * app_busy); an older runner does not, and nothing changes. */
   class Beat {
    public:
     explicit Beat(const Lifecycle& lifecycle);
@@ -94,12 +94,8 @@ class Lifecycle {
    private:
     Beat(const Beat&);
     Beat& operator=(const Beat&);
-    static void* run(void* self);
 
-    int fd_;
-    bool started_;
-    volatile int stop_;
-    pthread_t thread_;
+    void* impl_;
   };
 
   bool stopping() const;

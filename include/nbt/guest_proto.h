@@ -101,7 +101,9 @@ enum nbt_guest_op {
   NBT_GUEST_AUDIO_ROUTE,  /* a = wanted */
   /* the phone page (host ABI companion_*); an older runner answers -NBT_ENOSYS */
   NBT_GUEST_COMPANION_PUBLISH, /* payload: the page */
-  NBT_GUEST_COMPANION_EVENTS   /* b = room; reply: the events */
+  NBT_GUEST_COMPANION_EVENTS,  /* b = room; reply: the events */
+  /* host ABI app_busy; an older runner answers -NBT_ENOSYS */
+  NBT_GUEST_APP_BUSY           /* a = 1 a long call starts, 0 it ended */
 };
 
 typedef struct nbt_guest_req {

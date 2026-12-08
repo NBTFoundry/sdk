@@ -276,27 +276,47 @@ void Lifecycle::tick(uint64_t now_ms, const char* status_text, bool* settings_ch
   if (status_text) send_status(now_ms, status_text);
 }
 
-Lifecycle::Beat::Beat(const Lifecycle& lifecycle)
-    : fd_(lifecycle.ready_sent_ ? lifecycle.ready_fd_ : -1), started_(false), stop_(0) {
-  if (fd_ >= 0 && pthread_create(&thread_, NULL, &Beat::run, this) == 0) started_ = true;
-}
+namespace {
 
-Lifecycle::Beat::~Beat() {
-  if (!started_) return;
-  stop_ = 1;
-  pthread_join(thread_, NULL);
-}
+struct BeatState {
+  int fd;
+  volatile int stop;
+  pthread_t thread;
+};
 
-void* Lifecycle::Beat::run(void* self) {
-  Beat* beat = static_cast<Beat*>(self);
-  /* Woken every 50 ms so the destructor does not wait; a beat every fifth. */
-  for (unsigned i = 1; !beat->stop_; ++i) {
+void* beat_run(void* arg) {
+  BeatState* beat = static_cast<BeatState*>(arg);
+  /* Woken every 50 ms so the destructor does not wait; a beat every fifth, for
+   * 30 s at most: a call that long is a hang, left to the manager to catch. */
+  for (unsigned i = 1; i <= 600 && !beat->stop; ++i) {
     usleep(50000);
-    if (i % 5 != 0 || beat->stop_) continue;
-    const ssize_t n = write(beat->fd_, "R", 1);
+    if (i % 5 != 0 || beat->stop) continue;
+    const ssize_t n = write(beat->fd, "R", 1);
     (void)n; /* a full pipe or a closed one: tick() sees it on return */
   }
   return NULL;
+}
+
+}  // namespace
+
+Lifecycle::Beat::Beat(const Lifecycle& lifecycle) : impl_(NULL) {
+  if (!lifecycle.ready_sent_ || lifecycle.ready_fd_ < 0) return;
+  BeatState* beat = new BeatState;
+  beat->fd = lifecycle.ready_fd_;
+  beat->stop = 0;
+  if (pthread_create(&beat->thread, NULL, &beat_run, beat) != 0) {
+    delete beat;
+    return;
+  }
+  impl_ = beat;
+}
+
+Lifecycle::Beat::~Beat() {
+  BeatState* beat = static_cast<BeatState*>(impl_);
+  if (!beat) return;
+  beat->stop = 1;
+  pthread_join(beat->thread, NULL);
+  delete beat;
 }
 
 bool Lifecycle::stopping() const {

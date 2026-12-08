@@ -249,6 +249,12 @@ typedef struct nbt_host_v1 {
    * returns at once (0), for a frame that is already late. Optional, as the
    * phone page: without it every swap waits. */
   void (*video_swap_interval)(int32_t interval);
+  /* A call that blocks the main loop for seconds (a core loading a big game)
+   * is about to start (1) or has ended (0): the runner keeps the manager's
+   * heartbeat up meanwhile, for at most 30 s a time. Calls nest. Optional, as
+   * the phone page: without it a call longer than the manager's 3 s deadline
+   * stops the application. */
+  void (*app_busy)(int32_t on);
 } nbt_host_v1;
 
 /* The single export of a module. argv[0] is the application's name. Returns

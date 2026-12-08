@@ -149,6 +149,7 @@ static uint32_t g_app_tick(const char* status) { return events(text_call(NBT_GUE
 static uint32_t g_app_poll(void) { return events(no_args(NBT_GUEST_APP_POLL)); }
 static void g_app_status(const char* text) { text_call(NBT_GUEST_APP_STATUS, text); }
 static void g_app_request_stop(void) { no_args(NBT_GUEST_APP_STOP); }
+static void g_app_busy(int32_t on) { guest_call(NBT_GUEST_APP_BUSY, on, 0, NULL, 0, NULL, 0); }
 
 static int32_t g_bridge_recv(int32_t source, void* buf, uint32_t len) {
   if (len > 4096) len = 4096;
@@ -202,6 +203,7 @@ void guest_rpc_fill(nbt_host_v1* h) {
   h->app_poll = g_app_poll;
   h->app_status = g_app_status;
   h->app_request_stop = g_app_request_stop;
+  h->app_busy = g_app_busy;
   h->bridge_recv = g_bridge_recv;
   h->dir_open = g_dir_open;
   h->dir_read = g_dir_read;

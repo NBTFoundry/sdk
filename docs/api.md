@@ -104,7 +104,7 @@ The application's side of the bridge described in
 | `settings()`, `settings_generation()` | `NBT_SETTING_*` values overlaid with `NBT_SETTINGS_FILE` (capability `live-settings`). |
 | `send_ready()` | Writes the readiness byte. |
 | `tick(now_ms, status, &changed)` | At most once a second: heartbeat, settings reload, status line. A failed heartbeat (the manager went away) stops the application. |
-| `Lifecycle::Beat beat(lifecycle);` | Around one call that blocks the main loop for seconds (a core loading a big game, a library's start-up): beats from a thread every 250 ms until it goes out of scope, so the manager does not stop the application as silent after 3 s. Does nothing before `send_ready()`. The retro frontend wraps game loads and unloads in it. |
+| `Lifecycle::Beat beat(lifecycle);` | Around one call that blocks the main loop for seconds (a core loading a big game, a library's start-up): the heartbeat is kept up until it goes out of scope, for at most 30 s, so the manager does not stop the application as silent after 3 s. A native application beats from a thread; a module or guest asks the runner (host ABI `app_busy`, NBT Manager 0.33 or later: an older runner does not, and the call is unprotected as before). Does nothing before `send_ready()`. The retro frontend wraps game loads and unloads in it. |
 | `stopping()`, `request_stop()`, `consume_show_requested()` | SIGTERM/SIGINT stop; `request_stop()` also writes one fresh heartbeat when already ready so closing gets the full deadline; SIGUSR1 asks to come to the front; SIGPIPE is ignored. |
 | `close_fds()` | Closes every bridge descriptor. |
 

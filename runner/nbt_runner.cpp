@@ -120,6 +120,20 @@ void app_request_stop() {
   g_lc->request_stop();
 }
 
+/* A payload's long call (a core loading a big game) blocks its main loop, where
+ * the heartbeat is sent: beat from a thread meanwhile. The runner calls this
+ * from one thread (the module's, or the guest server's). */
+void app_busy(int32_t on) {
+  static Lifecycle::Beat* beat = NULL;
+  static int depth = 0;
+  if (on) {
+    if (depth++ == 0) beat = new Lifecycle::Beat(*g_lc);
+  } else if (depth > 0 && --depth == 0) {
+    delete beat;
+    beat = NULL;
+  }
+}
+
 int32_t bridge_recv(int32_t source, void* buf, uint32_t len) {
   const int fd = source == NBT_BRIDGE_CONTROLLER ? g_lc->controller_fd()
                  : source == NBT_BRIDGE_TOUCH   ? g_lc->touch_fd()
@@ -273,6 +287,7 @@ int main(int argc, char** argv) {
   g_host.app_poll = app_poll;
   g_host.app_status = app_status;
   g_host.app_request_stop = app_request_stop;
+  g_host.app_busy = app_busy;
   g_host.bridge_recv = bridge_recv;
   g_host.video_open = video_open;
   g_host.video_swap = video_swap;

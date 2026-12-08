@@ -94,6 +94,20 @@ void Lifecycle::tick(uint64_t now_ms, const char* status_text, bool* settings_ch
   if (ev & NBT_APP_EV_SETTINGS) reload_settings(settings_changed);
 }
 
+/* The runner keeps the heartbeat up while a long call runs (host ABI app_busy);
+ * an older runner has none, and the call is unprotected as before. */
+Lifecycle::Beat::Beat(const Lifecycle& lifecycle) : impl_(NULL) {
+  (void)lifecycle;
+  if (NBT_HAS(app_busy)) {
+    nbt_host->app_busy(1);
+    impl_ = this;
+  }
+}
+
+Lifecycle::Beat::~Beat() {
+  if (impl_) nbt_host->app_busy(0);
+}
+
 bool Lifecycle::stopping() const {
   return (poll_events() & NBT_APP_EV_STOP) != 0;
 }

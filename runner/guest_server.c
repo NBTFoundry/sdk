@@ -164,6 +164,7 @@ static void serve(const nbt_host_v1* H, int rcvid, int len) {
       break;
     case NBT_GUEST_APP_STATUS: rep.result = text ? CALLED(app_status, H->app_status(text)) : -NBT_EINVAL; break;
     case NBT_GUEST_APP_STOP: rep.result = CALLED(app_request_stop, H->app_request_stop()); break;
+    case NBT_GUEST_APP_BUSY: rep.result = CALLED(app_busy, H->app_busy(req->a)); break;
     case NBT_GUEST_BRIDGE_RECV:
       if (NBT_HOST_HAS(H, bridge_recv)) {
         r = H->bridge_recv(req->a, guest_out, room < 4096 ? room : 4096);

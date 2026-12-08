@@ -3,6 +3,6 @@
 #define NBT_APP_VERSION_HPP
 
 /* NBT App SDK release. */
-#define NBT_APP_SDK_VERSION "0.13.0"
+#define NBT_APP_SDK_VERSION "0.14.0"
 
 #endif /* NBT_APP_VERSION_HPP */

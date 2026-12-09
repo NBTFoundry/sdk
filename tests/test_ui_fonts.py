@@ -43,6 +43,22 @@ class CheckTest(unittest.TestCase):
             self.assertIn("Noto Sans CJK SC lacks '你好'", result.stderr)
             self.assertNotIn("JP lacks", result.stderr)  # 設定 is one of the kit's
 
+    def test_a_kit_set_needs_latin_fonts_of_its_own(self):
+        result = run("--kit-latin", "--kit-set", "--cjk", NOTO, "--prefix", "demo_fonts", "--out", "unused")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("--kit-set needs", result.stderr)
+
+    def test_a_kit_set_is_also_the_kits_own(self):
+        spec = importlib.util.spec_from_file_location("make_ui_fonts", TOOL)
+        tool = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(tool)
+        source = tool.set_source("demo_fonts", "a test", kit_set=True)
+        self.assertIn("const nbt_ui_font_set demo_fonts = {", source)
+        self.assertIn("const nbt_ui_font_set nbt_ui_fonts = {", source)
+        ours, kits = source.split("const nbt_ui_font_set demo_fonts = ")[1].split("const nbt_ui_font_set nbt_ui_fonts = ")
+        self.assertEqual(ours[:ours.rindex("};") + 2], kits.strip())
+        self.assertNotIn("nbt_ui_fonts", tool.set_source("demo_fonts", "a test"))
+
     def test_a_latin_text_outside_the_ranges_is_refused(self):
         with tempfile.TemporaryDirectory() as tmp:
             texts = catalog(Path(tmp) / "text", {"fr": "Привет"})

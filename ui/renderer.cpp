@@ -4,7 +4,7 @@
  * page with the same digest is left as it is; else the object tree is built
  * again with invalidation off, then only what changed is invalidated
  * (ui/redraw.cpp), so moving the focus redraws two rows instead of the panel.
- * The layout is NBT Manager's (its src/gui/ui_renderer.cpp). */
+ * NBT Manager draws its own screen with it. */
 #include "nbt/ui/renderer.hpp"
 
 #include <string.h>

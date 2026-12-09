@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
-/* The pieces pages are drawn with (nbt/ui/draw.hpp), as NBT Manager draws its
- * own screen (its src/gui/ui_draw.cpp): the same shapes for the same input. */
+/* The pieces pages are drawn with (nbt/ui/draw.hpp): NBT Manager's own screen
+ * is drawn with them too. */
 #include "nbt/ui/draw.hpp"
 
 namespace nbt {

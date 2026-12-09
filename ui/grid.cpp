@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 /* A page's grid of tiles and the title row's tabs and gear (ui/page_state.hpp),
- * as NBT Manager's application menu draws them (its src/gui/app_menu_draw.cpp):
- * a picture and a name per tile, two rows in sight, the focused tile's name
- * scrolling when too long. */
+ * as NBT Manager's application menu shows them: a picture and a name per tile,
+ * two rows in sight, the focused tile's name scrolling when too long. */
 #include "nbt/ui/draw.hpp"
 #include "page_state.hpp"
 

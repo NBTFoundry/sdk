@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 /* The digests of a page's parts and what a change of them redraws
- * (ui/page_state.hpp), as NBT Manager's src/gui/ui_redraw.cpp. */
+ * (ui/page_state.hpp). */
 #include <string.h>
 
 #include "nbt/ui/draw.hpp"

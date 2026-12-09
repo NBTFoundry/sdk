@@ -2,9 +2,9 @@
 /* A page's list (ui/page_state.hpp): rows under each other, the focused one
  * under the theme's cursor, a scroll bar when they do not all fit. Only the
  * rows in sight are made: a list of a thousand games costs what one of ten
- * does. The pixels are NBT Manager's (its src/gui/ui_list.cpp), whose list
- * makes every row and scrolls: a box as tall as all the rows stands in for
- * those out of sight, so LVGL's scroll bar is the same. */
+ * does. A box as tall as all the rows stands in for those out of sight, so
+ * LVGL's scroll bar is that of a list that made every row and scrolled (NBT
+ * Manager's before it drew with the kit: the same pixels). */
 #include "nbt/ui/draw.hpp"
 #include "page_state.hpp"
 

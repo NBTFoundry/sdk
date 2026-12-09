@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-/* A QR code (nbt/ui/qr.hpp), as NBT Manager's src/gui/qr_code.cpp. */
+/* A QR code (nbt/ui/qr.hpp): NBT Manager's pairing link. */
 #include "nbt/ui/qr.hpp"
 
 #include <string.h>

@@ -7,13 +7,14 @@ namespace nbt {
 namespace ui {
 namespace {
 
-/* Each follows photographs of that make's own screen, as NBT Manager's
- * (its src/gui/theme.cpp). BMW: a black page of dark tiles under a header
- * strip, the selected one filled deep red. MINI: a solid blue bar with a dot
- * at its left, over a page that turns deep blue, behind it the rings of the
- * round display. Supra: an orange-red glow under the selected row, fading to
- * the right, with a bright edge and underline, a line under the title and a
- * rail down the left with the controller's knob on it. */
+/* Each follows photographs of that make's own screen (NBT Manager's
+ * docs/head-unit-interfaces.md, "The car's make and iDrive's look"). BMW: a
+ * black page of dark tiles under a header strip, the selected one filled deep
+ * red. MINI: a solid blue bar with a dot at its left, over a page that turns
+ * deep blue, behind it the rings of the round display. Supra: an orange-red
+ * glow under the selected row, fading to the right, with a bright edge and
+ * underline, a line under the title and a rail down the left with the
+ * controller's knob on it. */
 const Palette kPalettes[kThemes] = {
     {0x080808, 0xffffff, 0xa9abae, 0xb01414, 0x6a0a0a, 0x2a2a2a, 0xff8a80, 0xc82020, 0x161616,
      0xf01212, 0x3a3a3a, 0, 0, 0, 0, kLookTiles, 0x181818, 0x080808},

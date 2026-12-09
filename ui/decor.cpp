@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 /* What a theme draws around the text (nbt/ui/draw.hpp): the page, its header
- * strip and emblem, and the mark of the focused row, as NBT Manager's
- * src/gui/ui_decor.cpp. */
+ * strip and emblem, and the mark of the focused row. */
 #include "nbt/ui/draw.hpp"
 
 namespace nbt {

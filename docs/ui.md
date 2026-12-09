@@ -172,6 +172,11 @@ application (`extern "C" const lv_font_t myapp_fonts_numbers_80;`).
 `make_ui_fonts.py --check --catalog text --out src/fonts` (in `make test`)
 fails until then. The kit's own: `make ui-fonts MONTSERRAT=...`.
 
+A program with its own Latin fonts too (NBT Manager) generates its whole set
+with `--montserrat` and `--kit-set`: the set, which holds the kit's
+characters, is also named `nbt_ui_fonts` and is linked instead of
+`libnbt-ui-fonts`, so the kit's fonts are not carried twice.
+
 ## On the phone
 
 `PhonePage` (`phone.hpp`) shows the same Page in the phone app (capability

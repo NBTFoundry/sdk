@@ -52,6 +52,10 @@ twice that (28, 36, 48) for a car's panel, where pages are drawn at density
   language lays out alike.
 - <prefix>_code_96: digits for the large code at density 2 (density 1
   draws LVGL's built-in 48 px Montserrat).
+- <prefix>.c: the set; with --kit-set it is also nbt_ui_fonts, the kit's
+  own set, which it then replaces: the application links it instead of
+  libnbt-ui-fonts (it holds the kit's texts' characters, so pages built by
+  the kit draw with it too; NBT Manager's set).
 - <prefix>_numbers_<size> (--numbers): large figures at the application's
   sizes, not part of the set: the application names them itself
   (extern const lv_font_t <prefix>_numbers_80).
@@ -350,14 +354,18 @@ def write_numbers(out, prefix, sizes, montserrat, latin_prefix):
     return entry, (path.name, {"sha256": sha256(path), "revision": source.revision})
 
 
-def set_source(prefix, about, latin_prefix=None):
+def set_source(prefix, about, latin_prefix=None, kit_set=False):
     """The set's C source; `latin_prefix`: the set whose Latin fonts and
-    large digits it takes (the kit's)."""
+    large digits it takes (the kit's); `kit_set`: also named as the kit's own
+    set, which it replaces (--kit-set)."""
     latin_prefix = latin_prefix or prefix
     owner = {"latin": latin_prefix, "sc": prefix, "jp": prefix}
     rows = []
     for face in ("latin", "sc", "jp"):
         rows.append("        {" + ", ".join(f"&{owner[face]}_{face}_{size}" for size in SIZES) + "},")
+    body = ["    {", *rows, "    },", f"    {{&lv_font_montserrat_48, &{latin_prefix}_code_{CODE_SIZE}}},", "};"]
+    replacing = ["", f"/* The kit's own set too (--kit-set): {prefix} replaces libnbt-ui-fonts. */",
+                 f"const nbt_ui_font_set {KIT_PREFIX} = {{", *body] if kit_set else []
     declarations = "\n".join(f"extern const lv_font_t {owner[face]}_{face}_{size};"
                              for face in ("latin", "sc", "jp") for size in SIZES)
     return "\n".join([
@@ -369,11 +377,8 @@ def set_source(prefix, about, latin_prefix=None):
         f"extern const lv_font_t {latin_prefix}_code_{CODE_SIZE};",
         "",
         f"const nbt_ui_font_set {prefix} = {{",
-        "    {",
-        *rows,
-        "    },",
-        f"    {{&lv_font_montserrat_48, &{latin_prefix}_code_{CODE_SIZE}}},",
-        "};",
+        *body,
+        *replacing,
         "",
     ])
 
@@ -434,6 +439,8 @@ def main():
     parser.add_argument("--numbers", type=number_sizes, default=[],
                         help="sizes of large figures, comma-separated (64,80): <prefix>_numbers_<size>")
     parser.add_argument("--prefix", help="C name of the set and its fonts' prefix")
+    parser.add_argument("--kit-set", action="store_true",
+                        help="also name the set nbt_ui_fonts: linked instead of libnbt-ui-fonts")
     parser.add_argument("--out", type=Path, required=True, help="the folder to write into")
     args = parser.parse_args()
     folders = ([] if args.no_kit_texts else [KIT_TEXT]) + args.catalog
@@ -448,6 +455,8 @@ def main():
         return check(args.out, needs)
     if not args.prefix or not args.cjk or not (args.montserrat or args.kit_latin):
         parser.error("--prefix, --cjk and --montserrat (or --kit-latin) are needed")
+    if args.kit_set and (args.kit_latin or args.no_kit_texts or args.prefix == KIT_PREFIX):
+        parser.error("--kit-set needs the set's own Latin fonts, the kit's texts and a prefix of its own")
     if args.kit_latin:
         if args.latin_symbols:
             parser.error("--latin-symbols needs Latin fonts of the set's own")
@@ -484,8 +493,8 @@ def main():
     code = [(ord(c),) + render(latin, drawn, c, CODE_SIZE) for c in CODE_CHARS]
     write_font(out, f"{args.prefix}_code_{CODE_SIZE}", CODE_SIZE, code, line_metrics(latin, code, CODE_SIZE),
                {}, None, "Montserrat Medium, digits for a large code")
-    (out / f"{args.prefix}.c").write_text(set_source(args.prefix, "the fonts of one application"),
-                                          encoding="utf-8")
+    (out / f"{args.prefix}.c").write_text(
+        set_source(args.prefix, "the fonts of one application", kit_set=args.kit_set), encoding="utf-8")
     numbers = (write_numbers(out, args.prefix, args.numbers, args.montserrat, args.prefix)
                if args.numbers else None)
     manifest = {

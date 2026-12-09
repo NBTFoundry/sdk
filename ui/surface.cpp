@@ -52,7 +52,7 @@ void set_log(void (*print)(const char* line)) {
 
 Surface::Surface()
     : display_(NULL), pixels_(NULL), width_(0), height_(0), stride_(0), transparent_(false),
-      drawn_(NULL) {}
+      drawn_(NULL), area_count_(0) {}
 
 Surface::~Surface() {
   release();
@@ -98,6 +98,7 @@ lv_display_t* Surface::bind(Frame& frame, bool transparent, bool* rebound) {
 
 void Surface::refresh(Area* drawn) {
   if (drawn) *drawn = Area();
+  area_count_ = 0;
   if (!display_) return;
   drawn_ = drawn;
   lv_refr_now(display_);
@@ -105,10 +106,15 @@ void Surface::refresh(Area* drawn) {
 }
 
 void Surface::flushed(const lv_area_t& a) {
-  if (!drawn_ || a.x1 < 0 || a.y1 < 0 || a.x2 < a.x1 || a.y2 < a.y1) return;
+  if (a.x1 < 0 || a.y1 < 0 || a.x2 < a.x1 || a.y2 < a.y1) return;
   const Area area = {static_cast<size_t>(a.x1), static_cast<size_t>(a.y1),
                      static_cast<size_t>(a.x2 - a.x1 + 1), static_cast<size_t>(a.y2 - a.y1 + 1)};
-  drawn_->add(area);
+  if (drawn_) drawn_->add(area);
+  if (area_count_ < kAreas) {
+    areas_[area_count_++] = area;
+  } else {
+    areas_[kAreas - 1].add(area);
+  }
 }
 
 }  // namespace ui

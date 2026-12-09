@@ -26,6 +26,13 @@ and needs no Montserrat file.
 --check (a test; no font files needed) fails when a text uses a character
 the set in --out lacks.
 
+Large figures at an application's own sizes (a gauge's reading, a clock):
+--numbers 64,80 adds <prefix>_numbers_<size> for each size, Montserrat
+Medium's digits, signs (+ - . , : / % and the degree sign) and capital
+letters, falling back to the set's 48 px Latin font for anything else.
+They are drawn from --montserrat, else from LVGL's copy of Montserrat Medium
+in the SDK (third_party/lvgl), so --kit-latin needs no font file for them.
+
 Montserrat-Medium.ttf 9.000: https://github.com/JulietaUla/Montserrat
 (fonts/ttf), the face of LVGL's built-in fonts. NotoSansCJK-Regular.ttc
 2.004: https://github.com/notofonts/noto-cjk (Sans/OTC) or a distribution's
@@ -45,6 +52,9 @@ twice that (28, 36, 48) for a car's panel, where pages are drawn at density
   language lays out alike.
 - <prefix>_code_96: digits for the large code at density 2 (density 1
   draws LVGL's built-in 48 px Montserrat).
+- <prefix>_numbers_<size> (--numbers): large figures at the application's
+  sizes, not part of the set: the application names them itself
+  (extern const lv_font_t <prefix>_numbers_80).
 Regenerate after changing a Chinese or Japanese text: a character missing
 from the fonts is drawn as nothing.
 """
@@ -66,6 +76,8 @@ SDK = Path(__file__).resolve().parent.parent
 KIT_TEXT = SDK / "ui" / "text"
 SIZES = (14, 18, 24, 28, 36, 48)
 CODE_SIZE, CODE_CHARS = 96, " 0123456789"
+NUMBER_CHARS = " %+,-./0123456789:ABCDEFGHIJKLMNOPQRSTUVWXYZ\u00b0"
+LVGL_MONTSERRAT = SDK / "third_party" / "lvgl" / "scripts" / "generators" / "built_in_font" / "Montserrat-Medium.ttf"
 LATIN_RANGES = [(0x20, 0x7E), (0xA0, 0x17F), (0x2013, 0x2014), (0x2018, 0x201E),
                 (0x2022, 0x2022), (0x2026, 0x2026), (0x20AC, 0x20AC)]
 FACES = {"sc": ("Noto Sans CJK SC", "zh"), "jp": ("Noto Sans CJK JP", "ja")}
@@ -306,6 +318,38 @@ def sha256(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
+def number_sizes(text):
+    """--numbers: sizes in pixels, comma-separated."""
+    try:
+        sizes = sorted({int(part) for part in text.split(",") if part.strip()})
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text!r}: sizes in pixels, comma-separated")
+    if not sizes or any(not 8 <= size <= 200 for size in sizes):
+        raise argparse.ArgumentTypeError(f"{text!r}: sizes from 8 to 200 pixels")
+    return sizes
+
+
+def write_numbers(out, prefix, sizes, montserrat, latin_prefix):
+    """<prefix>_numbers_<size>: large figures, falling back to the Latin 48 px
+    font of `latin_prefix`. Returns the manifest's entry and its source's."""
+    path = Path(montserrat) if montserrat else LVGL_MONTSERRAT
+    if not path.is_file():
+        raise SystemExit(f"make_ui_fonts: no Montserrat Medium at {path} (the SDK's LVGL submodule)")
+    source = Source(path)
+    chars = [c for c in NUMBER_CHARS if ord(c) in source.cmap]
+    for size in sizes:
+        drawn = source.at(size)
+        glyphs = sorted((ord(c),) + render(source, drawn, c, size) for c in chars)
+        kerns = kerning(source, chars, size)
+        index = {g[0]: i + 1 for i, g in enumerate(glyphs)}
+        kerns = {(index[ord(a)], index[ord(b)]): v for (a, b), v in kerns.items()}
+        write_font(out, f"{prefix}_numbers_{size}", size, glyphs, line_metrics(source, glyphs, size), kerns,
+                   f"{latin_prefix}_latin_48", "Montserrat Medium, large figures")
+    entry = {"sizes": sizes, "characters": "".join(chars),
+             "source": "sdk:third_party/lvgl" if not montserrat else path.name}
+    return entry, (path.name, {"sha256": sha256(path), "revision": source.revision})
+
+
 def set_source(prefix, about, latin_prefix=None):
     """The set's C source; `latin_prefix`: the set whose Latin fonts and
     large digits it takes (the kit's)."""
@@ -372,7 +416,8 @@ def check(out, needs):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--montserrat", type=Path, help="Montserrat-Medium.ttf (not with --kit-latin)")
+    parser.add_argument("--montserrat", type=Path,
+                        help="Montserrat-Medium.ttf (with --kit-latin: only for --numbers)")
     parser.add_argument("--cjk", type=Path, help="NotoSansCJK-Regular.ttc")
     parser.add_argument("--kit-latin", action="store_true",
                         help="only the Chinese and Japanese fonts: the Latin ones and the digits are the kit's")
@@ -386,6 +431,8 @@ def main():
                         help="without the kit's own texts (ui/text)")
     parser.add_argument("--latin-symbols", default="",
                         help="characters drawn from Noto Sans CJK JP in the Latin font (language names)")
+    parser.add_argument("--numbers", type=number_sizes, default=[],
+                        help="sizes of large figures, comma-separated (64,80): <prefix>_numbers_<size>")
     parser.add_argument("--prefix", help="C name of the set and its fonts' prefix")
     parser.add_argument("--out", type=Path, required=True, help="the folder to write into")
     args = parser.parse_args()
@@ -439,6 +486,8 @@ def main():
                {}, None, "Montserrat Medium, digits for a large code")
     (out / f"{args.prefix}.c").write_text(set_source(args.prefix, "the fonts of one application"),
                                           encoding="utf-8")
+    numbers = (write_numbers(out, args.prefix, args.numbers, args.montserrat, args.prefix)
+               if args.numbers else None)
     manifest = {
         "generator": "tools/make_ui_fonts.py",
         "prefix": args.prefix,
@@ -454,10 +503,18 @@ def main():
                             "revision": {face: s.revision for face, s in faces.items()}},
         },
     }
+    add_numbers(manifest, numbers)
     write_manifest(out, manifest)
     print(f"make_ui_fonts: {len(needs['sc'])} Chinese and {len(needs['jp'])} Japanese characters; "
-          f"{len(SIZES) * 3 + 1} fonts and the set {args.prefix} in {out}")
+          f"{len(SIZES) * 3 + 1 + len(args.numbers)} fonts and the set {args.prefix} in {out}")
     return 0
+
+
+def add_numbers(manifest, numbers):
+    if numbers:
+        entry, (name, source) = numbers
+        manifest["numbers"] = entry
+        manifest["sources"].setdefault(name, source)
 
 
 def write_manifest(out, manifest):
@@ -489,7 +546,9 @@ def write_kit_latin(args, folders, needs):
     (out / f"{args.prefix}.c").write_text(
         set_source(args.prefix, "the Chinese and Japanese fonts of one application, the kit's Latin ones",
                    KIT_PREFIX), encoding="utf-8")
-    write_manifest(out, {
+    numbers = (write_numbers(out, args.prefix, args.numbers, args.montserrat, KIT_PREFIX)
+               if args.numbers else None)
+    manifest = {
         "generator": "tools/make_ui_fonts.py --kit-latin",
         "prefix": args.prefix,
         "catalogs": [Path(f).as_posix() if f != KIT_TEXT else "sdk:ui/text" for f in folders],
@@ -499,9 +558,11 @@ def write_kit_latin(args, folders, needs):
         "jp": needs["jp"],
         "sources": {args.cjk.name: {"sha256": sha256(args.cjk),
                                     "revision": {face: s.revision for face, s in faces.items()}}},
-    })
+    }
+    add_numbers(manifest, numbers)
+    write_manifest(out, manifest)
     print(f"make_ui_fonts: {len(needs['sc'])} Chinese and {len(needs['jp'])} Japanese characters; "
-          f"{len(SIZES) * 2} fonts and the set {args.prefix} (the kit's Latin) in {out}")
+          f"{len(SIZES) * 2 + len(args.numbers)} fonts and the set {args.prefix} (the kit's Latin) in {out}")
     return 0
 
 

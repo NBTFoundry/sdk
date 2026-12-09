@@ -14,6 +14,10 @@ Conventions:
   waits and notices are `nbt::ui::Page`s shown by `nbt::ui::Window` (or
   `draw_over()` over the app's own GL picture). The theme (BMW, MINI, Supra)
   and language come from the manager: never a setting of the app's own.
+- **A live screen of its own** (gauges: values every frame) keeps its LVGL
+  objects on a `Surface` bound to `window.frame()`, in the palette's colours
+  and the kit's fonts (`--numbers` for large figures), shown with
+  `window.show(surface)` (docs/ui.md "Drawing"; nf-gauges).
 - **Every wait shows.** Anything over ~300 ms (loading a game, a scan, a
   network call) is a page with `spinner`, or `progress` when the app knows
   how far it is; with a step, `step_label`. The heartbeat keeps ticking.

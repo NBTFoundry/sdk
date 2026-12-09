@@ -51,6 +51,8 @@ while (!lifecycle.stopping()) {
   costs a digest. `wait()` sleeps on the input fds.
 - `over_picture`: pages over the application's own GL picture
   (`draw_over()`, then the application swaps).
+- `show(surface)`: a screen of the application's own LVGL objects instead
+  of a page ("Drawing"); the next `show(page)` draws its page whole.
 - A health check (no window) draws off screen and logs the first frame's
   digest.
 
@@ -110,6 +112,23 @@ cursor, rules, the backdrop, a spinner, a dialog) for a `Custom` or a screen
 of the application's own. Sizes are at density 1; `px()` scales them (2 on a
 car's panel).
 
+A screen that changes every frame (live gauges) keeps its own LVGL objects
+instead of a `Custom`, which is built again whenever its key changes: a
+`Surface` (`surface.hpp`) bound to `window.frame()`, its objects made once
+and changed in place, then `window.show(surface)` draws only what changed
+and shows those areas one by one (`Surface::areas()`), not the frame they
+span. `bind()` sets `rebound` when the frame was made anew (a desktop window
+resized): its objects are gone, build them again.
+
+```cpp
+nbt::ui::Surface own;
+bool rebound = false;
+if (!own.bind(window.frame(), false, &rebound)) return 1;
+if (rebound) build(own.screen());  // the palette, the fonts, draw::*
+update(own.screen(), values);      // set texts, angles, colours
+window.show(own);
+```
+
 ## Texts
 
 `text.hpp`, `tools/ui_text.py`: catalogs in the manager's seven languages,
@@ -135,6 +154,10 @@ python3 $(NBT_SDK_DIR)/tools/make_ui_fonts.py --kit-latin \
 
 and passes `myapp_fonts` as `WindowConfig::fonts`. Regenerate after
 changing a Chinese or Japanese text: a missing character draws nothing.
+Large figures at the application's own sizes (a gauge's reading): add
+`--numbers 64,80` for `myapp_fonts_numbers_64` and `_80` (digits, signs,
+capitals; LVGL's Montserrat in the SDK, no font file needed), declared by the
+application (`extern "C" const lv_font_t myapp_fonts_numbers_80;`).
 `make_ui_fonts.py --check --catalog text --out src/fonts` (in `make test`)
 fails until then. The kit's own: `make ui-fonts MONTSERRAT=...`.
 

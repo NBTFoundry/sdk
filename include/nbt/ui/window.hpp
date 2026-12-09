@@ -37,6 +37,7 @@
 #include "nbt/ui/gl_presenter.hpp"
 #include "nbt/ui/nav.hpp"
 #include "nbt/ui/renderer.hpp"
+#include "nbt/ui/surface.hpp"
 
 namespace nbt {
 namespace ui {
@@ -96,6 +97,13 @@ class Window {
   /* With over_picture: draws `page` over the application's picture, drawn
    * this frame (blended; the application swaps). */
   bool draw_over(Page& page, uint64_t now_ms);
+  /* A screen of the application's own LVGL objects instead of a page (live
+   * gauges: docs/ui.md, "Drawing"): `surface`, bound to frame(), draws what
+   * is invalidated on it, and those areas are shown (one by one: values far
+   * apart move few pixels); the next show(page) draws its whole page. True
+   * when a frame was shown. In a health check the first frame's digest is
+   * logged, as a page's. */
+  bool show(Surface& surface);
   /* Sleeps until input comes, `timeout_ms` passes (at most 1000: the
    * lifecycle's heartbeat), or the page moves by itself. */
   void wait(unsigned timeout_ms);

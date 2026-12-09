@@ -2,13 +2,15 @@
 /* The UI kit's unit tests: texts, the page's digests (an unchanged page is
  * not drawn again, a focus move redraws its rows only), only the rows in
  * sight made, touches, the moves of every input, what a window's observer
- * sees, the focus order, the QR code, the page on the phone. */
+ * sees, the focus order, the QR code, the page on the phone, a window
+ * showing an application's own screen between pages. */
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
+#include "nbt/app/lifecycle.hpp"
 #include "nbt/app/video.hpp"
 #include "nbt/ui/draw.hpp"
 #include "nbt/ui/kit_text.hpp"
@@ -16,6 +18,7 @@
 #include "nbt/ui/phone.hpp"
 #include "nbt/ui/qr.hpp"
 #include "nbt/ui/renderer.hpp"
+#include "nbt/ui/surface.hpp"
 #include "nbt/ui/window.hpp"
 
 using namespace nbt::ui;
@@ -600,6 +603,58 @@ void test_phone() {
 
 }  // namespace
 
+/* An application's own screen on a Surface (live gauges) between pages:
+ * shown through the window, then the page drawn whole again. */
+void test_window_surface() {
+  set_language(kEnglish);
+  unsetenv("NBT_LAUNCH");
+  setenv("NBT_LAUNCH", "check", 1);  // no window: the frame only
+  nbt::app::Lifecycle lifecycle;
+  CHECK(lifecycle.init(0, NULL) == 0);
+  Window window;
+  const WindowConfig config = {"test", 640, 240, false, NULL, 0};
+  CHECK(window.open(lifecycle, config));
+  CHECK(!window.has_window() && window.width() == 640 && window.height() == 240);
+  Page p;
+  p.title = "Page";
+  CHECK(!window.show(p, 0));  // drawn, not shown: no window
+  const uint32_t page = window.frame().digest();
+  Surface own;
+  bool rebound = false;
+  CHECK(own.bind(window.frame(), false, &rebound) && rebound);
+  lv_obj_t* screen = own.screen();
+  lv_obj_set_style_bg_color(screen, lv_color_hex(0x204080), 0);
+  lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, 0);
+  lv_obj_invalidate(screen);
+  CHECK(!window.show(own));
+  const uint32_t mine = window.frame().digest();
+  CHECK(mine != page);
+  const Area* areas = NULL;
+  CHECK(own.areas(&areas) == 1 && areas[0].width == 640 && areas[0].height == 240);
+  // Nothing invalidated: nothing drawn, the pixels stay.
+  CHECK(!window.show(own) && window.frame().digest() == mine);
+  CHECK(own.areas(&areas) == 0);
+  // Two values far apart: two small areas, not the frame they span.
+  lv_obj_t* left = lv_obj_create(screen);
+  lv_obj_t* right = lv_obj_create(screen);
+  lv_obj_set_pos(left, 10, 10);
+  lv_obj_set_pos(right, 560, 180);
+  lv_obj_set_size(left, 40, 30);
+  lv_obj_set_size(right, 40, 30);
+  CHECK(!window.show(own));
+  CHECK(own.areas(&areas) == 2 && areas[0].width * areas[0].height + areas[1].width * areas[1].height < 640 * 40);
+  lv_obj_delete(left);
+  lv_obj_delete(right);
+  CHECK(!window.show(own) && window.frame().digest() == mine);
+  // The page again: all of it, though it did not change.
+  CHECK(!window.show(p, 0));
+  CHECK(window.frame().digest() == page);
+  own.release();
+  window.close();
+  unsetenv("NBT_LAUNCH");
+  ++g_suites;
+}
+
 int main() {
   test_text();
   test_theme();
@@ -612,6 +667,7 @@ int main() {
   test_actions();
   test_qr();
   test_phone();
+  test_window_surface();
   printf("ALL %d UI TEST SUITES PASSED\n", g_suites);
   return 0;
 }

@@ -29,6 +29,15 @@ class Surface {
   lv_display_t* bind(Frame& frame, bool transparent, bool* rebound);
   /* Draws what is invalidated now; `drawn` (may be NULL) covers it. */
   void refresh(Area* drawn);
+  /* The areas the last refresh() drew, each as LVGL drew it (at most
+   * kAreas: further ones join the last). Values far apart (gauges) make
+   * small areas whose cover is most of the frame: shown one by one, far
+   * fewer pixels move. */
+  enum { kAreas = 16 };
+  size_t areas(const Area** out) const {
+    *out = areas_;
+    return area_count_;
+  }
   /* Forgets the display (before the frame's pixels go away). */
   void release();
 
@@ -48,6 +57,8 @@ class Surface {
   size_t width_, height_, stride_;
   bool transparent_;
   Area* drawn_;
+  Area areas_[kAreas];
+  size_t area_count_;
 };
 
 }  // namespace ui

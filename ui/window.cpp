@@ -9,7 +9,6 @@
 
 #include "nbt/app/log.hpp"
 #include "nbt/ui/fonts.hpp"
-#include "nbt/ui/surface.hpp"
 #include "nbt/ui/theme.hpp"
 
 namespace nbt {
@@ -208,6 +207,28 @@ bool Window::show(Page& page, uint64_t now_ms) {
   Area changed;
   if (!draw(page, now_ms, &changed) || !window_ || over_ || changed.empty()) return false;
   presenter_.upload(frame_, changed);
+  const uint64_t drawn = now_us();
+  presenter_.draw(video_.window_width(), video_.window_height(), false);
+  video_.swap();
+  report(start, drawn, now_us());
+  return true;
+}
+
+bool Window::show(Surface& surface) {
+  if (!open_ || !frame_.pixels) return false;
+  const uint64_t start = now_us();
+  Area changed;
+  surface.refresh(&changed);
+  renderer_.invalidate();  // the frame holds the application's pixels now
+  spinning_ = false;
+  if (first_) {
+    first_ = false;
+    if (!window_) app::log_info("first frame %08x", frame_.digest());
+  }
+  if (!window_ || over_ || changed.empty()) return false;
+  const Area* areas = NULL;
+  const size_t count = surface.areas(&areas);
+  for (size_t i = 0; i < count; ++i) presenter_.upload(frame_, areas[i]);
   const uint64_t drawn = now_us();
   presenter_.draw(video_.window_width(), video_.window_height(), false);
   video_.swap();

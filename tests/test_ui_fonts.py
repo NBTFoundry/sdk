@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: MPL-2.0
-"""tools/make_ui_fonts.py: the coverage check an application's tests run, and
-an application's set on the kit's Latin fonts (--kit-latin)."""
+"""tools/make_ui_fonts.py: the coverage check an application's tests run, an
+application's set on the kit's Latin fonts (--kit-latin) and its large
+figures (--numbers)."""
 
 import importlib.util
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -66,6 +68,34 @@ class KitLatinTest(unittest.TestCase):
             self.assertIn("&nbt_ui_fonts_latin_14,", source)
             self.assertIn("&nbt_ui_fonts_code_96}", source)
             self.assertEqual(run("--check", "--catalog", texts, "--out", out).returncode, 0)
+
+    def test_large_figures_at_the_applications_sizes(self):
+        """From LVGL's Montserrat Medium: no font file besides Noto."""
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "fonts"
+            texts = catalog(Path(tmp) / "text", {})
+            result = run("--kit-latin", "--cjk", NOTO, "--catalog", texts, "--numbers", "80,64",
+                         "--prefix", "demo_fonts", "--out", out)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            for size in (64, 80):
+                source = (out / f"demo_fonts_numbers_{size}.c").read_text()
+                self.assertIn(f"const lv_font_t demo_fonts_numbers_{size} = {{", source)
+                self.assertIn(".fallback = &nbt_ui_fonts_latin_48,", source)
+                for char in "0", "9", ".", "%", "\u00b0", "D":
+                    self.assertIn(f"/* U+{ord(char):04X} */", source)
+                self.assertNotIn("/* U+0061 */", source)  # no lower case
+            self.assertNotIn("numbers", (out / "demo_fonts.c").read_text())  # not in the set
+            manifest = json.loads((out / "glyphs.json").read_text())
+            self.assertEqual(manifest["numbers"]["sizes"], [64, 80])
+            self.assertEqual(manifest["numbers"]["source"], "sdk:third_party/lvgl")
+            self.assertIn("Montserrat-Medium.ttf", manifest["sources"])
+            self.assertEqual(run("--check", "--catalog", texts, "--out", out).returncode, 0)
+
+    def test_numbers_need_sizes(self):
+        result = run("--kit-latin", "--cjk", NOTO, "--numbers", "big", "--prefix", "demo_fonts",
+                     "--out", "unused")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("sizes in pixels", result.stderr)
 
     def test_the_kits_own_texts_give_the_kits_own_fonts(self):
         """Same glyphs, same line: only the names differ."""

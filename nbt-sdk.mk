@@ -79,6 +79,9 @@ NBT_SDK_MAKE = $(MAKE) --no-print-directory -C $(NBT_SDK_ROOT) BUILD_DIR=$(NBT_S
 	QNX_ENV="$(QNX_ENV)" QNX_SCREEN_LIBDIR="$(QNX_SCREEN_LIBDIR)" NBT_TOOLCHAIN="$(NBT_TOOLCHAIN)" \
 	NBT_MOD_UNALIGNED="$(NBT_MOD_UNALIGNED)" NBT_MOD_ALIGN_CHECK="$(NBT_MOD_ALIGN_CHECK)"
 
+# Each nbt-sdk-* target below is a sub-make of the SDK into the same build
+# folder, and make -j runs them at once: two that build a same file must be
+# ordered (tests/test_submakes.py checks it).
 .PHONY: nbt-sdk-host nbt-sdk-asan nbt-sdk-qnx nbt-sdk-qnx-sdp
 nbt-sdk-host:
 	+@$(NBT_SDK_MAKE) libs-host
@@ -93,6 +96,10 @@ $(sort $(NBT_SDK_FRONT_HOST_LIBS) $(NBT_SDK_TEXT_HOST_LIBS) $(NBT_SDK_TLS_HOST_L
 $(sort $(NBT_SDK_FRONT_ASAN_LIBS) $(NBT_SDK_TEXT_ASAN_LIBS) $(NBT_SDK_TLS_ASAN_LIBS)): nbt-sdk-asan ;
 $(sort $(NBT_SDK_FRONT_QNX_LIBS) $(NBT_SDK_TEXT_QNX_LIBS) $(NBT_SDK_TLS_QNX_LIBS)): nbt-sdk-qnx ;
 $(NBT_SDK_UI_SDP_LIBS): nbt-sdk-qnx-sdp ;
+# An application's check-static-init runs the SDK's ($(NBT_SDK_MAKE)
+# check-static-init), which checks the host libraries' objects: they are built
+# first, by nbt-sdk-host, never by both sub-makes at once.
+check-static-init: | nbt-sdk-host
 
 # --- Without the QNX SDP: modules and guests, run by nbt-runner ---
 # (docs/native-apps.md) Compile with $(NBT_MOD_CC) $(NBT_MOD_CFLAGS) or
@@ -139,7 +146,8 @@ nbt-sdk-runner:
 $(NBT_SDK_RUNNER): nbt-sdk-runner ;
 nbt-sdk-mod:
 	+@$(NBT_SDK_MAKE) libs-mod guest-runtime
-nbt-sdk-asound:
+# nbt-asound.so links libnbt-sdk-qnx.a: after nbt-sdk-qnx, which builds it.
+nbt-sdk-asound: | nbt-sdk-qnx
 	+@$(NBT_SDK_MAKE) asound-qnx
 $(NBT_SDK_ASOUND): nbt-sdk-asound ;
 # (the toolchain's own files are not the SDK's to make: module/flags.mk)

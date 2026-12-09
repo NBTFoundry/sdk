@@ -248,8 +248,16 @@ def main():
     if len(sys.argv) != 3:
         sys.exit(__doc__.strip().splitlines()[-1])
     for name, lines in generate(gles2_commands(sys.argv[1])).items():
-        with open(os.path.join(sys.argv[2], name), "w") as f:
-            f.write("\n".join(lines) + "\n")
+        write(os.path.join(sys.argv[2], name), "\n".join(lines) + "\n")
+
+
+def write(path, text):
+    """An application's guest and nbt-runner sub-makes may both generate the
+    stream at once: each file is replaced whole, never seen half written."""
+    temp = "%s.%d.tmp" % (path, os.getpid())
+    with open(temp, "w") as f:
+        f.write(text)
+    os.replace(temp, path)
 
 
 if __name__ == "__main__":

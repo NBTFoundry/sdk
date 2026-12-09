@@ -39,6 +39,8 @@ jobs:
         with:
           submodules: true
       - run: make toolchain
+      # nbt-sdk.mk's sub-makes never build a file twice at once (it needs the toolchain).
+      - run: python3 -m unittest -v tests.test_submakes
       - run: make -j"$(nproc)" module-probe guest-probe car-probe smoke-module ui-module
       - run: make -j"$(nproc)" BUILD_DIR=build/unaligned NBT_MOD_UNALIGNED=1 module-probe guest-probe car-probe smoke-module
       - run: make -j"$(nproc)" BUILD_DIR=build/alignment NBT_MOD_ALIGN_CHECK=1 module-probe guest-probe

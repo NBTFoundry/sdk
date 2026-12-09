@@ -17,6 +17,7 @@
 #include "../asound/asound_queue.hpp"
 #include "nbt/app/audio_mix.hpp"
 #include "nbt/app/clock.hpp"
+#include "test_port.hpp"
 
 using nbt::asound::FrameQueue;
 using nbt::asound::QuietRoute;
@@ -300,12 +301,16 @@ void test_no_output() {
 
 int main() {
   signal(SIGPIPE, SIG_IGN);
-  const int port = 30000 + getpid() % 5000;
+  int port = 0, converted = 0;
+  const int reserved = reserve_port(&port), reserved_converted = reserve_port(&converted);
+  CHECK(reserved >= 0 && reserved_converted >= 0);
   test_quiet_route();
   test_queue();
   test_no_output();
   test_mixer_playback(port);
-  test_mixer_converted(port + 1);
+  test_mixer_converted(converted);
+  close(reserved);
+  close(reserved_converted);
   printf("asound: %d tests passed\n", g_tests_run);
   return 0;
 }

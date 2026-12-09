@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // The unit tests of NBT Manager's mixer and its clients.
 #include "sdk_test.hpp"
+#include "test_port.hpp"
 
 namespace {
 
@@ -115,13 +116,13 @@ static int count_text(const char* path, const char* text) {
 
 struct VoiceMixer {
   char dir[64], capture[96], events[96], dump[96], calls[96], off[96], address[32];
-  int port;
+  int port, reserved;
   pid_t pid;
 };
 
 /* A mixer with the faked A2I library and audioconn, its output in a file;
  * `env` "NAME=value" pairs for it. */
-static void voice_mixer(VoiceMixer* m, int salt, const char* const* env) {
+static void voice_mixer(VoiceMixer* m, const char* const* env) {
   make_temp_dir(m->dir, sizeof(m->dir), "voice");
   snprintf(m->capture, sizeof(m->capture), "%s/mix", m->dir);
   snprintf(m->events, sizeof(m->events), "%s/events", m->dir);
@@ -134,7 +135,8 @@ static void voice_mixer(VoiceMixer* m, int salt, const char* const* env) {
            "#!/bin/sh\necho \"$*\" >> \"%s\"\n[ \"$1\" = -b ] && exit ${NBT_TEST_GRANT:-0}\nexit 0\n",
            m->calls);
   write_file(script, text, 0700);
-  m->port = 40000 + (getpid() + salt) % 5000;
+  m->reserved = reserve_port(&m->port);
+  CHECK(m->reserved >= 0);
   snprintf(m->address, sizeof(m->address), "127.0.0.1:%d", m->port);
   m->pid = fork();
   CHECK(m->pid >= 0);
@@ -152,6 +154,7 @@ static void voice_mixer(VoiceMixer* m, int salt, const char* const* env) {
 
 static void voice_mixer_end(VoiceMixer* m) {
   CHECK(ends_within(m->pid, 4000));
+  close(m->reserved);
   char cmd[128];
   snprintf(cmd, sizeof(cmd), "rm -rf %s", m->dir);
   CHECK(system(cmd) == 0);
@@ -210,7 +213,7 @@ static size_t mix_frames_at(const char* capture, int value) {
  * after; everything else is lowered meanwhile. */
 static void test_audio_mix_prompts() {
   VoiceMixer m;
-  voice_mixer(&m, 2, NULL);
+  voice_mixer(&m, NULL);
   nbt::app::MixPrompts prompts;
   CHECK(open_prompts(&prompts, m.address));
   setenv("NBT_AUDIO_MIXER", m.address, 1);
@@ -248,7 +251,7 @@ static void test_audio_mix_prompts() {
 static void test_audio_mix_prompts_in_the_mix() {
   const char* const refused[] = {"NBT_TEST_GRANT=1", NULL};
   VoiceMixer m;
-  voice_mixer(&m, 3, refused);
+  voice_mixer(&m, refused);
   nbt::app::MixPrompts prompts;
   CHECK(open_prompts(&prompts, m.address));
   send_prompt(&prompts, 22050, 2, 3000, 1000, 0.2); /* stereo: the two halves */
@@ -264,7 +267,7 @@ static void test_audio_mix_prompts_in_the_mix() {
   voice_mixer_end(&m);
 
   const char* const none[] = {"NBT_PROMPT_EP=0", NULL};
-  voice_mixer(&m, 4, none);
+  voice_mixer(&m, none);
   CHECK(open_prompts(&prompts, m.address));
   send_prompt(&prompts, 44100, 1, 2500, 0, 0.1);
   CHECK(wait_played(&prompts, nbt::app::kMixPromptMix, 1, 5000));
@@ -279,7 +282,7 @@ static void test_audio_mix_prompts_in_the_mix() {
  * it): the rest is dropped and the focus given back. */
 static void test_audio_mix_prompt_dropped() {
   VoiceMixer m;
-  voice_mixer(&m, 5, NULL);
+  voice_mixer(&m, NULL);
   nbt::app::MixPrompts prompts;
   CHECK(open_prompts(&prompts, m.address));
   send_prompt(&prompts, 16000, 1, 3000, 0, 3.0);
@@ -338,7 +341,7 @@ static bool recv_all(int fd, void* out, size_t size) {
 static void test_audio_mix_mic() {
   const char* const factory[] = {"NBT_FAKE_A2I_COOKIE=abababa", NULL};
   VoiceMixer m;
-  voice_mixer(&m, 6, factory);
+  voice_mixer(&m, factory);
   char reply[32];
   int fd = -1;
   for (int i = 0; i < 100 && fd < 0; ++i) {
@@ -373,7 +376,7 @@ static void test_audio_mix_mic() {
   voice_mixer_end(&m);
 
   const char* const broken[] = {"NBT_FAKE_A2I_CAPTURE=0", NULL};
-  voice_mixer(&m, 7, broken);
+  voice_mixer(&m, broken);
   fd = -1;
   for (int i = 0; i < 100 && fd < 0; ++i) {
     fd = mic_connect(m.port, reply, sizeof(reply));
@@ -394,7 +397,9 @@ static void test_audio_mix_hold() {
   const int capture_fd = mkstemp(capture);
   CHECK(capture_fd >= 0);
   close(capture_fd);
-  const int port = 40000 + (getpid() + 1) % 5000;
+  int port = 0;
+  const int reserved = reserve_port(&port);
+  CHECK(reserved >= 0);
   char address[32];
   snprintf(address, sizeof(address), "127.0.0.1:%d", port);
   const pid_t mixer = fork();
@@ -429,6 +434,7 @@ static void test_audio_mix_hold() {
   char byte;
   CHECK(recv(hold, &byte, 1, 0) == 0);
   close(hold);
+  close(reserved);
   unlink(capture);
   g_tests_run++;
 }
@@ -438,8 +444,11 @@ static void test_audio_mix() {
   const int capture_fd = mkstemp(capture);
   CHECK(capture_fd >= 0);
   close(capture_fd);
+  int port = 0;
+  const int reserved = reserve_port(&port);
+  CHECK(reserved >= 0);
   char address[32];
-  snprintf(address, sizeof(address), "127.0.0.1:%d", 40000 + getpid() % 5000);
+  snprintf(address, sizeof(address), "127.0.0.1:%d", port);
   const pid_t mixer = fork();
   CHECK(mixer >= 0);
   if (mixer == 0) {
@@ -465,7 +474,7 @@ static void test_audio_mix() {
     CHECK(nbt::app::mix_send(fd, 'R', &route, 1));
     for (int i = 0; i < 20; ++i) CHECK(nbt::app::mix_send(fd, 'P', frames, sizeof(frames)));
     usleep(300000);
-    CHECK(mix_end(40000 + getpid() % 5000) == '0'); /* somebody plays: it stays */
+    CHECK(mix_end(port) == '0'); /* somebody plays: it stays */
     pcm.close();
   }
   unsetenv("NBT_AUDIO_MIXER");
@@ -478,7 +487,7 @@ static void test_audio_mix() {
   if (idle == 0) _exit(nbt::app::mix_serve(address, 60000)); /* no client: no output opened */
   char ended = 0;
   for (int i = 0; i < 100 && ended != '1'; ++i) {
-    ended = mix_end(40000 + getpid() % 5000);
+    ended = mix_end(port);
     if (ended != '1') usleep(20000);
   }
   CHECK(ended == '1');
@@ -492,6 +501,7 @@ static void test_audio_mix() {
     too_loud = too_loud || sample[0] > 2000 || sample[1] > 2000;
   }
   fclose(in);
+  close(reserved);
   unlink(capture);
   CHECK(both && !too_loud);
   g_tests_run++;
@@ -567,8 +577,11 @@ static void play_guest(GuestPlay* out, unsigned level_after_ms, unsigned total_m
   const int capture_fd = mkstemp(capture);
   CHECK(capture_fd >= 0);
   close(capture_fd);
+  int port = 0;
+  const int reserved = reserve_port(&port);
+  CHECK(reserved >= 0);
   char address[32];
-  snprintf(address, sizeof(address), "127.0.0.1:%d", 45000 + (getpid() + total_ms) % 5000);
+  snprintf(address, sizeof(address), "127.0.0.1:%d", port);
   const pid_t mixer = fork();
   CHECK(mixer >= 0);
   if (mixer == 0) {
@@ -609,6 +622,7 @@ static void play_guest(GuestPlay* out, unsigned level_after_ms, unsigned total_m
   CHECK(in != NULL);
   out->frames = fread(out->mix, 4, GuestPlay::kMax, in);
   fclose(in);
+  close(reserved);
   unlink(capture);
   char t0_path[64];
   snprintf(t0_path, sizeof(t0_path), "%s.t0", capture);
@@ -752,8 +766,11 @@ static nbt::app::MixState mix_state_after(const char* gap_ms, unsigned play_ms) 
   const int state_fd = mkstemp(state);
   CHECK(state_fd >= 0);
   close(state_fd);
+  int port = 0;
+  const int reserved = reserve_port(&port);
+  CHECK(reserved >= 0);
   char address[32];
-  snprintf(address, sizeof(address), "127.0.0.1:%d", 35000 + (getpid() + play_ms) % 5000);
+  snprintf(address, sizeof(address), "127.0.0.1:%d", port);
   const pid_t mixer = fork();
   CHECK(mixer >= 0);
   if (mixer == 0) {
@@ -784,6 +801,7 @@ static nbt::app::MixState mix_state_after(const char* gap_ms, unsigned play_ms) 
   unsetenv("NBT_AUDIO_MIXER");
   int status = -1;
   CHECK(waitpid(mixer, &status, 0) == mixer && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+  close(reserved);
   setenv("NBT_MIX_STATE", state, 1);
   FILE* in = fopen(state, "r");  // written from the start, gaps or not
   CHECK(in != NULL && fgetc(in) != EOF);
@@ -926,17 +944,9 @@ static void test_audio_mix_fast_fail_and_nonblocking_close() {
     fclose(f);
     CHECK(chmod(script, 0700) == 0);
 
-    const int probe = socket(AF_INET, SOCK_STREAM, 0);
-    CHECK(probe >= 0);
-    struct sockaddr_in addr;
-    memset(&addr, 0, sizeof(addr));
-    addr.sin_family = AF_INET;
-    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    CHECK(bind(probe, reinterpret_cast<struct sockaddr*>(&addr), sizeof(addr)) == 0);
-    socklen_t addr_len = sizeof(addr);
-    CHECK(getsockname(probe, reinterpret_cast<struct sockaddr*>(&addr), &addr_len) == 0);
-    const int port = ntohs(addr.sin_port);
-    close(probe);
+    int port = 0;
+    const int reserved = reserve_port(&port);
+    CHECK(reserved >= 0);
     char address[32];
     snprintf(address, sizeof(address), "127.0.0.1:%d", port);
 
@@ -978,6 +988,7 @@ static void test_audio_mix_fast_fail_and_nonblocking_close() {
     usleep(50000);
     CHECK(mix_end(port) == '1');
     CHECK(ends_within(mixer, 4000));
+    close(reserved);
     unlink(marker);
     unlink(script);
     rmdir(tmpdir);

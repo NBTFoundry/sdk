@@ -602,6 +602,14 @@ core's system folder (BIOS files) is the data folder, or the files folder
 with `HostConfig::system_in_files`, so users add BIOS files as they add
 games. `--game NAME` starts that file of the files folder instead of
 showing the list (VM runs, measurements); an unknown name shows the list.
+The list ends with Quit (up from the first game).
+
+While a game loads, the screen says "Loading <game>". A core hooked into by
+its application (FinalBurn Neo's) can draw a bar there: `show_load_progress
+(fraction)` from inside `retro_load_game`. The log gives the load's time and,
+when the game closes, the core's time per frame (average, slowest).
+`setting(key, fallback)` reads the application's setting as it is now, for a
+core value picked by game (FinalBurn Neo's `cpu_clock` `auto`).
 
 The list shows file names unless `HostConfig::describe` names the entries:
 called for each file with the core initialised, it gives a label (an arcade
@@ -614,8 +622,9 @@ takes the core's aspect ratio (its geometry's, as shown after the turn).
 The front end's own settings: `aspect` (`4-3`, `pixel`, `full`), `filter`
 (`sharp`, `smooth`, `nearest`), `sound`, `frameskip` (`off`, `auto`, `1`,
 `2`: frames the core runs without drawing, for a core that asks with
-`GET_AUDIO_VIDEO_ENABLE`; `auto` while the loop runs late), `show_fps`,
-`debug_log`.
+`GET_AUDIO_VIDEO_ENABLE`; `auto` while the loop runs late), `show_fps`
+(frames a second and the core's time per frame: near 16.7 ms, nothing to
+spare), `debug_log`.
 `VariableMap` entries feed core variables from other settings
 (`CoreOptions`); a value the core does not list is never given to it. Cores
 declare plain variables (`RETRO_ENVIRONMENT_SET_VARIABLES`): the host does not

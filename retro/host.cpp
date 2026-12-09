@@ -2,10 +2,12 @@
 /* The libretro host's loop: the bridge, the window, sound, controls, the game
  * list and the pause menu around one statically linked core. */
 #include <new>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "host_state.hpp"
@@ -21,6 +23,14 @@ namespace {
 
 enum PauseItem { kResume, kSave, kLoad, kSlot, kDisc, kReset, kGames, kQuit };
 const unsigned kSlots = 4;
+/* The loading screen's bar: the menus' panel and focus colours. */
+const uint32_t kBarBack = 0x1b2230ffu, kBarDone = 0x2e6f8effu;
+
+uint64_t monotonic_us() {
+  struct timespec ts;
+  if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return 0;
+  return static_cast<uint64_t>(ts.tv_sec) * 1000000u + static_cast<uint64_t>(ts.tv_nsec) / 1000u;
+}
 
 struct Events {
   Host* h;
@@ -212,6 +222,8 @@ void open_games(Host& h) {
       if (h.list_order[i] == found) h.menu.set_focus(i);
     }
   }
+  /* After the games: up from the first one reaches it. */
+  h.menu.add("Quit");
   char note[64];
   snprintf(note, sizeof(note), "%u games", static_cast<unsigned>(h.list_count));
   h.menu.set_note(note);
@@ -318,8 +330,11 @@ void draw(Host& h, uint64_t now) {
   h.overlay.begin(w, wh);
   const int scale = frontend::Overlay::scale_for(wh), line = frontend::Overlay::kGlyph * scale;
   if (h.show_fps && h.menu_kind == kMenuClosed) {
-    char fps[16];
-    snprintf(fps, sizeof(fps), "%u fps", h.fps);
+    /* The frames shown each second, and what one costs the core: near a
+     * frame's time (16.7 ms at 60 fps), it has nothing to spare. */
+    char fps[40];
+    snprintf(fps, sizeof(fps), "%u fps %u.%u ms", h.fps, h.core_us_average / 1000u,
+             h.core_us_average % 1000u / 100u);
     const int tw = frontend::Overlay::text_width(fps, scale);
     h.overlay.box(w - tw - line, line / 2, tw + line / 2, line + line / 2, 0x00000099u);
     h.overlay.text(w - tw - line * 3 / 4, line * 3 / 4, scale, fps, 0xffffffffu);
@@ -371,7 +386,11 @@ int run_frames(Host& h, uint64_t now) {
   }
   if (now - h.fps_since_ms >= 1000) {
     h.fps = h.frames_this_second;
+    h.core_us_average = h.frames_this_second
+                            ? static_cast<unsigned>(h.core_us_this_second / h.frames_this_second)
+                            : 0;
     h.frames_this_second = 0;
+    h.core_us_this_second = 0;
     h.fps_since_ms = now;
   }
   if (static_cast<double>(now) > h.next_frame_ms + 5 * h.frame_ms) {
@@ -382,8 +401,14 @@ int run_frames(Host& h, uint64_t now) {
     // Two frames due: the first would be drawn over before any swap shows it.
     const bool covered = n == 0 && static_cast<double>(now) >= h.next_frame_ms + h.frame_ms;
     h.video_on = draw_this_frame(h, now) && !covered;
+    const uint64_t start = monotonic_us();
     retro_run();
     flush_samples(h);
+    const uint64_t spent = monotonic_us() - start;
+    h.core_us_this_second += spent;
+    h.game_core_us += spent;
+    ++h.game_frames;
+    if (spent > h.game_slowest_us) h.game_slowest_us = static_cast<unsigned>(spent);
     if (h.video_on) ++drawn;
     ++h.frames_this_second;
     h.next_frame_ms += h.frame_ms;
@@ -478,6 +503,42 @@ int play(Host& h) {
 void open_pause_menu(Host& h) { open_pause(h); }
 void open_games_menu(Host& h) { open_games(h); }
 
+void draw_loading(Host& h, uint64_t now) {
+  const int w = h.video.window_width(), wh = h.video.window_height();
+  const int scale = frontend::Overlay::scale_for(wh), line = frontend::Overlay::kGlyph * scale;
+  char text[kLabelSize + 16];
+  snprintf(text, sizeof(text), "Loading %s", h.title);
+  const int tw = frontend::Overlay::text_width(text, scale);
+  const int y = wh / 2 - 2 * line;
+  h.overlay.begin(w, wh);
+  h.overlay.box(0, 0, w, wh, 0x000000ffu);
+  h.overlay.text((w - tw) / 2, y, scale, text, 0xffffffffu);
+  if (h.load_fraction >= 0.0f) {
+    const int bw = w / 2, bx = (w - bw) / 2, by = y + 2 * line;
+    const int done = static_cast<int>(static_cast<float>(bw) * h.load_fraction);
+    h.overlay.box(bx, by, bw, line, kBarBack);
+    if (done > 0) h.overlay.box(bx, by, done, line, kBarDone);
+  }
+  h.overlay.end();
+  h.video.swap();
+  h.load_drawn_ms = now;
+  ++h.load_draws;
+  h.screen_dirty = true; /* whatever comes next draws over it */
+}
+
+void show_load_progress(float fraction) {
+  Host* h = host();
+  if (!h || !h->loading || !pthread_equal(h->loading_thread, pthread_self())) return;
+  h->load_fraction = fraction < 0.0f ? 0.0f : fraction > 1.0f ? 1.0f : fraction;
+  const uint64_t now = app::monotonic_ms();
+  if (now - h->load_drawn_ms >= 100) draw_loading(*h, now);
+}
+
+const char* setting(const char* key, const char* fallback) {
+  const Host* h = host();
+  return h ? h->lifecycle.settings().get(key, fallback) : fallback;
+}
+
 Host::Host(const HostConfig& c)
     : config(c),
       mapper(*c.profiles),
@@ -501,6 +562,16 @@ Host::Host(const HostConfig& c)
       frames_this_second(0),
       fps(0),
       fps_since_ms(0),
+      core_us_this_second(0),
+      core_us_average(0),
+      game_core_us(0),
+      game_frames(0),
+      game_slowest_us(0),
+      loading(false),
+      load_fraction(-1.0f),
+      load_drawn_ms(0),
+      load_draws(0),
+      loading_thread(pthread_self()),
       notice_until_ms(0),
       sample_count(0),
       screen_dirty(true),

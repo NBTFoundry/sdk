@@ -16,11 +16,15 @@ Where each measure is valid:
 | --- | --- | --- |
 | Desktop host build | hot spots (`perf record`/`perf report` on `build/nbt-<name>-host`), allocation counts, relative change between two commits | absolute speed |
 | QNX 6.5 VM | that it runs; crash and hang behaviour | any timing: no GPU, emulated CPU |
-| Car | frame rate (the app's **Show FPS** setting), sound, CPU (`pidin` over SSH, if the user agrees) | |
+| Car | frame rate and the core's time per frame (the app's **Show FPS** setting; libnbt-retro logs both per game), sound, CPU (`pidin` over SSH, if the user agrees) | |
 
 Frame rates without the driver: the runner logs `N frames presented in all`
 at the end of a run, and the log's `--- <time> started/exited` lines give its
-length. A swap waits for the display; a frame that is already late should not
+length. An emulator on libnbt-retro logs `core: N frames, X ms each on
+average, Y ms the slowest` when a game closes: the headroom left at 16.7 ms.
+A game at full frame rate that still plays slowly is slow inside the
+emulated machine (Metal Slug 2 on its own board): an emulated CPU clock
+setting fixes that, not frame skip. A swap waits for the display; a frame that is already late should not
 (`VideoEgl::set_swap_interval(0)`, libnbt-retro does it by itself).
 
 In the car (the user runs it, port-car-test writes the steps): one scene, the

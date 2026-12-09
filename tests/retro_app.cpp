@@ -76,6 +76,14 @@ const nbt::retro::VariableMap kVariables[] = {{"region", "core_region", kRegion}
 
 }  // namespace
 
+/* tests/fake_core.c's hooks into its application, as FinalBurn Neo's. */
+extern "C" void fake_core_progress(float fraction) {
+  nbt::retro::show_load_progress(fraction);
+}
+extern "C" const char* fake_core_setting(const char* key) {
+  return nbt::retro::setting(key, "unset");
+}
+
 int main(int argc, char** argv) {
   Profiles profiles = {{&kPad, NULL, NULL, NULL}, &kController, &kKeyboard};
   nbt::retro::HostConfig config = {"fake", "NBT fake core", "Fake console",

@@ -6,6 +6,7 @@
 #ifndef NBT_RETRO_HOST_STATE_HPP
 #define NBT_RETRO_HOST_STATE_HPP
 
+#include <pthread.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -100,6 +101,19 @@ struct Host {
   double frame_ms, next_frame_ms;
   unsigned frames_this_second, fps;
   uint64_t fps_since_ms;
+  /* What retro_run costs: this second's sum (its average shown with the
+   * FPS), and the game's, logged when it closes. */
+  uint64_t core_us_this_second;
+  unsigned core_us_average;
+  uint64_t game_core_us, game_frames;
+  unsigned game_slowest_us;
+  /* A game loading (load_game): the loading screen, and the core's progress
+   * (show_load_progress; below 0 until it tells any). */
+  bool loading;
+  float load_fraction;
+  uint64_t load_drawn_ms;
+  unsigned load_draws;
+  pthread_t loading_thread; /* the GL context's: the only one that draws */
   char notice[96];
   uint64_t notice_until_ms;
   /* The menus are drawn when what they show changed (and now and then):
@@ -121,6 +135,9 @@ void set_host(Host* h);
 /* host.cpp: the car's menus, opened from elsewhere (the phone). */
 void open_pause_menu(Host& h);
 void open_games_menu(Host& h);
+/* host.cpp: the loading screen, "Loading <title>" (and the bar when the
+ * core told its progress). */
+void draw_loading(Host& h, uint64_t now_ms);
 /* phone_page.cpp: the page, its taps (from the main loop). */
 void phone_init(Host& h);
 void phone_poll(Host& h, uint64_t now_ms);

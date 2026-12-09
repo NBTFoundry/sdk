@@ -45,6 +45,29 @@ static void keep_alive(void* host) {
   static_cast<Host*>(host)->lifecycle.tick(app::monotonic_ms(), NULL, NULL);
 }
 
+namespace {
+
+/* A game load, its loading screen up from the start: the core's progress
+ * (show_load_progress) draws on it while it lasts. */
+class Loading {
+ public:
+  Loading(Host& h, uint64_t now_ms) : h_(h) {
+    h_.loading = true;
+    h_.loading_thread = pthread_self();
+    h_.load_fraction = -1.0f;
+    h_.load_draws = 0;
+    draw_loading(h_, now_ms);
+  }
+  ~Loading() { h_.loading = false; }
+
+ private:
+  Loading(const Loading&);
+  Loading& operator=(const Loading&);
+  Host& h_;
+};
+
+}  // namespace
+
 static bool finish_saves(Host& h);
 
 bool data_path(const Host& h, const char* name, const char* file, char* out, size_t size) {
@@ -100,6 +123,16 @@ bool load_game(Host& h, size_t index) {
   const app::FileEntry& entry = h.files.at(index);
   char path[768];
   if (!h.files.path(index, path, sizeof(path))) return false;
+  if (h.config.describe && h.config.describe(entry.name, h.title, sizeof(h.title))) {
+    h.title[sizeof(h.title) - 1] = '\0';
+  } else {
+    h.title[0] = '\0';
+  }
+  if (!h.title[0]) snprintf(h.title, sizeof(h.title), "%s", entry.name);
+  /* The screen says what happens until the game's first frame (seconds for
+   * a big romset), with the core's progress when it tells it. */
+  const uint64_t started = app::monotonic_ms();
+  const Loading loading(h, started);
   struct retro_game_info game;
   memset(&game, 0, sizeof(game));
   game.path = path;
@@ -118,6 +151,7 @@ bool load_game(Host& h, size_t index) {
       h.content = padded;
     }
     if (!h.content) {
+      h.title[0] = '\0';
       notice(h, app::monotonic_ms(), "Cannot read %s", entry.name);
       return false;
     }
@@ -128,18 +162,16 @@ bool load_game(Host& h, size_t index) {
   if (!retro_load_game(&game)) {
     free(h.content);
     h.content = NULL;
+    h.title[0] = '\0';
     notice(h, app::monotonic_ms(), "Cannot start %s", entry.name);
     return false;
   }
   h.loaded = true;
   snprintf(h.game, sizeof(h.game), "%s", entry.name);
-  h.title[0] = '\0';
-  if (h.config.describe && h.config.describe(entry.name, h.title, sizeof(h.title))) {
-    h.title[sizeof(h.title) - 1] = '\0';
-  } else {
-    h.title[0] = '\0';
-  }
-  if (!h.title[0]) snprintf(h.title, sizeof(h.title), "%s", entry.name);
+  app::log_info("loaded in %llu ms (loading screen drawn %u times)",
+                static_cast<unsigned long long>(app::monotonic_ms() - started), h.load_draws);
+  h.game_core_us = h.game_frames = 0;
+  h.game_slowest_us = 0;
   retro_get_system_av_info(&h.av);
   update_aspect(h);
   h.frame_ms = h.av.timing.fps > 1.0 ? 1000.0 / h.av.timing.fps : 1000.0 / 60.0;
@@ -170,6 +202,16 @@ bool load_game(Host& h, size_t index) {
 void unload_game(Host& h) {
   if (!h.loaded) return;
   const app::Lifecycle::Beat beat(h.lifecycle);
+  if (h.game_frames) {
+    /* What the game cost: near a frame's time (16.7 ms at 60 fps) on
+     * average, it ran late; the slowest is often the first frame. */
+    const uint64_t average = h.game_core_us / h.game_frames;
+    app::log_info("core: %llu frames, %llu.%llu ms each on average, %u.%u ms the slowest",
+                  static_cast<unsigned long long>(h.game_frames),
+                  static_cast<unsigned long long>(average / 1000u),
+                  static_cast<unsigned long long>(average % 1000u / 100u),
+                  h.game_slowest_us / 1000u, h.game_slowest_us % 1000u / 100u);
+  }
   save_sram(h, true);
   retro_unload_game();
   free(h.content);

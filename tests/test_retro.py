@@ -22,7 +22,7 @@ BUILD_DIR = os.environ.get(
 )
 APP = os.path.join(BUILD_DIR, "nbt-retro-fake")
 
-SOUTH, EAST, VIEW, MENU, DOWN = 1 << 0, 1 << 1, 1 << 6, 1 << 7, 1 << 12
+SOUTH, EAST, VIEW, MENU, UP, DOWN = 1 << 0, 1 << 1, 1 << 6, 1 << 7, 1 << 11, 1 << 12
 PUSH, BACK = 1 << 0, 1 << 2
 XBOX, DUALSHOCK4 = 1, 2
 
@@ -306,6 +306,21 @@ class RetroHostTest(unittest.TestCase):
             app.stop()
             os.close(ready_r)
             os.close(lease)
+        # The loading screen at the start, then the core's four steps of progress.
+        m = re.search(r"loaded in (\d+) ms \(loading screen drawn (\d+) times\)", app.stderr)
+        self.assertIsNotNone(m, app.stderr)
+        self.assertGreaterEqual(int(m.group(1)), 1300)
+        self.assertEqual(int(m.group(2)), 5)
+
+    def test_the_core_reads_the_application_settings_and_its_time_is_logged(self):
+        app = self.start("--game", "Alpha.fake", region="pal")
+        app.wait(r"^load ")
+        app.wait(r"^setting region=pal$")
+        app.wait(r"^drawn 120 of 120$")
+        self.assertEqual(app.stop(), 0)
+        self.assertRegex(app.stderr, r"loaded in \d+ ms \(loading screen drawn 1 times\)")
+        self.assertRegex(app.stderr, r"core: \d+ frames, \d+\.\d ms each on average, "
+                                     r"\d+\.\d ms the slowest")
 
     def test_an_unknown_game_shows_the_list(self):
         app = self.start("--game", "Missing.fake")
@@ -345,6 +360,16 @@ class RetroHostTest(unittest.TestCase):
         app.wait(r"^load ")
         app.wait(r"^drawn 120 of 120$")
         self.assertEqual(app.stop(), 0)
+
+    def test_the_game_list_ends_with_quit(self):
+        app = self.start()
+        self.press(0)
+        self.press(UP)  # from the first game, round to the last row
+        self.press(0)
+        self.press(SOUTH)
+        self.press(0)
+        self.assertEqual(app.proc.wait(timeout=8), 0)
+        self.assertNotIn("load ", "\n".join(app.lines))
 
     def test_games_named_by_the_application_in_label_order(self):
         with open(os.path.join(self.files, "Bios.fake"), "wb") as f:

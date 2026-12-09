@@ -6,6 +6,7 @@
  *
  *   init | deinit | reset
  *   load <path> size=<n>
+ *   setting region=<value> (the application's setting, at load)
  *   system <directory>    (GET_SYSTEM_DIRECTORY, after load)
  *   rotation <on|refused> (SET_ROTATION, a quarter turn: a game starting "TURN")
  *   unload
@@ -20,6 +21,11 @@
 #include <unistd.h>
 
 #include "libretro.h"
+
+/* tests/retro_app.cpp: the host's load progress and settings, for a core
+ * hooked into its application (FinalBurn Neo's). */
+void fake_core_progress(float fraction);
+const char* fake_core_setting(const char* key);
 
 static retro_environment_t environ_cb;
 static retro_video_refresh_t video_cb;
@@ -198,6 +204,7 @@ void retro_cheat_set(unsigned index, bool enabled, const char* code) {
 
 bool retro_load_game(const struct retro_game_info* game) {
   const char* system = NULL;
+  unsigned i;
   if (!game || !game->data) return false;
   say("load %s size=%u", game->path, (unsigned)game->size);
   if (environ_cb(RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY, &system) && system) say("system %s", system);
@@ -205,8 +212,15 @@ bool retro_load_game(const struct retro_game_info* game) {
     unsigned turns = 1;
     say("rotation %s", environ_cb(RETRO_ENVIRONMENT_SET_ROTATION, &turns) ? "on" : "refused");
   }
-  /* A big romset: the load takes longer than the manager's heartbeat deadline. */
-  if (game->size >= 4 && memcmp(game->data, "SLOW", 4) == 0) usleep(1300000);
+  say("setting region=%s", fake_core_setting("region"));
+  /* A big romset: the load takes longer than the manager's heartbeat
+   * deadline, and tells its progress as it goes. */
+  if (game->size >= 4 && memcmp(game->data, "SLOW", 4) == 0) {
+    for (i = 1; i <= 4; ++i) {
+      usleep(325000);
+      fake_core_progress((float)i / 4.0f);
+    }
+  }
   disc_count = game->size >= 5 && memcmp(game->data, "DISCS", 5) == 0 ? 2 : 1;
   disc_index = 0;
   disc_ejected = false;

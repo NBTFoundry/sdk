@@ -60,12 +60,28 @@ struct HostConfig {
  *   sound     on | off
  *   frameskip off | auto | 1 | 2  frames not drawn, for a core that asks
  *                                 (GET_AUDIO_VIDEO_ENABLE); auto while late
- *   show_fps  off | on
+ *   show_fps  off | on            frames a second, and the core's time per
+ *                                 frame (ms, on average over that second)
  *   debug_log off | on
+ *
+ * While a game loads, the screen says "Loading <game>" (with a bar when the
+ * core tells its progress, show_load_progress()); the log then gives the
+ * load's time, and the core's time per frame when the game closes.
  *
  * "--game NAME" starts that file of the files folder instead of showing the
  * list (tests, measurements). Returns main()'s exit status. */
 int run(int argc, char** argv, const HostConfig& config);
+
+/* For an application whose core tells how its load goes (hooks of its own
+ * into the core): called from inside retro_load_game, on the host's thread,
+ * with how much of the load is done (0 to 1), it draws the bar on the loading
+ * screen, at most every 100 ms. Elsewhere it does nothing. */
+void show_load_progress(float fraction);
+
+/* The application's setting `key` now (live changes included), or
+ * `fallback`: for an application that picks a core value by game (an `auto`
+ * setting). On the host's thread, inside run(). */
+const char* setting(const char* key, const char* fallback);
 
 }  // namespace retro
 }  // namespace nbt

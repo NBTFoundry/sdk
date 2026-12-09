@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
-/* Texts in NBT Manager's seven languages, for an application's screen, its
- * status line and its phone page (docs/ui.md, "Texts"). No LVGL: an
- * application that draws nothing itself uses them too.
+/* Texts in NBT Manager's seven languages, for an application's screen and
+ * its phone page (docs/ui.md, "Texts"). No LVGL: an application that draws
+ * nothing itself uses them too. (The status line is printable ASCII: not a
+ * catalog text.)
  *
  * A catalog is a folder of <code>.txt files, one `key = text` per line,
  * turned into C++ by tools/ui_text.py: an enum of ids and a Catalog. The

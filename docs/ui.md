@@ -113,22 +113,26 @@ one `key = text` per line in `<code>.txt`, generated into an enum and
 `tr(id)`; `{1}`, `{2}` filled with `textf()`. `#@ max N` limits a block's
 length. `Window::open` sets the manager's language. The kit's own words
 (`kit_text.hpp`: OK, Cancel, Loading...) are in `ui/text` (`make ui-text`).
+The status line stays out: NBT Manager shows 24 printable ASCII characters
+there (numbers, a short English word).
 
 ## Fonts
 
 Montserrat Medium (Latin) and Noto Sans CJK (Chinese, Japanese) in 14, 18
 and 24 px, doubled on the panel. The kit's set covers its own words. An
-application with texts of its own generates a set:
+application with texts of its own generates its Chinese and Japanese
+characters, on the kit's Latin fonts:
 
 ```sh
-python3 $(NBT_SDK_DIR)/tools/make_ui_fonts.py --montserrat Montserrat-Medium.ttf \
-    --cjk NotoSansCJK-Regular.ttc --catalog text --prefix nbt_ui_fonts --out src/fonts
+python3 $(NBT_SDK_DIR)/tools/make_ui_fonts.py --kit-latin \
+    --cjk /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc \
+    --catalog text --prefix myapp_fonts --out src/fonts
 ```
 
-With the prefix `nbt_ui_fonts` it replaces the kit's set at link time; with
-another prefix, pass it as `WindowConfig::fonts`. Regenerate after changing
-a Chinese or Japanese text: a missing character draws nothing. The kit's
-own: `make ui-fonts MONTSERRAT=...`.
+and passes `myapp_fonts` as `WindowConfig::fonts`. Regenerate after
+changing a Chinese or Japanese text: a missing character draws nothing.
+`make_ui_fonts.py --check --catalog text --out src/fonts` (in `make test`)
+fails until then. The kit's own: `make ui-fonts MONTSERRAT=...`.
 
 ## On the phone
 

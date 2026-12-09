@@ -14,9 +14,10 @@ same keys. Texts take `{1}` and `{2}`, filled with strings at run time
 (nbt::ui::textf); a translation has the same placeholders as English.
 
 A line `#@ max N` in en.txt limits the texts after it, in every language,
-to N bytes of UTF-8 (where they appear: a status line 24, a phone page's
-texts 120; --max, 120 by default, until the first such line). A Chinese or
-Japanese character takes three bytes.
+to N bytes of UTF-8 (where they appear: a phone page's texts 120; --max,
+120 by default, until the first such line). A Chinese or Japanese character
+takes three bytes. The status line is not a catalog text: NBT Manager takes
+24 printable ASCII characters there.
 
 The header declares `enum TextId { T_<KEY>, ..., kTextCount }`, the
 catalog `extern const nbt::ui::Catalog <name>` and `tr(TextId)`, the text

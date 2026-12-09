@@ -22,10 +22,13 @@ Conventions:
 - **Texts in seven languages** (en, fr, de, it, es, zh, ja): the kit's words
   (`kit::word(kit::K_OK)`, Loading, Retry, Settings, Quit...) first, the
   app's own in a catalog `text/<code>.txt` (`tools/ui_text.py`). Short:
-  `#@ max` for a status line (24) or a phone text (120). No text in code.
+  `#@ max` for a phone text (120). No text in code, except the status line:
+  the manager takes 24 printable ASCII characters there (numbers, a short
+  English word).
 - **Fonts:** the app's catalog adds Chinese or Japanese characters, so it
-  generates its own set with prefix `nbt_ui_fonts` (`tools/make_ui_fonts.py`,
-  the font files' SHA-256 in `glyphs.json`): it replaces the kit's at link time.
+  generates them on the kit's Latin fonts (`tools/make_ui_fonts.py
+  --kit-latin`, prefix `<app>_fonts`, passed as `WindowConfig::fonts`; the
+  Noto file's SHA-256 in `glyphs.json`), and `make test` runs `--check`.
 - **Controls** come from the kit (`Nav`): knob, push, BACK, touch, pads,
   keyboard. Handle `Action`s, not keys (port-controls for game play).
 - **The phone** shows the same page with `PhonePage` when the app declares
@@ -35,7 +38,9 @@ Steps:
 
 1. List the app's screens: menus, settings, waits, errors, questions.
 2. Catalog `text/` with every text in seven languages; generate it in the
-   Makefile (`ui_text.py ... --check` in `make test`), then the fonts.
+   Makefile (`ui_text.py ... --check` in `make test`), then the fonts
+   (`make_ui_fonts.py --check` in `make test`). The reference:
+   NBTFoundry/examples `lvgl`.
 3. Build with `$(NBT_SDK_UI_INC)` and `$(NBT_SDK_UI_*_LIBS)` (modules and
    guests: in `NBT_SDK_MOD_DEPS`); `--app-license` of the module check
    unchanged, the kit's licences come from the SDK (port-licence).

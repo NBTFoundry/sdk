@@ -24,11 +24,12 @@ flowchart LR
 | `libnbt-gles2` | the GL1-to-GLES2 shim | GLESv2 |
 | `libnbt-frontend` | frame drawing, audio queue, pad profiles, overlay, save files | `libnbt-sdk`, GLESv2 |
 | `libnbt-retro` | the libretro host | `libnbt-frontend`, `libnbt-ui`, a libretro core |
-| `libnbt-ui` | the UI kit: pages, dialogs, waits, menus in NBT Manager's look and themes, texts in seven languages ([ui.md](ui.md)) | `libnbt-ui-fonts`, `libnbt-lvgl` (LVGL 9, MIT), `libnbt-sdk` |
+| `libnbt-ui` | the UI kit: pages, dialogs, waits, menus in NBT Manager's look and themes, texts in seven languages ([ui.md](ui.md)) | `libnbt-ui-text`, `libnbt-ui-fonts`, `libnbt-lvgl` (LVGL 9, MIT), `libnbt-sdk` |
+| `libnbt-ui-text` | texts in seven languages without the kit or LVGL (`nbt/ui/text.hpp`, `NBT_SDK_TEXT_*_LIBS`) | libc |
 | `libnbt-tls` | `TlsClient`, on mbedTLS 3.6 (Apache-2.0) | libc |
 | `nbt-asound.so` | the head unit's libasound PCM playback API over `AudioPcm`, for a program that loads its libasound at run time (Audio, below) | built with the SDK (`$(NBT_SDK_ASOUND)`); the car's libc and libsocket |
 
-Link order: `libnbt-retro`, `libnbt-frontend`, `libnbt-ui`, `libnbt-ui-fonts`,
+Link order: `libnbt-retro`, `libnbt-frontend`, `libnbt-ui`, `libnbt-ui-text`, `libnbt-ui-fonts`,
 `libnbt-lvgl`, `libnbt-audio-mixer`, `libnbt-gles2`, `libnbt-sdk`
 (`NBT_SDK_FRONT_*_LIBS`, `NBT_SDK_UI_*_LIBS` from `libnbt-ui` on; a core's
 objects before them); `libnbt-tls` (`NBT_SDK_TLS_*_LIBS`) anywhere, it needs none of them. On QNX, link

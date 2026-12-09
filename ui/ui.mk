@@ -4,12 +4,15 @@
 #   libnbt-ui        the kit (ui/*.cpp)                          MPL-2.0
 #   libnbt-ui-fonts  its fonts in seven languages (ui/fonts/)    OFL-1.1
 #   libnbt-lvgl      LVGL 9 (third_party/lvgl, ui/lvgl/lv_conf.h) MIT
+#   libnbt-ui-text   the texts' core (ui/text.cpp), no LVGL: also
+#                    alone, for an application that draws nothing    MPL-2.0
 # Included from the top Makefile. LVGL draws with NEON in every head unit
 # build (ui/lvgl/lv_conf.h).
 
 LVGL_DIR := third_party/lvgl
 LVGL_SRC := $(sort $(shell find $(LVGL_DIR)/src -name '*.c' 2>/dev/null))
-UI_SRC := $(sort $(wildcard ui/*.cpp))
+UI_TEXT_SRC := ui/text.cpp
+UI_SRC := $(filter-out $(UI_TEXT_SRC),$(sort $(wildcard ui/*.cpp)))
 UI_FONT_SRC := $(sort $(wildcard ui/fonts/*.c))
 # For the kit's sources and an application's that include nbt/ui/draw.hpp
 # (nbt-sdk.mk: NBT_SDK_UI_INC).
@@ -22,12 +25,15 @@ $(LVGL_DIR)/lvgl.h:
 	@echo "LVGL is missing: run 'git submodule update --init third_party/lvgl'" >&2; exit 1
 
 $(eval $(call host_lib,nbt-ui,host,$(UI_SRC)))
+$(eval $(call host_lib,nbt-ui-text,host,$(UI_TEXT_SRC)))
 $(eval $(call host_lib,nbt-ui-fonts,host,$(UI_FONT_SRC)))
 $(eval $(call host_lib,nbt-lvgl,host,$(LVGL_SRC)))
 $(eval $(call host_lib,nbt-ui,asan,$(UI_SRC)))
+$(eval $(call host_lib,nbt-ui-text,asan,$(UI_TEXT_SRC)))
 $(eval $(call host_lib,nbt-ui-fonts,asan,$(UI_FONT_SRC)))
 $(eval $(call host_lib,nbt-lvgl,asan,$(LVGL_SRC)))
 $(eval $(call qnx_lib,nbt-ui,$(UI_SRC)))
+$(eval $(call qnx_lib,nbt-ui-text,$(UI_TEXT_SRC)))
 $(eval $(call qnx_lib,nbt-ui-fonts,$(UI_FONT_SRC)))
 $(eval $(call qnx_lib,nbt-lvgl,$(LVGL_SRC)))
 
@@ -53,6 +59,7 @@ $(LIB_DIR)/lib$(1)-qnx-sdp.a: $(call objs,qnx-sdp,$(2)) | qnx-env
 	. "$$(QNX_ENV)" && $$(QNX_AR) rcs $$@ $$(filter %.o,$$^)
 endef
 $(eval $(call qnx_sdp_lib,nbt-ui,$(UI_SRC)))
+$(eval $(call qnx_sdp_lib,nbt-ui-text,$(UI_TEXT_SRC)))
 $(eval $(call qnx_sdp_lib,nbt-ui-fonts,$(UI_FONT_SRC)))
 $(eval $(call qnx_sdp_lib,nbt-lvgl,$(LVGL_SRC)))
 UI_SDP_INC := -Iui/lvgl -Wc,-isystem,$(LVGL_DIR) -DLV_CONF_INCLUDE_SIMPLE -DLV_LVGL_H_INCLUDE_SIMPLE

@@ -93,6 +93,7 @@ $(eval $(call mod_lib,retro-mod,$(call objs,mod,$(RETRO_SRC))))
 $(eval $(call mod_lib,module-gl,$(MOD_OBJ)/gl_table.o))
 # The UI kit (ui/ui.mk), LVGL drawing with NEON.
 $(eval $(call mod_lib,ui-mod,$(call objs,mod,$(UI_SRC))))
+$(eval $(call mod_lib,ui-text-mod,$(call objs,mod,$(UI_TEXT_SRC))))
 $(eval $(call mod_lib,ui-fonts-mod,$(call objs,mod,$(UI_FONT_SRC))))
 $(eval $(call mod_lib,lvgl-mod,$(call objs,mod,$(LVGL_SRC))))
 $(call objs,mod,$(UI_SRC) $(UI_C_SRC)): $(UI_DEPS)

@@ -10,6 +10,7 @@ page.
 | Library | Contents | Licence |
 | --- | --- | --- |
 | `libnbt-ui` | the kit (`ui/*.cpp`) | MPL-2.0 |
+| `libnbt-ui-text` | the texts' core (`ui/text.cpp`), no LVGL | MPL-2.0 |
 | `libnbt-ui-fonts` | its fonts, seven languages (`ui/fonts/`) | OFL-1.1 |
 | `libnbt-lvgl` | LVGL 9 (`third_party/lvgl`, `ui/lvgl/lv_conf.h`) | MIT |
 
@@ -141,7 +142,10 @@ one `key = text` per line in `<code>.txt`, generated into an enum and
 `tr(id)`; `{1}`, `{2}` filled with `textf()`. `#@ max N` limits a block's
 length. `Window::open` sets the manager's language. The kit's own words
 (`kit_text.hpp`: OK, Cancel, Loading..., FPS, gamepad connected or
-unplugged) are in `ui/text` (`make ui-text`).
+unplugged) are in `ui/text` (`make ui-text`). An application that draws
+nothing (its phone page only) links `NBT_SDK_TEXT_*_LIBS` instead of the
+kit: its own catalogs without LVGL; it calls
+`set_language(language_from_code(lifecycle.language()))` itself.
 The status line stays out: NBT Manager shows 24 printable ASCII characters
 there (numbers, a short English word).
 

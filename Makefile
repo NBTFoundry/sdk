@@ -117,7 +117,8 @@ libs = $(LIB_DIR)/libnbt-audio-mixer-$(1).a $(LIB_DIR)/libnbt-gles2-$(1).a \
 # The front end and the libretro host, before the libraries above (link order).
 front_libs = $(LIB_DIR)/libnbt-retro-$(1).a $(LIB_DIR)/libnbt-frontend-$(1).a
 # The UI kit (ui/ui.mk), before the libraries above too.
-ui_libs = $(LIB_DIR)/libnbt-ui-$(1).a $(LIB_DIR)/libnbt-ui-fonts-$(1).a $(LIB_DIR)/libnbt-lvgl-$(1).a
+ui_libs = $(LIB_DIR)/libnbt-ui-$(1).a $(LIB_DIR)/libnbt-ui-text-$(1).a $(LIB_DIR)/libnbt-ui-fonts-$(1).a \
+	$(LIB_DIR)/libnbt-lvgl-$(1).a
 
 HOST_LIBS := $(call libs,host)
 ASAN_LIBS := $(call libs,asan)
@@ -225,7 +226,7 @@ $(eval $(call qnx_lib,nbt-tls,$(TLS_SRC)))
 NEON_SRC := frontend/pixel_convert.cpp
 $(call objs,qnx,$(NEON_SRC)): QNX_CXXFLAGS += -mfpu=neon
 
-# The UI kit: libnbt-ui, libnbt-ui-fonts, libnbt-lvgl (docs/ui.md).
+# The UI kit: libnbt-ui, libnbt-ui-text, libnbt-ui-fonts, libnbt-lvgl (docs/ui.md).
 include ui/ui.mk
 
 # mbedTLS's own sources: its configuration, its include directory, its

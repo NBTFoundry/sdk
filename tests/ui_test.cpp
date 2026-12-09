@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
 #include <unistd.h>
 
 #include "nbt/app/lifecycle.hpp"
@@ -423,6 +424,61 @@ void test_observer() {
   ++g_suites;
 }
 
+/* Sends pad `pad`'s state on `fd`. */
+void send_pad(int fd, unsigned pad, uint32_t sequence, uint32_t buttons) {
+  nbt_gamepad_wire_state s;
+  memset(&s, 0, sizeof(s));
+  s.pad = static_cast<uint8_t>(pad);
+  s.sequence = sequence;
+  s.connected = 1;
+  s.buttons = buttons;
+  uint8_t bytes[NBT_GAMEPAD_WIRE_SIZE];
+  CHECK(nbt_gamepad_wire_encode(&s, bytes, sizeof(bytes)) == NBT_GAMEPAD_WIRE_SIZE);
+  CHECK(write(fd, bytes, sizeof(bytes)) == static_cast<ssize_t>(sizeof(bytes)));
+}
+
+struct MergedNav {
+  nbt::gamepad::Pads* pads;
+  Nav* nav;
+  uint64_t now;
+};
+
+void merged_nav(void* context, const nbt_gamepad_wire_state&) {
+  MergedNav* m = static_cast<MergedNav*>(context);
+  m->nav->gamepad(m->pads->merged(), m->now);
+}
+
+void test_two_pads() {
+  // Either pad moves the menus, as the window feeds them: one press each,
+  // never a press and release from the other pad's states in between.
+  int fds[2];
+  CHECK(socketpair(AF_UNIX, SOCK_DGRAM, 0, fds) == 0);
+  nbt::gamepad::Pads pads;
+  Nav nav;
+  NavEvent e;
+  MergedNav m = {&pads, &nav, 0};
+  send_pad(fds[0], 0, 1, 0);
+  send_pad(fds[0], 1, 1, 0);
+  pads.poll(fds[1], 0, &merged_nav, &m);
+  CHECK(!nav.next(0, &e));
+  m.now = 10;
+  send_pad(fds[0], 0, 2, NBT_GAMEPAD_SOUTH);
+  send_pad(fds[0], 1, 2, 0);
+  send_pad(fds[0], 1, 3, 0);
+  pads.poll(fds[1], 10, &merged_nav, &m);
+  CHECK(nav.next(10, &e) && e.key == kNavSelect);
+  CHECK(!nav.next(10, &e));
+  m.now = 20;
+  send_pad(fds[0], 1, 4, NBT_GAMEPAD_DOWN);  // the second pad moves too
+  send_pad(fds[0], 0, 3, NBT_GAMEPAD_SOUTH);
+  pads.poll(fds[1], 20, &merged_nav, &m);
+  CHECK(nav.next(20, &e) && e.key == kNavDown);
+  CHECK(!nav.next(20, &e));  // south still held on the first: no second select
+  close(fds[0]);
+  close(fds[1]);
+  ++g_suites;
+}
+
 void test_focus() {
   ItemList<12> tiles;
   for (int i = 0; i < 7; ++i) tiles.add("T");
@@ -720,6 +776,7 @@ int main() {
   test_nav_inputs();
   test_drop();
   test_observer();
+  test_two_pads();
   test_focus();
   test_actions();
   test_qr();

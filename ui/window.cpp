@@ -155,7 +155,7 @@ void Window::on_controller(const nbt_controller_wire_state& state, const control
 
 void Window::on_gamepad(const nbt_gamepad_wire_state& state) {
   if (observer_) observer_->on_gamepad(state);
-  nav_.gamepad(state, now_);
+  nav_.gamepad(gamepad_.merged(), now_);  // either pad moves the menus
 }
 
 void Window::poll(uint64_t now_ms) {

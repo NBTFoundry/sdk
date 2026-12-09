@@ -40,7 +40,8 @@ class Inputs : public ui::InputObserver {
     if (h_.menu_kind == kMenuClosed) h_.mapper.controller(state, event, now);
   }
   void on_gamepad(const nbt_gamepad_wire_state& state) {
-    h_.mapper.gamepad(state, now); /* the pad in use, menu or not */
+    /* The pads in use, menu or not, each laid out by its own family. */
+    (state.pad ? h_.mapper2 : h_.mapper).gamepad(state, now);
   }
   void on_host_event(const app::HostEvent& event) {
     if (event.type == app::HostEvent::kClose) h_.quit = true;
@@ -136,6 +137,7 @@ void change_disc(Host& h, uint64_t now) {
  * moves of the input it had dropped. */
 void open_menu(Host& h, MenuKind kind) {
   h.mapper.release_all();
+  h.mapper2.release_all();
   h.window.nav().drop();
   h.audio.clear();
   h.screen_dirty = h.phone_dirty = true;
@@ -256,13 +258,23 @@ void menu_keys(Host& h, uint64_t now) {
 void input(Host& h, Inputs& inputs, uint64_t now) {
   inputs.now = now;
   h.window.poll(now);
-  const frontend::Command command = h.mapper.poll(now);
+  frontend::Command command = h.mapper.poll(now);
+  const frontend::Command second = h.mapper2.poll(now); /* its menu button(s) too */
+  if (second > command) command = second;
   if (h.mapper.take_pad_change()) {
     const int family = h.mapper.pad_family();
     if (family >= 0) {
       notice(h, now, ui::kit::K_PAD_CONNECTED, frontend::input_name(family));
     } else {
       notice(h, now, ui::kit::K_PAD_UNPLUGGED);
+    }
+  }
+  if (h.mapper2.take_pad_change()) {
+    const int family = h.mapper2.pad_family();
+    if (family >= 0) {
+      notice(h, now, ui::kit::K_PAD2_CONNECTED, frontend::input_name(family));
+    } else {
+      notice(h, now, ui::kit::K_PAD2_UNPLUGGED);
     }
   }
   if (command == frontend::kCommandQuit) h.quit = true;
@@ -458,6 +470,7 @@ const char* setting(const char* key, const char* fallback) {
 Host::Host(const HostConfig& c)
     : config(c),
       mapper(*c.profiles),
+      mapper2(*c.profiles),
       format(frontend::kRgb565),
       loaded(false),
       content(NULL),

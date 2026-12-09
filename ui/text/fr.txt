@@ -28,3 +28,5 @@ nothing = Rien pour l'instant
 fps = {1} i/s
 pad_connected = {1} connecté
 pad_unplugged = Manette débranchée : le contrôleur iDrive joue
+pad2_connected = Manette 2 connectée : {1}
+pad2_unplugged = Manette 2 débranchée

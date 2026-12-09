@@ -20,7 +20,8 @@ struct HostConfig {
    * list (retro_system_info.valid_extensions). */
   const char* const* extensions;
   /* The controls, by pad family and for the iDrive controller and keyboard;
-   * actions are RETRO_DEVICE_ID_JOYPAD_* of port 0. */
+   * actions are RETRO_DEVICE_ID_JOYPAD_* of port 0. A second pad (bridge
+   * 1.23) plays port 1 by the same pad profiles, each pad by its family. */
   const frontend::Profiles* profiles;
   /* Manager settings feeding core variables. */
   const VariableMap* variables;

@@ -12,6 +12,7 @@
  *   unload
  *   disc eject=<0|1> | disc index=<n>   (a game starting "DISCS" has two)
  *   input mask=<hex>      (when port 0's joypad changes)
+ *   input2 mask=<hex>     (when port 1's joypad changes: player 2)
  *   option core_region=<value>
  *   serialize | unserialize frame=<n>
  *   drawn <n> of 120      (every 120 frames: those the host had it draw) */
@@ -36,7 +37,7 @@ static retro_input_state_t input_cb;
 static uint16_t frame_buffer[256 * 224];
 static unsigned char sram[8192];
 static unsigned frame, counted, drawn;
-static int16_t last_mask = -1;
+static int16_t last_mask = -1, last_mask2 = -1;
 static char region[32];
 static unsigned disc_count = 1, disc_index;
 static bool disc_ejected;
@@ -146,7 +147,7 @@ void retro_run(void) {
   struct retro_variable v = {"core_region", NULL};
   bool updated = false;
   int16_t samples[2 * 534];
-  int16_t mask;
+  int16_t mask, mask2;
   int av = 3;
   unsigned i;
   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE, &updated) && updated &&
@@ -159,6 +160,11 @@ void retro_run(void) {
   if (mask != last_mask) {
     last_mask = mask;
     say("input mask=%04x", (unsigned)(uint16_t)mask);
+  }
+  mask2 = input_cb(1, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_MASK);
+  if (mask2 != last_mask2) {
+    last_mask2 = mask2;
+    say("input2 mask=%04x", (unsigned)(uint16_t)mask2);
   }
   /* Frame skip: a frame the host does not draw is not rendered. */
   if (!environ_cb(RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE, &av) || (av & 1)) {

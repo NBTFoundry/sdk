@@ -28,3 +28,5 @@ nothing = 暂无内容
 fps = {1} 帧/秒
 pad_connected = {1} 已连接
 pad_unplugged = 手柄已断开：由 iDrive 控制器操作
+pad2_connected = 手柄 2 已连接：{1}
+pad2_unplugged = 手柄 2 已断开

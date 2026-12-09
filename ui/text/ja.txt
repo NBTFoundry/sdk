@@ -28,3 +28,5 @@ nothing = まだ何もありません
 fps = {1} fps
 pad_connected = {1} を接続しました
 pad_unplugged = ゲームパッドが外れました：iDrive コントローラーで操作します
+pad2_connected = ゲームパッド 2 を接続しました：{1}
+pad2_unplugged = ゲームパッド 2 が外れました

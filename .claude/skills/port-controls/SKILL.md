@@ -36,4 +36,6 @@ Steps:
 4. README "Controls": one row per action, a column per pad family, the
    iDrive controller and the desktop keyboard.
 5. Declare `controller` in `--bridge-uses` and `gamepad` in `--bridge-optional`
-   (port-package).
+   (port-package). A game for two players declares `--bridge 1.23` too: the
+   second pad (`gamepad::Pads`, `state.pad` 1) has its own family and its
+   own `PadMapper`, on the same profiles (the libretro host does it).

@@ -53,6 +53,8 @@ class InputObserver {
     (void)state;
     (void)event;
   }
+  /* Each pad's state; `state.pad` tells which (0: the first). Only an
+   * application declaring bridge 1.23 or later gets a second pad. */
   virtual void on_gamepad(const nbt_gamepad_wire_state& state) { (void)state; }
   /* The desktop window's: a key, its closing, a new size. */
   virtual void on_host_event(const app::HostEvent& event) { (void)event; }
@@ -148,7 +150,7 @@ class Window {
   Nav nav_;
   controller::Input controller_;
   touch::Pointer pointer_;
-  gamepad::Input gamepad_;
+  gamepad::Pads gamepad_;  // the menus move by all of them at once (merged())
   Frame frame_;
   bool open_, window_, over_, first_, failed_, spinning_;
   uint64_t now_;

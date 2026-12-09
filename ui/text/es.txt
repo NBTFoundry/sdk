@@ -28,3 +28,5 @@ nothing = Aún no hay nada
 fps = {1} fps
 pad_connected = {1} conectado
 pad_unplugged = Mando desconectado: juega el controlador iDrive
+pad2_connected = Mando 2 conectado: {1}
+pad2_unplugged = Mando 2 desconectado

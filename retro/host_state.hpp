@@ -58,7 +58,8 @@ struct Host {
   app::AudioPcm pcm;
   frontend::FrameVideo frame;
   frontend::AudioQueue audio;
-  frontend::PadMapper mapper;
+  frontend::PadMapper mapper;  /* player 1: the first pad, the iDrive controller, the keys */
+  frontend::PadMapper mapper2; /* player 2: the second pad (bridge 1.23), on port 1 */
   CoreOptions options;
   app::FileList files;
 

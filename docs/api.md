@@ -147,7 +147,7 @@ file paths.
 | Header | API |
 | --- | --- |
 | `nbt/controller/input.hpp` (`nbt::controller`) | `Input::poll(fd, deliver, ctx)` and `Input::feed()` decode capability `controller`: the iDrive knob (detents), push, tilts, MENU, BACK, OPTION, COM, MEDIA, NAV, MAP and the favourite keys 1–8. Keys count only after every key was seen up; a lost link releases them. |
-| `nbt/gamepad/input.hpp` (`nbt::gamepad`) | `Input::poll(fd, now, deliver, ctx)` decodes capability `gamepad` (sequence, staleness, neutral arming); `Navigation` turns the D-pad into menu presses with repeat. `nbt_gamepad_axis()` applies a dead zone. |
+| `nbt/gamepad/input.hpp` (`nbt::gamepad`) | `Input::poll(fd, now, deliver, ctx)` decodes capability `gamepad` (sequence, staleness, neutral arming) for one pad (`Input(pad)`, the first by default); `Pads::poll` reads every pad on the descriptor (`state(pad)`; `merged()`, all of them as one for menus); `Navigation` turns the D-pad into menu presses with repeat. `nbt_gamepad_axis()` applies a dead zone. |
 | `nbt/app/input_mixer.hpp` | `InputMixer`: up to 4 sources × 512 keys; a key is down while any source holds it. `SourceSink` feeds one source. Types from `InputAction::kAppAction` pass through. |
 | `nbt/app/back_gesture.hpp` | `BackGesture`: tap (release before 400 ms), double tap (second tap within 350 ms), hold (600 ms), long hold (1400 ms, before the manager's own 2000 ms BACK escape). `update()` takes the key level; `poll()` reports holds. Timings are configurable. |
 
@@ -249,6 +249,11 @@ declared optional in its package (`tools/package.py --bridge 1.6
 - **Network** (`net`, signed `--bridge-net tcp:<port>@uap0+wfd0`): NBT Manager
   lets those connections in while the application runs;
   `Lifecycle::net_rules()` is the rules when they are open, else empty.
+- **Two pads** (`gamepad`, `--bridge 1.23`): a second USB pad's states on
+  the same descriptor, byte 1 numbering the pad (`nbt_gamepad_wire_state.pad`,
+  0 or 1; read with `gamepad::Pads`). Each pad keeps its number while
+  plugged in and has its own family (an Xbox pad and a DualShock 4 together).
+  An older declaration gets the first pad only.
 - **Controller** (`controller`, `--bridge 1.15`): the decoded iDrive
   controller on `Lifecycle::controller_fd()` while iDrive is held for it (the
   answer 1), read with `nbt::controller::Input` as on a surface; a released,
@@ -572,7 +577,7 @@ application's picture (`WindowConfig::over_picture`).
 | --- | --- |
 | `frame_video.hpp` | `FrameVideo`: uploads an RGB565, XRGB8888 or 0RGB1555 frame and draws it at its display aspect, an integer scale or stretched, turned by quarter turns (`FrameOptions::rotation`, libretro's `SET_ROTATION`); filters sharp (crisp pixels with smoothed edges), smooth or nearest. `place()` computes the rectangle. |
 | `audio_queue.hpp` | `AudioQueue`: frames from the loop to `AudioPcm`'s thread, resampled to the device's rate, the ratio nudged (at most 0.5%) to hold its target fill: 32 ms, a quarter more each time the loop's frames came late three times, 64 ms at most. `render_callback` is an `AudioRenderFn`. |
-| `pad_profiles.hpp` | `PadMapper`: the application's actions from a `PadProfile` per pad family (byte 3 of the gamepad state, bridge 1.5), a `ControllerProfile` (keys, knob detents as pulses, BACK tap, hold for the menu, long hold to quit) and a `KeyboardProfile`. An action is held while any source holds it; changes reach an `InputSink`. The profile follows the pad plugged in. |
+| `pad_profiles.hpp` | `PadMapper`: the application's actions from a `PadProfile` per pad family (byte 3 of the gamepad state, bridge 1.5), a `ControllerProfile` (keys, knob detents as pulses, BACK tap, hold for the menu, long hold to quit) and a `KeyboardProfile`. An action is held while any source holds it; changes reach an `InputSink`. The profile follows the pad plugged in. A second player takes a `PadMapper` of its own, fed the second pad's states only. |
 | `hints.hpp` | Inputs and buttons named as printed: "Cross", "Create", "Push"... |
 | `overlay.hpp` | `Overlay` (older; the UI kit replaces it): boxes and 8x8 text over the window's frame, restoring the GL state it changes; a frame with nothing drawn makes no GL call. `set_restore(false)` for a caller that sets all its state itself (no state read: for a guest each read is a round trip). |
 | `pixel_convert.hpp` | `rgb1555_to_565`: a row of 0RGB1555 to RGB565, with NEON on the head unit. |
@@ -593,7 +598,9 @@ of their own (`frontend::SaveWriter`: the head unit's disk can take seconds,
 and the main loop keeps its heartbeat) and a pause menu (Resume,
 Save state, Load state, Slot, Reset, Choose another game, Quit). The menu
 opens with a pad's Guide button or its View and Menu together, the iDrive
-MENU key or a BACK hold; a long BACK hold quits.
+MENU key or a BACK hold; a long BACK hold quits. A second pad (a package
+declaring `--bridge 1.23`) is player 2 on libretro port 1, by its own
+family's profile; it opens the menu too, and either pad moves the menus.
 
 Its screens are the UI kit's ([ui.md](ui.md)), in NBT Manager's theme and
 language: the game list, the pause menu over the dimmed game, the loading

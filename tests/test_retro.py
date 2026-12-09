@@ -201,11 +201,52 @@ class RetroHostTest(unittest.TestCase):
         self.assertTrue(line.endswith("/Game 119.fake size=1"), line)
         self.assertEqual(app.stop(), 0, app.stderr)
 
-    def press(self, buttons=0, family=XBOX, hold=0.12):
-        self.seq["pad"] += 1
-        self.pad.send(struct.pack("<BBBBIIhhhhHH", 1, 1, 1, family, self.seq["pad"], buttons,
-                                  0, 0, 0, 0, 0, 0))
+    def press(self, buttons=0, family=XBOX, hold=0.12, pad=1, connected=1):
+        """Pad `pad`'s state (byte 1 numbers the pad: bridge 1.23)."""
+        key = "pad" if pad == 1 else f"pad{pad}"
+        self.seq[key] = self.seq.get(key, 0) + 1
+        self.pad.send(struct.pack("<BBBBIIhhhhHH", 1, pad, connected,
+                                  family if connected else 0, self.seq[key],
+                                  buttons if connected else 0, 0, 0, 0, 0, 0, 0))
         time.sleep(hold)
+
+    def both(self, first=0, second=0, connected=1):
+        """Player 1's Xbox pad and player 2's DualShock 4, each sending its state."""
+        self.press(first, XBOX, hold=0.02)
+        self.press(second, DUALSHOCK4, pad=2, connected=connected)
+
+    def test_a_second_pad_plays_port_1_by_its_own_family(self):
+        app = self.start()
+        self.both()
+        self.both(SOUTH)
+        self.both()
+        app.wait(r"^load ")
+        # (The first frames may still see the south press that chose the game.)
+        # Mixed pads: the DualShock 4's Circle is the SNES pad's A, on port 1 only.
+        self.both(0, EAST)
+        app.wait(r"^input2 mask=0100$")
+        self.both()
+        app.wait(r"^input2 mask=0000$")
+        # Player 1's B (east) on port 0.
+        self.both(EAST)
+        app.wait(r"^input mask=0100$")
+        self.both()
+        app.wait(r"^input mask=0000$")
+        # Player 2's Share + Options opens the pause menu, and moves it: down,
+        # then save a state.
+        self.both(0, VIEW | MENU)
+        self.both()
+        self.both(0, DOWN)
+        self.both()
+        self.both(0, SOUTH)
+        self.both()
+        app.wait(r"^serialize$")
+        # The second pad unplugged.
+        self.both(connected=0)
+        self.both(connected=0)
+        self.assertEqual(app.stop(), 0)
+        self.assertIn("Gamepad 2 connected: DualShock 4", app.stderr)
+        self.assertIn("Gamepad 2 unplugged", app.stderr)
 
     def knob_state(self, keys=0, turn=0, hold=0.12):
         self.seq["knob"] += 1

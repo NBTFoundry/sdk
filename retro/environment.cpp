@@ -189,18 +189,20 @@ void RETRO_CALLCONV input_poll() {}
 int16_t RETRO_CALLCONV input_state(unsigned port, unsigned device, unsigned index, unsigned id) {
   (void)index;
   Host* h = g_host;
-  if (!h || port != 0 || (device & RETRO_DEVICE_MASK) != RETRO_DEVICE_JOYPAD ||
+  if (!h || port > 1 || (device & RETRO_DEVICE_MASK) != RETRO_DEVICE_JOYPAD ||
       h->menu_kind != kMenuClosed) {
     return 0;
   }
+  /* Port 0: player 1; port 1: player 2, the second pad. */
+  const frontend::PadMapper& player = port ? h->mapper2 : h->mapper;
   if (id == RETRO_DEVICE_ID_JOYPAD_MASK) {
     int16_t mask = 0;
     for (int b = 0; b < 16; ++b) {
-      if (h->mapper.held(b)) mask = static_cast<int16_t>(mask | (1 << b));
+      if (player.held(b)) mask = static_cast<int16_t>(mask | (1 << b));
     }
     return mask;
   }
-  return id < 16 && h->mapper.held(static_cast<int>(id)) ? 1 : 0;
+  return id < 16 && player.held(static_cast<int>(id)) ? 1 : 0;
 }
 
 }  // namespace

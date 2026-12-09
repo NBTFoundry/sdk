@@ -30,3 +30,6 @@ fps = {1} fps
 # A notice when a gamepad is plugged in ({1}: its name) or removed.
 pad_connected = {1} connected
 pad_unplugged = Gamepad unplugged: the iDrive controller plays
+# The second pad (bridge 1.23), player 2: plugged in ({1}: its name) or removed.
+pad2_connected = Gamepad 2 connected: {1}
+pad2_unplugged = Gamepad 2 unplugged

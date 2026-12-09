@@ -17,7 +17,8 @@ Example: nf-snes9x (`src/main.cpp`, `src/controls.*`). The SDK's
    - `extensions`: the files offered, lower case, no dot, `NULL`-ended; the
      same list as the package's `--bridge-files` (port-package);
    - `profiles`: the controls (port-controls); actions are
-     `RETRO_DEVICE_ID_JOYPAD_*` of port 0;
+     `RETRO_DEVICE_ID_JOYPAD_*` of port 0; a second pad plays port 1 by
+     the same profiles once the package declares `--bridge 1.23`;
    - `variables`: `VariableMap` rows feeding core variables from manager
      settings (setting value, core value pairs); a value the core does not
      list is never given to it;

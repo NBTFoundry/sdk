@@ -28,3 +28,5 @@ nothing = Ancora niente
 fps = {1} fps
 pad_connected = {1} collegato
 pad_unplugged = Gamepad scollegato: gioca il controller iDrive
+pad2_connected = Gamepad 2 collegato: {1}
+pad2_unplugged = Gamepad 2 scollegato

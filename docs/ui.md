@@ -84,7 +84,10 @@ changed `Area`; `Window` uses it.
 
 `Nav` (`nav.hpp`) turns the iDrive controller, the touch screen, gamepads
 and the desktop keyboard into `NavEvent` moves; `handle()` applies them to
-the page and returns an `Action`:
+the page and returns an `Action`. `Window` gives it every pad as one
+(`gamepad::Pads::merged()`: either pad moves the menus); an `InputObserver`
+gets each pad's own states, `state.pad` telling which (a second pad only for
+a package declaring bridge 1.23):
 
 | Action | From |
 | --- | --- |

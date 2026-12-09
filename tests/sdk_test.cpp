@@ -92,6 +92,116 @@ void test_readers() {
   g_tests_run++;
 }
 
+/* Sends pad `pad`'s state on `fd` (bridge 1.23: byte 1 numbers the pad). */
+void send_pad(int fd, unsigned pad, uint32_t sequence, uint32_t buttons, int16_t lx,
+              uint8_t connected = 1) {
+  nbt_gamepad_wire_state s;
+  memset(&s, 0, sizeof(s));
+  s.pad = static_cast<uint8_t>(pad);
+  s.sequence = sequence;
+  s.connected = connected;
+  s.family = connected ? (pad ? NBT_GAMEPAD_FAMILY_DUALSHOCK4 : NBT_GAMEPAD_FAMILY_XBOX) : 0;
+  s.buttons = buttons;
+  s.lx = lx;
+  uint8_t bytes[NBT_GAMEPAD_WIRE_SIZE];
+  CHECK(nbt_gamepad_wire_encode(&s, bytes, sizeof(bytes)) == NBT_GAMEPAD_WIRE_SIZE);
+  CHECK(bytes[1] == 1 + pad);
+  CHECK(send(fd, bytes, sizeof(bytes), 0) == static_cast<ssize_t>(sizeof(bytes)));
+}
+
+struct PadDeliveries {
+  unsigned count[NBT_GAMEPAD_PADS];
+  uint32_t buttons[NBT_GAMEPAD_PADS];
+};
+
+void count_pad(void* context, const nbt_gamepad_wire_state& state) {
+  PadDeliveries* d = static_cast<PadDeliveries*>(context);
+  CHECK(state.pad < NBT_GAMEPAD_PADS);
+  ++d->count[state.pad];
+  d->buttons[state.pad] = state.buttons;
+}
+
+void test_two_pads() {
+  /* Byte 1 numbers the pad: 1 or 2; 0 and 3 are refused. */
+  uint8_t bytes[NBT_GAMEPAD_WIRE_SIZE];
+  nbt_gamepad_wire_state st, back;
+  memset(&st, 0, sizeof(st));
+  st.connected = 1;
+  st.pad = 1;
+  CHECK(nbt_gamepad_wire_encode(&st, bytes, sizeof(bytes)) == 24 && bytes[1] == 2);
+  CHECK(!nbt_gamepad_wire_decode(bytes, 24, &back) && back.pad == 1);
+  bytes[1] = 0;
+  CHECK(nbt_gamepad_wire_decode(bytes, 24, &back) < 0);
+  bytes[1] = NBT_GAMEPAD_PADS + 1;
+  CHECK(nbt_gamepad_wire_decode(bytes, 24, &back) < 0);
+  st.pad = NBT_GAMEPAD_PADS;
+  CHECK(nbt_gamepad_wire_encode(&st, bytes, sizeof(bytes)) < 0);
+
+  /* The first pad's reader passes the second pad's states over, without
+   * losing its own. */
+  int fds[2];
+  CHECK(socketpair(AF_UNIX, SOCK_DGRAM, 0, fds) == 0);
+  nbt::gamepad::Input first;
+  send_pad(fds[0], 0, 1, 0, 0);
+  send_pad(fds[0], 1, 1, 0, 0);
+  send_pad(fds[0], 0, 2, NBT_GAMEPAD_SOUTH, 0);
+  send_pad(fds[0], 1, 2, NBT_GAMEPAD_EAST, 0);
+  first.poll(fds[1], 10);
+  CHECK(first.state().connected && first.state().pad == 0 &&
+        first.state().buttons == NBT_GAMEPAD_SOUTH &&
+        first.state().family == NBT_GAMEPAD_FAMILY_XBOX);
+
+  /* Pads: each state to its pad, interleaved; a mixed pair keeps each family. */
+  nbt::gamepad::Pads pads;
+  PadDeliveries d;
+  memset(&d, 0, sizeof(d));
+  send_pad(fds[0], 0, 1, 0, 0);
+  send_pad(fds[0], 1, 1, 0, 0);
+  send_pad(fds[0], 1, 2, NBT_GAMEPAD_EAST, -20000);
+  send_pad(fds[0], 0, 2, NBT_GAMEPAD_SOUTH, 9000);
+  pads.poll(fds[1], 20, &count_pad, &d);
+  CHECK(d.count[0] == 2 && d.count[1] == 2);
+  CHECK(d.buttons[0] == NBT_GAMEPAD_SOUTH && d.buttons[1] == NBT_GAMEPAD_EAST);
+  CHECK(pads.state(0).family == NBT_GAMEPAD_FAMILY_XBOX &&
+        pads.state(1).family == NBT_GAMEPAD_FAMILY_DUALSHOCK4);
+  CHECK(pads.state(1).pad == 1 && !pads.state(NBT_GAMEPAD_PADS).connected);
+
+  /* merged(), for the menus: any pad's buttons, the stick pushed furthest. */
+  nbt_gamepad_wire_state m = pads.merged();
+  CHECK(m.connected && m.buttons == (NBT_GAMEPAD_SOUTH | NBT_GAMEPAD_EAST) && m.lx == -20000);
+  CHECK(m.family == NBT_GAMEPAD_FAMILY_XBOX && m.pad == 0);
+
+  /* The second pad unplugged: the first plays on, merged() is the first's. */
+  send_pad(fds[0], 1, 3, 0, 0, 0);
+  pads.poll(fds[1], 30, &count_pad, &d);
+  CHECK(!pads.state(1).connected && pads.state(0).connected && d.count[1] == 3);
+  m = pads.merged();
+  CHECK(m.buttons == NBT_GAMEPAD_SOUTH && m.lx == 9000);
+
+  /* A malformed datagram resets both pads. */
+  send_pad(fds[0], 1, 4, 0, 0);
+  pads.poll(fds[1], 40);
+  CHECK(pads.state(1).connected);
+  uint8_t junk[NBT_GAMEPAD_WIRE_SIZE];
+  memset(junk, 0, sizeof(junk));
+  CHECK(send(fds[0], junk, sizeof(junk), 0) == static_cast<ssize_t>(sizeof(junk)));
+  pads.poll(fds[1], 50);
+  CHECK(!pads.state(0).connected && !pads.state(1).connected && !pads.merged().connected);
+
+  /* Each pad goes silent on its own: 500 ms without a state disconnects it. */
+  send_pad(fds[0], 0, 10, 0, 0);
+  send_pad(fds[0], 1, 10, 0, 0);
+  pads.poll(fds[1], 100);
+  send_pad(fds[0], 0, 11, 0, 0);
+  pads.poll(fds[1], 550);
+  memset(&d, 0, sizeof(d));
+  pads.poll(fds[1], 601, &count_pad, &d);
+  CHECK(pads.state(0).connected && !pads.state(1).connected && d.count[1] == 1 && !d.count[0]);
+  close(fds[0]);
+  close(fds[1]);
+  g_tests_run++;
+}
+
 void test_input_mixer() {
   Recorded rec;
   InputMixer mixer;
@@ -798,6 +908,7 @@ int main() {
   g_tests_run += mix_tests();
   test_gles2_matrix_and_batch();
   test_readers();
+  test_two_pads();
   test_input_mixer();
   test_back_gesture();
   test_parse_and_bridge();

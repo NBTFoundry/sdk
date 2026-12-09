@@ -8,7 +8,7 @@ namespace ui {
 namespace kit {
 namespace {
 
-const char* const kRows[28 * 7] = {
+const char* const kRows[30 * 7] = {
     "Loading", "Chargement", "Wird geladen", "Caricamento", "Cargando", "\346\255\243\345\234\250\345\212\240\350\275\275", "\350\252\255\343\201\277\350\276\274\343\201\277\344\270\255",  // loading
     "Loading {1}", "Chargement de {1}", "{1} wird geladen", "Caricamento di {1}", "Cargando {1}", "\346\255\243\345\234\250\345\212\240\350\275\275 {1}", "{1} \343\202\222\350\252\255\343\201\277\350\276\274\343\201\277\344\270\255",  // loading_name
     "Please wait", "Veuillez patienter", "Bitte warten", "Attendere", "Espera, por favor", "\350\257\267\347\250\215\345\200\231", "\343\201\212\345\276\205\343\201\241\343\201\217\343\201\240\343\201\225\343\201\204",  // please_wait
@@ -37,11 +37,13 @@ const char* const kRows[28 * 7] = {
     "{1} fps", "{1} i/s", "{1} fps", "{1} fps", "{1} fps", "{1} \345\270\247/\347\247\222", "{1} fps",  // fps
     "{1} connected", "{1} connect\303\251", "{1} verbunden", "{1} collegato", "{1} conectado", "{1} \345\267\262\350\277\236\346\216\245", "{1} \343\202\222\346\216\245\347\266\232\343\201\227\343\201\276\343\201\227\343\201\237",  // pad_connected
     "Gamepad unplugged: the iDrive controller plays", "Manette d\303\251branch\303\251e : le contr\303\264leur iDrive joue", "Gamepad getrennt: der iDrive Controller spielt", "Gamepad scollegato: gioca il controller iDrive", "Mando desconectado: juega el controlador iDrive", "\346\211\213\346\237\204\345\267\262\346\226\255\345\274\200\357\274\232\347\224\261 iDrive \346\216\247\345\210\266\345\231\250\346\223\215\344\275\234", "\343\202\262\343\203\274\343\203\240\343\203\221\343\203\203\343\203\211\343\201\214\345\244\226\343\202\214\343\201\276\343\201\227\343\201\237\357\274\232iDrive \343\202\263\343\203\263\343\203\210\343\203\255\343\203\274\343\203\251\343\203\274\343\201\247\346\223\215\344\275\234\343\201\227\343\201\276\343\201\231",  // pad_unplugged
+    "Gamepad 2 connected: {1}", "Manette 2 connect\303\251e : {1}", "Gamepad 2 verbunden: {1}", "Gamepad 2 collegato: {1}", "Mando 2 conectado: {1}", "\346\211\213\346\237\204 2 \345\267\262\350\277\236\346\216\245\357\274\232{1}", "\343\202\262\343\203\274\343\203\240\343\203\221\343\203\203\343\203\211 2 \343\202\222\346\216\245\347\266\232\343\201\227\343\201\276\343\201\227\343\201\237\357\274\232{1}",  // pad2_connected
+    "Gamepad 2 unplugged", "Manette 2 d\303\251branch\303\251e", "Gamepad 2 getrennt", "Gamepad 2 scollegato", "Mando 2 desconectado", "\346\211\213\346\237\204 2 \345\267\262\346\226\255\345\274\200", "\343\202\262\343\203\274\343\203\240\343\203\221\343\203\203\343\203\211 2 \343\201\214\345\244\226\343\202\214\343\201\276\343\201\227\343\201\237",  // pad2_unplugged
 };
 
 }  // namespace
 
-const ::nbt::ui::Catalog kTexts = {kRows, 28u};
+const ::nbt::ui::Catalog kTexts = {kRows, 30u};
 
 }  // namespace kit
 }  // namespace ui

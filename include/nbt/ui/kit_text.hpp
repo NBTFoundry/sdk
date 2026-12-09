@@ -38,6 +38,8 @@ enum TextId {
   K_FPS,
   K_PAD_CONNECTED,
   K_PAD_UNPLUGGED,
+  K_PAD2_CONNECTED,
+  K_PAD2_UNPLUGGED,
   kTextCount
 };
 

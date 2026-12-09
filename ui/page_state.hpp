@@ -1,0 +1,121 @@
+// SPDX-License-Identifier: MPL-2.0
+/* PageRenderer's state between frames (nbt/ui/renderer.hpp): what the last
+ * frame drew where, and a digest of each part, so that the next frame draws
+ * only what changed (ui/redraw.cpp); where its rows, tiles and buttons were,
+ * for touches. Internal to the kit. */
+#ifndef NBT_UI_PAGE_STATE_HPP
+#define NBT_UI_PAGE_STATE_HPP
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "lvgl.h"
+#include "nbt/ui/fonts.hpp"
+#include "nbt/ui/page.hpp"
+#include "nbt/ui/renderer.hpp"
+#include "nbt/ui/theme.hpp"
+
+namespace nbt {
+namespace ui {
+namespace page {
+
+/* Rows (or tiles) in sight at most: a 540-pixel frame of the smallest rows. */
+static const size_t kSightMax = 64;
+
+/* A part of the frame and a digest of what it shows. */
+struct Region {
+  lv_area_t area;  // empty when x2 < x1
+  uint32_t key;
+};
+
+struct Drawn {
+  bool valid;
+  uint32_t page;    // all that the page shows: the same, nothing is built again
+  uint32_t layout;  // what moves things or reaches across the frame
+  Region header, lines, bar, hint, dialog, toast, badge, custom;
+  lv_area_t list;  // the list's box: its rows and scroll bar, or the grid
+  int32_t scroll;
+  size_t first, rows;  // items first .. first + rows - 1 are in sight
+  Region row[kSightMax];
+};
+
+/* FNV-1a. */
+static const uint32_t kSeed = 2166136261u;
+uint32_t hash_bytes(uint32_t h, const void* data, size_t size);
+uint32_t hash_text(uint32_t h, const char* text);
+template <class T>
+uint32_t hash_value(uint32_t h, const T& value) {
+  return hash_bytes(h, &value, sizeof(value));
+}
+
+lv_area_t area(int32_t x, int32_t y, int32_t w, int32_t h);
+lv_area_t none();
+bool inside(const lv_area_t& a, int x, int y);
+
+/* The digests (ui/redraw.cpp). */
+uint32_t layout_key(const Page& p, const Frame& frame, const Fonts& fonts, int theme, size_t qr_scale);
+uint32_t header_key(const Page& p);
+uint32_t lines_key(const Page& p);
+uint32_t bar_key(const Page& p);
+uint32_t dialog_key(const Page& p);
+uint32_t item_key(const Page& p, const Item& item, size_t index);
+/* Invalidates on `screen` what differs from `last` to `next`: all of it when
+ * `whole`, `last` is not valid or the layout changed. */
+void invalidate(lv_obj_t* screen, const Drawn& last, const Drawn& next, bool whole);
+
+/* A touch target of the last frame. */
+struct Target {
+  lv_area_t area;
+  Hit hit;
+};
+static const size_t kTargetsMax = kSightMax + kHeaderTabs + kDialogItems + 2;
+
+}  // namespace page
+
+struct PageRenderer::State {
+  page::Drawn last, next;
+  bool forget;  // draw everything next time
+  // The page being drawn, its colours in pixels and its fonts.
+  const Page* p;
+  Palette colors;
+  Fonts fonts;
+  // A list keeps its scroll while it stays the same list.
+  int32_t list_scroll;
+  size_t list_count, list_rows;
+  uint32_t list_title;
+  int32_t row_height;
+  size_t rows_in_sight;
+  // A grid: its first row in sight, and the focused tile's name.
+  size_t first_row, last_tiles;
+  bool name_overflows;
+  uint32_t focus_name;
+  uint64_t focus_ms;
+  // Touch targets of the last frame; the dialog's come first.
+  page::Target targets[page::kTargetsMax];
+  size_t target_count;
+  lv_area_t dialog_panel;
+  bool dialog_shown;
+  // A Custom's own touches, in its box.
+  int (*custom_hit)(void* context, int x, int y);
+  void* custom_context;
+  lv_area_t custom_area;
+
+  void target(const lv_area_t& a, Hit::Kind kind, size_t index);
+};
+
+namespace page {
+
+/* The parts of a page (ui/list.cpp, ui/grid.cpp); 0, or -1 when LVGL could
+ * not create an object. */
+int list(PageRenderer::State& s, lv_obj_t* screen, int32_t right, int32_t top, int32_t bottom);
+int grid(PageRenderer::State& s, lv_obj_t* screen, int32_t right, int32_t top, int32_t bottom);
+/* The tabs and the gear at the title row's right end: how wide, or -1. */
+int32_t header_controls(PageRenderer::State& s, lv_obj_t* screen, int32_t right, int32_t top);
+/* The digest of the items in sight last time, for the page's digest. */
+uint32_t sight_key(const PageRenderer::State& s, uint32_t h);
+
+}  // namespace page
+}  // namespace ui
+}  // namespace nbt
+
+#endif  // NBT_UI_PAGE_STATE_HPP

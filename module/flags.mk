@@ -75,6 +75,7 @@ NBT_MOD_RT_LIBS := $(NBT_MOD_BUILD)/lib/libnbt-module-rt.a $(NBT_MOD_RUNTIME)/cx
 	$(NBT_MOD_RUNTIME)/cxx/lib/libunwind.a $(NBT_MOD_RUNTIME)/picolibc/lib/libc.a \
 	$(NBT_MOD_RUNTIME)/builtins/libclang_rt.builtins.a
 NBT_MOD_SDK_LIBS := $(addprefix $(NBT_MOD_BUILD)/lib/,libnbt-retro-mod.a libnbt-frontend-mod.a \
+	libnbt-ui-mod.a libnbt-ui-fonts-mod.a libnbt-lvgl-mod.a \
 	libnbt-audio-mixer-mod.a libnbt-gles2-mod.a libnbt-sdk-mod.a libnbt-module-gl.a)
 NBT_MOD_LINK_DEPS := $(NBT_MOD_SDK_LIBS) $(NBT_MOD_RT_LIBS) $(NBT_MOD_ROOT)/module/module.ld \
 	$(NBT_MOD_ROOT)/module/exports.map

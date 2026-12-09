@@ -25,6 +25,9 @@ nf-android-auto `tests/` (fake companion, VM test).
    its declaration with the manager's `nbt-verify`; skips when the manager's
    tools are missing.
 4. Checks that compare our facts with the pinned upstream (port-companion).
+5. **Screens** (port-ui): each screen drawn in check mode in three themes and
+   two languages (en, ja) without error; the app's catalog is current
+   (`ui_text.py --check`).
 
 Test data is made by the tests (a tiny ROM, a small file): never a
 copyrighted game.

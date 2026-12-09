@@ -42,7 +42,9 @@ flowchart LR
   APP["Your application"] --> MIXER["libnbt-audio-mixer<br/>AudioMixer"]
   APP --> SDK["libnbt-sdk<br/>Lifecycle · Settings · Log<br/>VideoEgl · AudioPcm · AudioRoute<br/>InputMixer · BackGesture<br/>controller &amp; gamepad readers"]
   APP --> GLES2["libnbt-gles2<br/>GL1 → GLES2 shim"]
+  APP --> UI["libnbt-ui<br/>pages · dialogs · themes<br/>texts · fonts (LVGL 9)"]
   MIXER --> SDK
+  UI --> SDK
   SDK <-->|"ready · heartbeat · status<br/>settings · input"| MGR["NBT Manager"]
 ```
 
@@ -53,6 +55,7 @@ flowchart LR
 | `libnbt-gles2` | A GL1-to-GLES2 shim for porting fixed-function OpenGL code |
 | `libnbt-frontend` | A front end: frames scaled to the panel, an audio queue, controls laid out per pad family, an overlay, menus, save files |
 | `libnbt-retro` | A libretro host: one statically linked core as an application, with a game list, saves, states and a pause menu |
+| `libnbt-ui` | NBT Manager's look for any application: pages, menus, dialogs, waits, its brand themes and seven languages, on LVGL 9 ([docs/ui.md](docs/ui.md)) |
 | `libnbt-tls` | `TlsClient`: TLS 1.2 over any transport, on mbedTLS |
 
 The API is described in [docs/api.md](docs/api.md); the bridge contract it
@@ -106,6 +109,7 @@ make test                            # unit tests, smoke tests, neutrality check
 make test-asan                       # the same under AddressSanitizer/UBSan
 make check-static-init               # no static constructors in any object
 make check-readers NBT_MGR_DIR=../manager   # bridge readers match the manager's
+build/ui-gallery --out DIR           # every UI page in each theme and language, as pictures
 ```
 
 Head unit (QNX 6.5, ARMv7), with the NBT toolchain only, no QNX SDP
@@ -143,6 +147,10 @@ build/app-host: $(APP_OBJS) $(NBT_SDK_HOST_LIBS)
 build/nbt-app.guest: $(APP_MOD_OBJS) $(NBT_SDK_MOD_DEPS)
 	$(call nbt_guest_link,$@,$(APP_MOD_OBJS),MPL-2.0)
 ```
+
+With the UI kit, add `$(NBT_SDK_UI_INC)` and link `$(NBT_SDK_UI_HOST_LIBS)`
+(and `_ASAN_`, `_QNX_`; modules and guests have it):
+[docs/ui.md](docs/ui.md).
 
 [`tests/smoke_app.cpp`](tests/smoke_app.cpp) is a complete small application;
 the applications built on the SDK are listed in [docs/porting.md](docs/porting.md).

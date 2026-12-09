@@ -1,0 +1,28 @@
+# The SDK GUI kit's own texts, fr (en.txt defines the keys).
+
+loading = Chargement
+loading_name = Chargement de {1}
+please_wait = Veuillez patienter
+starting = Démarrage
+ok = OK
+cancel = Annuler
+back = Retour
+close = Fermer
+retry = Réessayer
+yes = Oui
+no = Non
+quit = Quitter
+resume = Reprendre
+settings = Réglages
+error = Erreur
+on = activé
+off = désactivé
+icons = Icônes
+list = Liste
+closes_in = Fermeture dans {1} s
+stopped = {1} s'est arrêté
+close_hint = Appuyer ou BACK : fermer
+choose_hint = Appuyer : choisir, BACK : retour
+hold_back_hint = Maintenir BACK : fermer
+nothing = Rien pour l'instant
+fps = {1} i/s

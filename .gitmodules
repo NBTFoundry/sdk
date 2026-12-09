@@ -16,3 +16,7 @@
 	path = third_party/mbedtls
 	url = git@github.com:Mbed-TLS/mbedtls.git
 	shallow = true
+[submodule "third_party/lvgl"]
+	path = third_party/lvgl
+	url = git@github.com:lvgl/lvgl.git
+	shallow = true

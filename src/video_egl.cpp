@@ -238,6 +238,13 @@ void VideoEgl::shutdown() {
   dpy_ = EGL_NO_DISPLAY;
 }
 
+int VideoEgl::event_fd() const {
+#ifndef __QNXNTO__
+  if (native_.x_display) return ConnectionNumber(static_cast<Display*>(native_.x_display));
+#endif
+  return -1;
+}
+
 bool VideoEgl::poll_event(HostEvent* out) {
   if (!out) return false;
   memset(out, 0, sizeof(*out));

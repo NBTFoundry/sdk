@@ -204,6 +204,8 @@ def check_module(tool, path):
 
 # Licences of what the SDK puts into every payload (by archive name).
 KNOWN_INPUTS = [
+    (re.compile(r"libnbt-lvgl-[a-z0-9-]+\.a$"), "MIT"),
+    (re.compile(r"libnbt-ui-fonts-[a-z0-9-]+\.a$"), "OFL-1.1"),
     (re.compile(r"libnbt-[a-z0-9-]+\.a$"), "MPL-2.0"),
     (re.compile(r"/picolibc/lib/libc\.a$"), "BSD-3-Clause"),
     (re.compile(r"lib(c\+\+|c\+\+abi|unwind|clang_rt\.builtins)\.a$"), "Apache-2.0 WITH LLVM-exception"),

@@ -1,0 +1,28 @@
+# The SDK GUI kit's own texts, ja (en.txt defines the keys).
+
+loading = 読み込み中
+loading_name = {1} を読み込み中
+please_wait = お待ちください
+starting = 起動中
+ok = OK
+cancel = キャンセル
+back = 戻る
+close = 閉じる
+retry = 再試行
+yes = はい
+no = いいえ
+quit = 終了
+resume = 再開
+settings = 設定
+error = エラー
+on = オン
+off = オフ
+icons = アイコン
+list = 一覧
+closes_in = あと {1} 秒で閉じます
+stopped = {1} が停止しました
+close_hint = 押すかBACKで閉じる
+choose_hint = 押して選択、BACKで戻る
+hold_back_hint = BACK長押しで閉じる
+nothing = まだ何もありません
+fps = {1} fps

@@ -1,0 +1,154 @@
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+# UI kit — `nbt/ui/`
+
+NBT Manager's look for every application: pages of lists, tiles, dialogs and
+waits, in the brand theme and language the manager shows, on LVGL 9. Namespace
+`nbt::ui`. [`examples/lvgl`](https://github.com/NBTFoundry/examples) is a
+complete application; [`tests/ui_app.cpp`](../tests/ui_app.cpp) shows every
+page.
+
+| Library | Contents | Licence |
+| --- | --- | --- |
+| `libnbt-ui` | the kit (`ui/*.cpp`) | MPL-2.0 |
+| `libnbt-ui-fonts` | its fonts, seven languages (`ui/fonts/`) | OFL-1.1 |
+| `libnbt-lvgl` | LVGL 9 (`third_party/lvgl`, `ui/lvgl/lv_conf.h`) | MIT |
+
+```make
+CXXFLAGS += $(NBT_SDK_INC) $(NBT_SDK_UI_INC)
+build/app-host: $(APP_OBJS) $(NBT_SDK_UI_HOST_LIBS)    # _ASAN_, _QNX_ likewise
+	$(CXX) $^ $(NBT_SDK_HOST_LDLIBS) -o $@
+```
+
+Modules and guests get them in `NBT_SDK_MOD_DEPS`. NBT Manager (QNX SDP):
+`NBT_SDK_UI_SDP_LIBS`, `NBT_SDK_UI_SDP_INC`.
+
+## Window
+
+`Window` (`window.hpp`) is the whole screen: the window on the manager's
+surface, the language and theme from the lifecycle, every input as moves,
+and each page drawn only where it changed.
+
+```cpp
+nbt::ui::Window window;
+nbt::ui::WindowConfig config = {"My app", 0, 0, false, NULL, 0};
+if (!window.open(lifecycle, config)) return 1;
+lifecycle.send_ready();
+while (!lifecycle.stopping()) {
+  const uint64_t now = nbt::app::monotonic_ms();
+  window.poll(now);
+  for (nbt::ui::NavEvent e; window.next(now, &e);) {
+    const nbt::ui::Action a = window.handle(page, e);
+    if (a.kind == nbt::ui::Action::kQuit) lifecycle.request_stop();
+    ...
+  }
+  lifecycle.tick(now, status, NULL);
+  window.show(page, now);
+  window.wait(250);
+}
+```
+
+- `show()` draws, uploads the changed rectangle and swaps; an unchanged page
+  costs a digest. `wait()` sleeps on the input fds.
+- `over_picture`: pages over the application's own GL picture
+  (`draw_over()`, then the application swaps).
+- A health check (no window) draws off screen and logs the first frame's
+  digest.
+
+## Pages
+
+A `Page` (`page.hpp`) is what one screen shows, refilled from the
+application's state each frame:
+
+| Field | Shows |
+| --- | --- |
+| `title`, `status`, `busy` | the title row |
+| `lines`, `aside`, `code`, `hint` | text; large digits (a pairing code); a muted bottom line |
+| `progress`, `step_label`/`step_progress`, `spinner` | bars, a wait |
+| `items`, `focus`, `list` | rows (`kListRows`) or tiles (`kListGrid`); only the rows in sight are made |
+| `header` | tabs and a gear after the items, as focus slots |
+| `dialog` | a question, message or wait over the dimmed page |
+| `toast`, `badge` | a notice, a frame rate |
+| `custom`, `qr` | the application's own drawing, a QR code (`qr.hpp`) |
+| `backdrop` | `kBackdropPage`, or over the application's picture: `kBackdropDim`, `kBackdropNone` |
+
+`Items` is any list (`count()`, `get()`); `ItemList<N>` keeps a short one.
+`PageRenderer` (`renderer.hpp`) draws a Page into a `Frame` and reports the
+changed `Area`; `Window` uses it.
+
+## Input
+
+`Nav` (`nav.hpp`) turns the iDrive controller, the touch screen, gamepads
+and the desktop keyboard into `NavEvent` moves; `handle()` applies them to
+the page and returns an `Action`:
+
+| Action | From |
+| --- | --- |
+| `kChoose` / `kHold` | push or tap / a long touch on item `index` |
+| `kAnswer` / `kDismiss` | a dialog's answer / BACK or a tap beside it |
+| `kTab`, `kGear` | the header |
+| `kBack`, `kOption`, `kQuit` | BACK, OPTION, a long BACK hold |
+| `kOther` | a move the page has no use for (`event`) |
+
+Focus order with the knob: items, tabs, gear, round again. Pads: south
+select, east back, north option, shoulders page up and down.
+
+## Look
+
+`theme.hpp`: BMW, MINI and Supra, as NBT Manager. The manager resolves its
+Theme setting (or the car's make, "auto") and passes `NBT_THEME`;
+`Lifecycle::theme()` reads it and `Window` shows it, so every application
+looks like the manager. `palette()` gives a theme's colours and shapes.
+
+## Drawing
+
+`draw.hpp` holds the pieces pages are made of (boxes, labels, bars, the
+cursor, rules, the backdrop, a spinner, a dialog) for a `Custom` or a screen
+of the application's own. Sizes are at density 1; `px()` scales them (2 on a
+car's panel).
+
+## Texts
+
+`text.hpp`, `tools/ui_text.py`: catalogs in the manager's seven languages,
+one `key = text` per line in `<code>.txt`, generated into an enum and
+`tr(id)`; `{1}`, `{2}` filled with `textf()`. `#@ max N` limits a block's
+length. `Window::open` sets the manager's language. The kit's own words
+(`kit_text.hpp`: OK, Cancel, Loading...) are in `ui/text` (`make ui-text`).
+
+## Fonts
+
+Montserrat Medium (Latin) and Noto Sans CJK (Chinese, Japanese) in 14, 18
+and 24 px, doubled on the panel. The kit's set covers its own words. An
+application with texts of its own generates a set:
+
+```sh
+python3 $(NBT_SDK_DIR)/tools/make_ui_fonts.py --montserrat Montserrat-Medium.ttf \
+    --cjk NotoSansCJK-Regular.ttc --catalog text --prefix nbt_ui_fonts --out src/fonts
+```
+
+With the prefix `nbt_ui_fonts` it replaces the kit's set at link time; with
+another prefix, pass it as `WindowConfig::fonts`. Regenerate after changing
+a Chinese or Japanese text: a missing character draws nothing. The kit's
+own: `make ui-fonts MONTSERRAT=...`.
+
+## On the phone
+
+`PhonePage` (`phone.hpp`) shows the same Page in the phone app (capability
+`companion`): texts, bars, items as buttons (a paged list beyond 8), tabs,
+the gear, or a dialog alone; `next()` returns the phone's taps as the same
+Actions. Hints, the badge, custom drawing and the QR code stay on the car.
+
+## Speed
+
+- NEON blending in every head unit build.
+- An unchanged page is not built; a changed one redraws only its changed
+  parts (a focus move: two rows), uploaded as one rectangle.
+- Only the rows in sight exist, however long the list.
+- No frame is shown when nothing changed; the loop sleeps on input.
+
+## Testing
+
+- `make test` runs `ui-test` (texts, redraw regions, hits, every input,
+  focus, the phone page) and the gallery: every page in each theme and
+  language, written as PPM files and digests (`build/ui-gallery --out DIR`).
+- `make vm-ui`: the test application as a module and a guest in the QNX
+  6.5 VM; their digests must equal the desktop's.

@@ -12,7 +12,9 @@ flowchart LR
   APP["Your application"] --> MIXER["libnbt-audio-mixer<br/>AudioMixer"]
   APP --> SDK["libnbt-sdk<br/>Lifecycle · Settings · Log<br/>VideoEgl · AudioPcm · AudioRoute<br/>InputMixer · BackGesture · child programs<br/>controller &amp; gamepad readers"]
   APP --> GLES2["libnbt-gles2<br/>GL1 → GLES2 shim"]
+  APP --> UI["libnbt-ui<br/>pages · dialogs · themes<br/>texts · fonts (LVGL 9)"]
   MIXER --> SDK
+  UI --> SDK
 ```
 
 | Library | Contents | Needs |
@@ -22,12 +24,14 @@ flowchart LR
 | `libnbt-gles2` | the GL1-to-GLES2 shim | GLESv2 |
 | `libnbt-frontend` | frame drawing, audio queue, pad profiles, overlay, menus, save files | `libnbt-sdk`, GLESv2 |
 | `libnbt-retro` | the libretro host | `libnbt-frontend`, a libretro core |
+| `libnbt-ui` | the UI kit: pages, dialogs, waits, menus in NBT Manager's look and themes, texts in seven languages ([ui.md](ui.md)) | `libnbt-ui-fonts`, `libnbt-lvgl` (LVGL 9, MIT), `libnbt-sdk` |
 | `libnbt-tls` | `TlsClient`, on mbedTLS 3.6 (Apache-2.0) | libc |
 | `nbt-asound.so` | the head unit's libasound PCM playback API over `AudioPcm`, for a program that loads its libasound at run time (Audio, below) | built with the SDK (`$(NBT_SDK_ASOUND)`); the car's libc and libsocket |
 
-Link order: `libnbt-retro`, `libnbt-frontend`, `libnbt-audio-mixer`,
-`libnbt-gles2`, `libnbt-sdk` (`NBT_SDK_FRONT_*_LIBS`; a core's objects before
-them); `libnbt-tls` (`NBT_SDK_TLS_*_LIBS`) anywhere, it needs none of them. On QNX, link
+Link order: `libnbt-retro`, `libnbt-frontend`, `libnbt-ui`, `libnbt-ui-fonts`,
+`libnbt-lvgl`, `libnbt-audio-mixer`, `libnbt-gles2`, `libnbt-sdk`
+(`NBT_SDK_FRONT_*_LIBS`, `NBT_SDK_UI_*_LIBS` from `libnbt-ui` on; a core's
+objects before them); `libnbt-tls` (`NBT_SDK_TLS_*_LIBS`) anywhere, it needs none of them. On QNX, link
 with `-Wl,--dynamic-list,qnx/exports.list` so that `kdMain` is exported:
 libKD looks it up when the SDK opens it at run time.
 

@@ -1,0 +1,94 @@
+// SPDX-License-Identifier: MPL-2.0
+/* The pieces pages are drawn with, in a theme's colours and shapes
+ * (nbt/ui/theme.hpp), for an application that builds screens of its own in
+ * the same look (docs/ui.md, "Drawing"): boxes, labels, bars, the cursor on
+ * a focused row, rules, the page behind it all, a spinner, a dialog. Each
+ * returns NULL or -1 when LVGL could not create an object. */
+#ifndef NBT_UI_DRAW_HPP
+#define NBT_UI_DRAW_HPP
+
+#include <stddef.h>
+
+#include "lvgl.h"
+#include "nbt/ui/page.hpp"
+#include "nbt/ui/theme.hpp"
+
+namespace nbt {
+namespace ui {
+namespace draw {
+
+/* The pixel density: 2 on a car's panel, where pages are drawn at the
+ * panel's full size (1280x480, 1440x540), else 1. The renderer sets it for
+ * each frame; sizes here are at density 1 and px() turns them into pixels. A
+ * palette's sizes reach these functions in pixels already (scaled()). */
+int32_t density_for(size_t width, size_t height);
+void set_density(int32_t density);
+int32_t density();
+inline int32_t px(int32_t units) {
+  return units * density();
+}
+/* `palette` with its sizes in pixels at the density set. */
+Palette scaled(const Palette& palette);
+
+static const int32_t kMargin = 16, kBarHeight = 8;
+
+/* An object without LVGL's styles: `color` at `opa` (nothing when
+ * LV_OPA_TRANSP), corners of `radius`. */
+lv_obj_t* box(lv_obj_t* parent, int32_t x, int32_t y, int32_t w, int32_t h, uint32_t color,
+              lv_opa_t opa, int32_t radius);
+/* One line of text, cut with dots at `width`; NULL for an empty text. */
+lv_obj_t* label(lv_obj_t* parent, const char* text, const lv_font_t* font, uint32_t color,
+                int32_t x, int32_t y, int32_t width);
+/* Text wrapped onto at most `lines` lines of `width`, the last cut with dots. */
+lv_obj_t* paragraph(lv_obj_t* parent, const char* text, const lv_font_t* font, uint32_t color,
+                    int32_t x, int32_t y, int32_t width, int lines);
+/* `text`'s width in `font`, on one line. */
+int32_t text_width(const char* text, const lv_font_t* font);
+/* The theme's corner for a shape `height` tall: its radius, or a pill. */
+int32_t corner(const Palette& c, int32_t height);
+/* Where a row's text starts: past the cursor's edge, or a pill's round end. */
+int32_t inset(const Palette& c);
+/* A progress bar `width` wide: the track, filled to `progress` (0-100). */
+int bar(const Palette& c, lv_obj_t* parent, int32_t x, int32_t y, int32_t width, int progress);
+/* A row's body, w x h at (x, y): a dark tile or nothing, or with `focus` the
+ * theme's cursor (its fill fading, its bright edge and underline). */
+lv_obj_t* row(const Palette& c, lv_obj_t* parent, int32_t x, int32_t y, int32_t w, int32_t h,
+              bool focus, bool action);
+/* A running application's body (green), or one being moved (orange). */
+lv_obj_t* active_row(const Palette& c, lv_obj_t* parent, int32_t x, int32_t y, int32_t w,
+                     int32_t h, bool focus, bool moving);
+/* The thin line under a title, or with `rows` between rows; nothing in a
+ * theme without (Palette::ruled). */
+int rule(const Palette& c, lv_obj_t* parent, int32_t x, int32_t y, int32_t width, bool rows);
+/* The page behind everything: its colours, the header strip `header` pixels
+ * tall with the theme's emblem, rings or rail. */
+int backdrop(const Palette& c, lv_obj_t* screen, int32_t w, int32_t h, int32_t header);
+/* Where a title starts, past the emblem of a theme that has one. */
+int32_t title_inset(const Palette& c);
+/* Room at the left of a list's rows for the mark of the focused one. */
+int32_t gutter(const Palette& c);
+/* The focused row's mark: a chevron at its right, a dot or the controller's
+ * knob at its left. `line` is the row's full line (the gutter, then `body`,
+ * w x h). */
+int mark(const Palette& c, lv_obj_t* line, lv_obj_t* body, int32_t w, int32_t h);
+/* A spinner `size` wide centred on (cx, cy): a ring in the track's colour
+ * with an arc of the accent's turned to `angle` degrees. */
+int spinner(const Palette& c, lv_obj_t* parent, int32_t cx, int32_t cy, int32_t size, int angle);
+/* A dialog over a `width` x `height` screen, the screen dimmed under it.
+ * `panel` and `items` (kDialogItems of them; may be NULL) receive where the
+ * box and its answers are, for touches. */
+int dialog(const Palette& c, lv_obj_t* screen, const Dialog& d, const lv_font_t* title_font,
+           const lv_font_t* line_font, const lv_font_t* item_font, int32_t width, int32_t height,
+           lv_area_t* panel = NULL, lv_area_t* items = NULL);
+/* A notice near the bottom of the screen, over everything. */
+int toast(const Palette& c, lv_obj_t* screen, const char* text, const lv_font_t* font,
+          int32_t width, int32_t height);
+/* A small box at the top right: a frame rate. */
+int badge(const Palette& c, lv_obj_t* screen, const char* text, const lv_font_t* font,
+          int32_t width);
+
+}  // namespace draw
+}  // namespace ui
+}  // namespace nbt
+
+#endif  // NBT_UI_DRAW_HPP

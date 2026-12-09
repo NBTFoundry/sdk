@@ -1,0 +1,28 @@
+# The SDK GUI kit's own texts, de (en.txt defines the keys).
+
+loading = Wird geladen
+loading_name = {1} wird geladen
+please_wait = Bitte warten
+starting = Wird gestartet
+ok = OK
+cancel = Abbrechen
+back = Zurück
+close = Schließen
+retry = Wiederholen
+yes = Ja
+no = Nein
+quit = Beenden
+resume = Fortsetzen
+settings = Einstellungen
+error = Fehler
+on = an
+off = aus
+icons = Symbole
+list = Liste
+closes_in = Schließt in {1} s
+stopped = {1} wurde beendet
+close_hint = Drücken oder BACK: schließen
+choose_hint = Drücken: auswählen, BACK: zurück
+hold_back_hint = BACK halten: schließen
+nothing = Noch nichts vorhanden
+fps = {1} fps

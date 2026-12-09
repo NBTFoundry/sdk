@@ -1,0 +1,127 @@
+// SPDX-License-Identifier: MPL-2.0
+/* An application's screen made of pages (docs/ui.md, "Window"): the window
+ * on the manager's surface, the language and look NBT Manager shows, every
+ * input as moves (nav.hpp), and each page drawn and shown only where and
+ * when it changed. The loop sleeps until input comes or the page moves by
+ * itself (a spinner):
+ *
+ *   nbt::ui::Window window;
+ *   if (!window.open(lifecycle, config)) return 1;
+ *   lifecycle.send_ready();
+ *   while (!lifecycle.stopping()) {
+ *     const uint64_t now = nbt::app::monotonic_ms();
+ *     window.poll(now);
+ *     for (nbt::ui::NavEvent e; window.next(now, &e);) {
+ *       const nbt::ui::Action a = window.handle(page, e);
+ *       ...
+ *     }
+ *     lifecycle.tick(now, status, NULL);
+ *     window.show(page, now);
+ *     window.wait(250);
+ *   }
+ *
+ * In a health check (no window) the page is drawn off screen and the first
+ * frame's digest logged: the desktop's and the QNX 6.5 VM's must be equal. */
+#ifndef NBT_UI_WINDOW_HPP
+#define NBT_UI_WINDOW_HPP
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "nbt/app/lifecycle.hpp"
+#include "nbt/app/video.hpp"
+#include "nbt/controller/input.hpp"
+#include "nbt/gamepad/input.hpp"
+#include "nbt/touch/input.hpp"
+#include "nbt/ui/font_set.h"
+#include "nbt/ui/gl_presenter.hpp"
+#include "nbt/ui/nav.hpp"
+#include "nbt/ui/renderer.hpp"
+
+namespace nbt {
+namespace ui {
+
+struct WindowConfig {
+  const char* title;  // the desktop window's
+  int width, height;  // the frame without a window (a health check); 0: the panel's, 1280 x 480
+  /* Pages drawn over the application's own GL picture: it draws its
+   * picture in the window's context, then draw_over(), then swaps
+   * (video().swap()); else show() draws and swaps. */
+  bool over_picture;
+  /* The application's fonts (tools/make_ui_fonts.py, docs/ui.md); NULL:
+   * nbt_ui_fonts, the kit's or the application's own of that name. */
+  const nbt_ui_font_set* fonts;
+  unsigned frame_ms;  // a frame's budget, for the slow-frame log; 0: 16
+};
+
+class Window {
+ public:
+  Window();
+  ~Window();
+
+  /* The language, look and log from `lifecycle`; in a user launch the
+   * window on the manager's surface (the desktop: an X11 window), else only
+   * the frame. False when neither can be made. */
+  bool open(app::Lifecycle& lifecycle, const WindowConfig& config);
+  void close();
+
+  /* Reads what came: the controller, the touch screen, a gamepad, the
+   * desktop window (its keys, its closing). */
+  void poll(uint64_t now_ms);
+  /* The next move; false when none. */
+  bool next(uint64_t now_ms, NavEvent* out) { return nav_.next(now_ms, out); }
+  /* `event` on `page` as last shown (nbt::ui::handle). */
+  Action handle(Page& page, const NavEvent& event) { return ui::handle(page, event, renderer_); }
+
+  /* Draws `page` where it changed and shows it when anything did; turns a
+   * spinner, scrolls a long tile name. True when a frame was shown. */
+  bool show(Page& page, uint64_t now_ms);
+  /* With over_picture: draws `page` over the application's picture, drawn
+   * this frame (blended; the application swaps). */
+  bool draw_over(Page& page, uint64_t now_ms);
+  /* Sleeps until input comes, `timeout_ms` passes (at most 1000: the
+   * lifecycle's heartbeat), or the page moves by itself. */
+  void wait(unsigned timeout_ms);
+
+  /* A window (a user launch), not only a frame (a health check). */
+  bool has_window() const { return window_; }
+  int width() const { return static_cast<int>(frame_.width); }
+  int height() const { return static_cast<int>(frame_.height); }
+  Frame& frame() { return frame_; }
+  PageRenderer& renderer() { return renderer_; }
+  Nav& nav() { return nav_; }
+  app::VideoEgl& video() { return video_; }
+
+  // For the readers' callbacks.
+  void on_touch(const touch::Event& event);
+  void on_controller(const nbt_controller_wire_state& state, const controller::Event& event);
+  void on_gamepad(const nbt_gamepad_wire_state& state);
+
+ private:
+  Window(const Window&);
+  Window& operator=(const Window&);
+
+  bool make_frame(size_t width, size_t height);
+  bool draw(Page& page, uint64_t now_ms, Area* changed);
+  void report(uint64_t start_us, uint64_t drawn_us, uint64_t shown_us);
+
+  app::Lifecycle* lifecycle_;
+  app::VideoEgl video_;
+  GlPresenter presenter_;
+  PageRenderer renderer_;
+  Nav nav_;
+  controller::Input controller_;
+  touch::Pointer pointer_;
+  gamepad::Input gamepad_;
+  Frame frame_;
+  bool open_, window_, over_, first_, failed_, spinning_;
+  uint64_t now_;
+  // Slow frames, reported every 10 s at most.
+  unsigned budget_us_, frames_, slow_;
+  uint64_t since_us_, draw_sum_, show_sum_, slowest_draw_, slowest_show_;
+};
+
+}  // namespace ui
+}  // namespace nbt
+
+#endif  // NBT_UI_WINDOW_HPP

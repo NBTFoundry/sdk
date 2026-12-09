@@ -22,7 +22,10 @@ Noncommercial with a Required Notice).
    Say so in the README's License section and in the notice header.
 4. `LICENSES/<SPDX-id>.txt`: the full text of every licence in the package
    (ours, upstream's, bundled libraries'). Custom licences as
-   `LicenseRef-<Name>.txt`.
+   `LicenseRef-<Name>.txt`. An app on the UI kit (port-ui) adds `MIT.txt`
+   (LVGL) and `OFL-1.1.txt` (its fonts; its own font set's `.c` files carry
+   `SPDX-License-Identifier: OFL-1.1` and the generator copies the fonts'
+   licences beside them).
 5. **`tools/make_notice.py` writes `legal/NOTICE.txt`:** a header (project,
    copyright, licence, source URL), the disclaimer, our licence, upstream's
    licence with every notice it requires (read from upstream's files, never

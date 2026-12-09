@@ -67,6 +67,10 @@ void VideoEgl::shutdown() {
   ready_ = false;
 }
 
+int VideoEgl::event_fd() const {
+  return -1;  // events come through the host table (poll_event)
+}
+
 bool VideoEgl::poll_event(HostEvent* out) {
   if (!ready_ || !out || !NBT_HAS(video_poll_event)) return false;
   nbt_video_event ev;

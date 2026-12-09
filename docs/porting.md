@@ -44,6 +44,9 @@ licence.
   included or checked against the pin, never copied.
 - **Our code:** C++11 (C99), no exceptions, no RTTI, nothing that runs before
   `main`, bounded buffers. Upstream's own static constructors are allowed.
+- **Screens in NBT Manager's look.** Menus, dialogs, waits, errors and
+  settings pages come from the UI kit ([ui.md](ui.md)): its themes, its
+  seven languages, its controls. Never a menu drawn by hand.
 - **Declare the bridge version the build needs:** 1.7 with `runner` for a
   module or a guest. NBT Manager does not start an application declaring one
   older than 1.5.
@@ -70,6 +73,7 @@ licence.
 | Makefile: host, sanitizer and head-unit builds | `port-build`, `port-qnx-fixes` |
 | Without the QNX SDP: a module, or a guest for GPL or LGPL code | `port-module` |
 | The application itself | `port-libretro`, `port-native` or `port-companion` |
+| Screens: menus, dialogs, waits, texts | `port-ui` |
 | Controls | `port-controls` |
 | Package description and health check | `port-package` |
 | Tests | `port-tests` |
@@ -82,6 +86,7 @@ licence.
 ## References
 
 - [api.md](api.md): the SDK's API.
+- [ui.md](ui.md): the UI kit.
 - [native-apps.md](native-apps.md): modules, guests and `nbt-runner`.
 - NBTFoundry/manager: `docs/app-bridge.md` (the bridge and its capabilities),
   `docs/files-bridge.md`, `docs/gamepad-bridge.md`, `docs/controller-input.md`,

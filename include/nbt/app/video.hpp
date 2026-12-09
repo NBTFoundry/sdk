@@ -77,6 +77,9 @@ class VideoEgl {
 
   /* The next host event; false when there is none (always on the head unit). */
   bool poll_event(HostEvent* out);
+  /* A descriptor that becomes readable when host events come (the desktop's
+   * X11 connection), for poll(); -1 where there are none (the head unit). */
+  int event_fd() const;
 
   bool ready() const { return ready_; }
   int window_width() const { return win_w_; }

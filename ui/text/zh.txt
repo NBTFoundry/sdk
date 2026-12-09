@@ -1,0 +1,28 @@
+# The SDK GUI kit's own texts, zh (en.txt defines the keys).
+
+loading = 正在加载
+loading_name = 正在加载 {1}
+please_wait = 请稍候
+starting = 正在启动
+ok = 确定
+cancel = 取消
+back = 返回
+close = 关闭
+retry = 重试
+yes = 是
+no = 否
+quit = 退出
+resume = 继续
+settings = 设置
+error = 错误
+on = 开
+off = 关
+icons = 图标
+list = 列表
+closes_in = {1} 秒后关闭
+stopped = {1} 已停止
+close_hint = 按下或按 BACK 关闭
+choose_hint = 按下选择，BACK 返回
+hold_back_hint = 长按 BACK 关闭
+nothing = 暂无内容
+fps = {1} 帧/秒

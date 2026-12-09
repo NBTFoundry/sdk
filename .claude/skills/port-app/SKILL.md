@@ -19,6 +19,7 @@ Do the steps in order. Each is a skill: read it when you reach it.
 | 3 | Makefile, host build | port-build | `make host` builds |
 | 4 | The application | port-libretro, port-native or port-companion | it runs on the desktop |
 | 5 | Controls | port-controls | every action reachable with the iDrive controller |
+| 5b | Screens: menus, waits, errors, texts | port-ui | every screen in the manager's look, seven languages |
 | 6 | Package description | port-package | `make package` and `nbt-verify` pass |
 | 7 | Tests | port-tests | `make test test-asan check-static-init` pass |
 | 8 | QNX build; for GPL or LGPL code a guest instead | port-build, port-qnx-fixes; port-module | `make qnx qnx-check` pass, or the guest's check and VM run |
@@ -35,6 +36,7 @@ Throughout:
 - Nothing application-specific goes into sdk, manager or mobile-app.
 - Logs are included in car crash reports: never log VINs, Wi-Fi SSIDs/BSSIDs, MAC or IP addresses, Bluetooth names, ROM or game file names, or user file paths.
 - One source per fact: include or check upstream's lists and headers, never copy them.
+- Every screen besides the app's own picture comes from the UI kit (port-ui).
 - Ask the user before: the shape, build form and licence; creating a GitHub
   repository or fork; merging into `main`; pushing a tag; opening an upstream
   pull request; anything done in the car.

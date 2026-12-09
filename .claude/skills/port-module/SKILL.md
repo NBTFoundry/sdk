@@ -64,7 +64,9 @@ nf-pcsx-rearmed.
    faults on unaligned accesses, so code that relies on them (hand-written
    assembly, casts of byte pointers) shows there. `tools/qnx65-vm/vm.mk` and
    nf-pcsx-rearmed's `vm-test` are worked examples. A guest's clean end
-   prints `runner: guest exited status=0`.
+   prints `runner: guest exited status=0`. An app on the UI kit logs each
+   screen's digest in its health check: compare them with the desktop's
+   (the SDK's `make vm-ui` and `tools/ui_digests.py` do it for the kit).
 
 What a payload cannot do (`module/runtime/sys_none.c`): `fork`, `exec*`, `system` and `poll`
 fail with `ENOSYS`; no `dlopen`; files only in `NBT_DATA_DIR` (the files folder

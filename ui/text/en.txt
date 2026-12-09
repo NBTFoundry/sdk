@@ -1,0 +1,29 @@
+# The SDK GUI kit's own texts (nbt::ui, docs/ui.md): its dialogs, menus and hints.
+# Generated into include/nbt/ui/kit_text.hpp and ui/kit_text.cpp (make ui-text).
+
+loading = Loading
+loading_name = Loading {1}
+please_wait = Please wait
+starting = Starting
+ok = OK
+cancel = Cancel
+back = Back
+close = Close
+retry = Retry
+yes = Yes
+no = No
+quit = Quit
+resume = Resume
+settings = Settings
+error = Error
+on = on
+off = off
+icons = Icons
+list = List
+closes_in = Closes in {1} s
+stopped = {1} stopped
+close_hint = Push or BACK to close
+choose_hint = Push to choose, BACK to go back
+hold_back_hint = Hold BACK to close
+nothing = Nothing here yet
+fps = {1} fps

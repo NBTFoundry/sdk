@@ -115,6 +115,8 @@ with NBT Manager.
 - the lifecycle and settings through `nbt-runner`;
 - the guest GL stream and audio ring against direct calls, using the runner's recording fakes (`NBT_RUNNER_FAKE_GL=1`, `NBT_RUNNER_FAKE_AUDIO=1`).
 
+`make vm-ui` runs the UI kit's test application as a module and a guest in the same VM: every page in each theme and language, its pixel digests equal to the desktop's (NEON blending included).
+
 Set `NBT_MOD_ALIGN_CHECK=1` on a guest or module test build to trap misaligned
 C and C++ accesses. Run `make vm-test NBT_MOD_ALIGN_CHECK=1` with the QNX
 settings above to check a safe copy from an unaligned address and confirm

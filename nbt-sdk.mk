@@ -29,10 +29,27 @@ nbt_sdk_libs = $(NBT_SDK_LIB_DIR)/libnbt-audio-mixer-$(1).a $(NBT_SDK_LIB_DIR)/l
 NBT_SDK_HOST_LIBS = $(call nbt_sdk_libs,host)
 NBT_SDK_ASAN_LIBS = $(call nbt_sdk_libs,asan)
 NBT_SDK_QNX_LIBS = $(call nbt_sdk_libs,qnx)
+# The UI kit (nbt/ui/*.hpp, docs/ui.md) with its fonts and LVGL, then the SDK:
+#   CXXFLAGS += $(NBT_SDK_INC) $(NBT_SDK_UI_INC)
+#   app-host: $(APP_OBJS) $(NBT_SDK_UI_HOST_LIBS)
+nbt_sdk_ui_libs = $(NBT_SDK_LIB_DIR)/libnbt-ui-$(1).a $(NBT_SDK_LIB_DIR)/libnbt-ui-fonts-$(1).a \
+	$(NBT_SDK_LIB_DIR)/libnbt-lvgl-$(1).a $(call nbt_sdk_libs,$(1))
+NBT_SDK_UI_HOST_LIBS = $(call nbt_sdk_ui_libs,host)
+NBT_SDK_UI_ASAN_LIBS = $(call nbt_sdk_ui_libs,asan)
+NBT_SDK_UI_QNX_LIBS = $(call nbt_sdk_ui_libs,qnx)
+NBT_SDK_UI_INC := -I$(NBT_SDK_ROOT)/ui/lvgl -isystem $(NBT_SDK_ROOT)/third_party/lvgl \
+	-DLV_CONF_INCLUDE_SIMPLE -DLV_LVGL_H_INCLUDE_SIMPLE
+# NBT Manager's (QNX SDP, libs-qnx-sdp): the kit alone, compiled by qcc with
+# -Wc,-isystem, (NBT_SDK_UI_SDP_INC).
+NBT_SDK_UI_SDP_LIBS = $(addprefix $(NBT_SDK_LIB_DIR)/,libnbt-ui-qnx-sdp.a libnbt-ui-fonts-qnx-sdp.a \
+	libnbt-lvgl-qnx-sdp.a)
+NBT_SDK_UI_SDP_INC := -I$(NBT_SDK_ROOT)/ui/lvgl -Wc,-isystem,$(NBT_SDK_ROOT)/third_party/lvgl \
+	-DLV_CONF_INCLUDE_SIMPLE -DLV_LVGL_H_INCLUDE_SIMPLE
 # The front end (libnbt-frontend) and the libretro host (libnbt-retro), for
 # applications that use them: put them first, the core (if any) before them.
+# The UI kit comes with them.
 nbt_sdk_front_libs = $(NBT_SDK_LIB_DIR)/libnbt-retro-$(1).a $(NBT_SDK_LIB_DIR)/libnbt-frontend-$(1).a \
-	$(call nbt_sdk_libs,$(1))
+	$(call nbt_sdk_ui_libs,$(1))
 NBT_SDK_FRONT_HOST_LIBS = $(call nbt_sdk_front_libs,host)
 NBT_SDK_FRONT_ASAN_LIBS = $(call nbt_sdk_front_libs,asan)
 NBT_SDK_FRONT_QNX_LIBS = $(call nbt_sdk_front_libs,qnx)
@@ -56,17 +73,20 @@ NBT_SDK_MAKE = $(MAKE) --no-print-directory -C $(NBT_SDK_ROOT) BUILD_DIR=$(NBT_S
 	QNX_ENV="$(QNX_ENV)" QNX_SCREEN_LIBDIR="$(QNX_SCREEN_LIBDIR)" NBT_TOOLCHAIN="$(NBT_TOOLCHAIN)" \
 	NBT_MOD_UNALIGNED="$(NBT_MOD_UNALIGNED)" NBT_MOD_ALIGN_CHECK="$(NBT_MOD_ALIGN_CHECK)"
 
-.PHONY: nbt-sdk-host nbt-sdk-asan nbt-sdk-qnx
+.PHONY: nbt-sdk-host nbt-sdk-asan nbt-sdk-qnx nbt-sdk-qnx-sdp
 nbt-sdk-host:
 	+@$(NBT_SDK_MAKE) libs-host
 nbt-sdk-asan:
 	+@$(NBT_SDK_MAKE) libs-asan
 nbt-sdk-qnx:
 	+@$(NBT_SDK_MAKE) libs-qnx
+nbt-sdk-qnx-sdp:
+	+@$(NBT_SDK_MAKE) libs-qnx-sdp
 
-$(sort $(NBT_SDK_HOST_LIBS) $(NBT_SDK_FRONT_HOST_LIBS) $(NBT_SDK_TLS_HOST_LIBS)): nbt-sdk-host ;
-$(sort $(NBT_SDK_ASAN_LIBS) $(NBT_SDK_FRONT_ASAN_LIBS) $(NBT_SDK_TLS_ASAN_LIBS)): nbt-sdk-asan ;
-$(sort $(NBT_SDK_QNX_LIBS) $(NBT_SDK_FRONT_QNX_LIBS) $(NBT_SDK_TLS_QNX_LIBS)): nbt-sdk-qnx ;
+$(sort $(NBT_SDK_FRONT_HOST_LIBS) $(NBT_SDK_TLS_HOST_LIBS)): nbt-sdk-host ;
+$(sort $(NBT_SDK_FRONT_ASAN_LIBS) $(NBT_SDK_TLS_ASAN_LIBS)): nbt-sdk-asan ;
+$(sort $(NBT_SDK_FRONT_QNX_LIBS) $(NBT_SDK_TLS_QNX_LIBS)): nbt-sdk-qnx ;
+$(NBT_SDK_UI_SDP_LIBS): nbt-sdk-qnx-sdp ;
 
 # --- Without the QNX SDP: modules and guests, run by nbt-runner ---
 # (docs/native-apps.md) Compile with $(NBT_MOD_CC) $(NBT_MOD_CFLAGS) or

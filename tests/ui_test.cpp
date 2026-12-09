@@ -1,0 +1,579 @@
+// SPDX-License-Identifier: MPL-2.0
+/* The UI kit's unit tests: texts, the page's digests (an unchanged page is
+ * not drawn again, a focus move redraws its rows only), only the rows in
+ * sight made, touches, the moves of every input, the focus order, the QR
+ * code, the page on the phone. */
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#include "nbt/app/video.hpp"
+#include "nbt/ui/draw.hpp"
+#include "nbt/ui/kit_text.hpp"
+#include "nbt/ui/nav.hpp"
+#include "nbt/ui/phone.hpp"
+#include "nbt/ui/qr.hpp"
+#include "nbt/ui/renderer.hpp"
+
+using namespace nbt::ui;
+
+namespace {
+
+int g_suites = 0;
+
+#define CHECK(cond)                                                   \
+  do {                                                                \
+    if (!(cond)) {                                                    \
+      fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
+      exit(1);                                                        \
+    }                                                                 \
+  } while (0)
+
+/* The first y where a touch at x hits `kind` `index`; -1 when none. */
+int find_y(const PageRenderer& r, int x, int height, Hit::Kind kind, size_t index) {
+  for (int y = 0; y < height; ++y) {
+    const Hit hit = r.hit(x, y);
+    if (hit.kind == kind && hit.index == index) return y;
+  }
+  return -1;
+}
+
+struct TestFrame : Frame {
+  TestFrame(size_t w, size_t h) {
+    width = w;
+    height = h;
+    stride = w * 4;
+    pixels = static_cast<unsigned char*>(calloc(stride, h));
+  }
+  ~TestFrame() { free(pixels); }
+};
+
+class Many : public Items {
+ public:
+  explicit Many(size_t n) : n_(n), reads_(0) {}
+  size_t count() const { return n_; }
+  void get(size_t i, Item& item) const {
+    ++reads_;
+    snprintf(text_, sizeof(text_), "Item %u", static_cast<unsigned>(i));
+    memset(&item, 0, sizeof(item));
+    item.text = text_;
+  }
+  size_t reads() const { return reads_; }
+
+ private:
+  size_t n_;
+  mutable size_t reads_;
+  mutable char text_[32];
+};
+
+void test_text() {
+  CHECK(language_from_code("fr") == kFrench);
+  CHECK(language_from_code("xx") == kEnglish);
+  CHECK(language_from_code(NULL) == kEnglish);
+  CHECK(!strcmp(language_code(kJapanese), "ja"));
+  set_language(kFrench);
+  CHECK(!strcmp(kit::word(kit::K_CANCEL), "Annuler"));
+  set_language(kEnglish);
+  CHECK(!strcmp(kit::word(kit::K_CANCEL), "Cancel"));
+  char out[32];
+  textf(out, sizeof(out), "{1} of {2}", "3", "7");
+  CHECK(!strcmp(out, "3 of 7"));
+  textf(out, 6, "{1}", "日本語");  // three bytes each: one whole character fits
+  CHECK(!strcmp(out, "日"));
+  CHECK(utf8_fit("日本語", 9, 4) == 6);  // two columns each
+  ItemList<2> list;
+  CHECK(list.add("One", kItemEntry, "1"));
+  CHECK(list.add("Two"));
+  CHECK(!list.add("Three"));
+  Item item;
+  list.get(0, item);
+  CHECK(!strcmp(item.text, "One") && !strcmp(item.value, "1") && !item.detail);
+  ++g_suites;
+}
+
+void test_theme() {
+  CHECK(theme_from_code("mini") == kThemeMini);
+  CHECK(theme_from_code("pink") == kThemeBmw);
+  CHECK(!strcmp(theme_name(kThemeSupra), "Supra"));
+  int choice = 7;
+  CHECK(theme_setting_parse("auto", &choice) && choice == kThemeAuto);
+  CHECK(theme_setting_parse("supra", &choice) && choice == kThemeSupra);
+  CHECK(!theme_setting_parse("Supra", &choice));
+  CHECK(!strcmp(theme_setting_code(kThemeAuto), "auto"));
+  // A MINI keeps BMW as its manufacturer: the logo comes first.
+  const char mini[] = "[General]\r\nManufacturer=BMW\r\nOEMIcon=/x/mini_logo.png\r\n[Other]\nOEMIconLabel=Toyota\n";
+  Theme t = kThemeBmw;
+  CHECK(theme_from_car_config(mini, sizeof(mini) - 1, &t) && t == kThemeMini);
+  const char supra[] = "[General]\nOEMIconLabel=TOYOTA\nManufacturer=BMW\n";
+  CHECK(theme_from_car_config(supra, sizeof(supra) - 1, &t) && t == kThemeSupra);
+  const char none[] = "[General]\nManufacturer=Audi\n";
+  CHECK(!theme_from_car_config(none, sizeof(none) - 1, &t));
+  CHECK(theme_effective(kThemeAuto, kThemeMini) == kThemeMini);
+  CHECK(theme_effective(kThemeSupra, kThemeMini) == kThemeSupra);
+  CHECK(theme_effective(kThemeAuto, -1) == kThemeBmw);
+  ++g_suites;
+}
+
+void test_redraw() {
+  set_language(kEnglish);
+  TestFrame frame(1440, 540);
+  PageRenderer r;
+  ItemList<8> menu;
+  for (int i = 0; i < 6; ++i) {
+    char name[16];
+    snprintf(name, sizeof(name), "Row %d", i);
+    menu.add(name);
+  }
+  Page p;
+  p.title = "Test";
+  p.items = &menu;
+  Area changed;
+  CHECK(r.render(p, frame, &changed));
+  CHECK(changed.width == 1440 && changed.height == 540);  // all of it, the first time
+  const uint32_t first = frame.digest();
+  // The same page: nothing drawn.
+  CHECK(r.render(p, frame, &changed));
+  CHECK(changed.empty());
+  CHECK(frame.digest() == first);
+  // The focus one row down: those two rows only.
+  p.focus = 1;
+  CHECK(r.render(p, frame, &changed));
+  CHECK(!changed.empty());
+  CHECK(changed.height <= static_cast<size_t>(3 * r.row_height()));
+  CHECK(changed.y > 60);  // below the title
+  // Back: the first picture again, pixel for pixel.
+  p.focus = 0;
+  CHECK(r.render(p, frame, &changed));
+  CHECK(frame.digest() == first);
+  // A dialog's answer: within the dialog.
+  Dialog d;
+  d.title = "Quit?";
+  d.items[0] = "Yes";
+  d.items[1] = "No";
+  d.item_count = 2;
+  p.dialog = &d;
+  CHECK(r.render(p, frame, &changed));
+  CHECK(changed.width == 1440);  // a dialog dims everything
+  d.focus = 1;
+  CHECK(r.render(p, frame, &changed));
+  CHECK(!changed.empty() && changed.width < 1000 && changed.height < 300);
+  // The status text: the title row only.
+  p.dialog = NULL;
+  CHECK(r.render(p, frame, &changed));
+  p.status = "12:00";
+  CHECK(r.render(p, frame, &changed));  // a status appears: the layout changed
+  p.status = "12:01";
+  CHECK(r.render(p, frame, &changed));
+  CHECK(!changed.empty() && changed.y < 60 && changed.height < 80);
+  // Another theme: all of it.
+  p.theme = kThemeMini;
+  CHECK(r.render(p, frame, &changed));
+  CHECK(changed.width == 1440 && changed.height == 540);
+  ++g_suites;
+}
+
+void test_sight() {
+  TestFrame frame(800, 480);
+  PageRenderer r;
+  Many many(100000);
+  Page p;
+  p.title = "Many";
+  p.items = &many;
+  p.focus = 99999;
+  CHECK(r.render(p, frame, NULL));
+  CHECK(r.rows_in_sight() > 5 && r.rows_in_sight() < 20);
+  CHECK(many.reads() < 100);  // only the rows in sight are read
+  lv_obj_t* screen = r.surface().screen();
+  CHECK(screen && lv_obj_get_child_count(screen) < 200);
+  // Scrolled to the end: the last row is in sight, the first not.
+  CHECK(find_y(r, 200, 480, Hit::kSlot, 99999) > 0);
+  CHECK(find_y(r, 200, 480, Hit::kSlot, 0) < 0);
+  ++g_suites;
+}
+
+void test_hits() {
+  TestFrame frame(1280, 480);
+  PageRenderer r;
+  ItemList<4> menu;
+  menu.add("A");
+  menu.add("B");
+  Page p;
+  p.items = &menu;
+  p.header.tabs[0] = "Icons";
+  p.header.tabs[1] = "List";
+  p.header.tab_count = 2;
+  p.header.gear = true;
+  CHECK(r.render(p, frame, NULL));
+  // The rows under each other, a row apart; the gear in the title row; the other tab.
+  const int row0 = find_y(r, 300, 480, Hit::kSlot, 0), row1 = find_y(r, 300, 480, Hit::kSlot, 1);
+  CHECK(row0 > 60 && row1 == row0 + r.row_height());
+  Hit hit = r.hit(1280 - 40, 30);
+  CHECK(hit.kind == Hit::kSlot && hit.index == p.gear_slot());
+  bool tab = false;
+  for (int x = 900; x < 1240 && !tab; x += 4) {
+    hit = r.hit(x, 30);
+    tab = hit.kind == Hit::kTab && hit.index == 1;
+  }
+  CHECK(tab);
+  // Under a dialog only its answers, and beside it.
+  Dialog d;
+  d.title = "?";
+  d.items[0] = "Yes";
+  d.item_count = 1;
+  p.dialog = &d;
+  CHECK(r.render(p, frame, NULL));
+  hit = r.hit(5, 470);
+  CHECK(hit.kind == Hit::kDialogOutside);
+  bool answer = false;
+  for (int y = 100; y < 400 && !answer; y += 2) {
+    hit = r.hit(640, y);
+    answer = hit.kind == Hit::kDialogItem && hit.index == 0;
+  }
+  CHECK(answer);
+  ++g_suites;
+}
+
+void test_nav_inputs() {
+  Nav nav;
+  NavEvent e;
+  // The knob, its tilts, push and BACK (a tap on release; held long: quit).
+  nbt_controller_wire_state state;
+  memset(&state, 0, sizeof(state));
+  nbt::controller::Event ev = {0, 0, 2};
+  nav.controller(state, ev, 0);
+  CHECK(nav.next(0, &e) && e.key == kNavNext);
+  CHECK(nav.next(0, &e) && e.key == kNavNext);
+  CHECK(!nav.next(0, &e));
+  ev.rotation = 0;
+  ev.pressed = NBT_CONTROLLER_PUSH | NBT_CONTROLLER_TILT_LEFT;
+  nav.controller(state, ev, 0);
+  CHECK(nav.next(0, &e) && e.key == kNavLeft);
+  CHECK(nav.next(0, &e) && e.key == kNavSelect);
+  ev.pressed = NBT_CONTROLLER_BACK;
+  state.keys = NBT_CONTROLLER_BACK;
+  nav.controller(state, ev, 100);
+  CHECK(!nav.next(150, &e));
+  ev.pressed = 0;
+  ev.released = NBT_CONTROLLER_BACK;
+  state.keys = 0;
+  nav.controller(state, ev, 200);
+  CHECK(nav.next(200, &e) && e.key == kNavBack);
+  ev.pressed = NBT_CONTROLLER_BACK;
+  ev.released = 0;
+  state.keys = NBT_CONTROLLER_BACK;
+  nav.controller(state, ev, 1000);
+  CHECK(nav.due_ms() > 0);
+  CHECK(!nav.next(1500, &e));
+  CHECK(nav.next(2500, &e) && e.key == kNavQuit);
+  // A finger: a tap, a swipe to the right, a drag up two rows.
+  nav.reset();
+  nav.configure_touch(50, 20, 300, 1000);
+  nbt::touch::Event t = {nbt::touch::Down, 100, 200};
+  nav.touch(t, 0);
+  t.phase = nbt::touch::Up;
+  t.x = 105;
+  nav.touch(t, 100);
+  CHECK(nav.next(100, &e) && e.key == kNavTap && e.x == 100 && e.y == 200);
+  t.phase = nbt::touch::Down;
+  t.x = 100;
+  nav.touch(t, 200);
+  t.phase = nbt::touch::Up;
+  nav.touch(t, 1400);
+  CHECK(nav.next(1400, &e) && e.key == kNavHold);
+  t.phase = nbt::touch::Down;
+  nav.touch(t, 0);
+  t.phase = nbt::touch::Move;
+  t.x = 450;
+  nav.touch(t, 50);
+  CHECK(nav.next(50, &e) && e.key == kNavBack);
+  t.phase = nbt::touch::Up;
+  nav.touch(t, 60);
+  CHECK(!nav.next(60, &e));
+  t.phase = nbt::touch::Down;
+  t.x = 100;
+  t.y = 300;
+  nav.touch(t, 0);
+  t.phase = nbt::touch::Move;
+  t.y = 195;
+  nav.touch(t, 50);
+  CHECK(nav.next(50, &e) && e.key == kNavNext);
+  CHECK(nav.next(50, &e) && e.key == kNavNext);
+  CHECK(!nav.next(50, &e));
+  t.phase = nbt::touch::Up;
+  nav.touch(t, 60);
+  CHECK(!nav.next(60, &e));  // a drag is no tap
+  // The desktop's keys.
+  nav.host_key(nbt::app::kHostKeyReturn, true, 0);
+  nav.host_key(nbt::app::kHostKeyReturn, false, 0);
+  nav.host_key(nbt::app::kHostKeyEscape, true, 0);
+  CHECK(nav.next(0, &e) && e.key == kNavSelect);
+  CHECK(nav.next(0, &e) && e.key == kNavQuit);
+  // A pad: south held at the start counts only once released.
+  nbt_gamepad_wire_state pad;
+  memset(&pad, 0, sizeof(pad));
+  pad.connected = 1;
+  pad.buttons = NBT_GAMEPAD_SOUTH;
+  nav.gamepad(pad, 0);
+  CHECK(!nav.next(0, &e));
+  pad.buttons = 0;
+  nav.gamepad(pad, 10);
+  pad.buttons = NBT_GAMEPAD_SOUTH | NBT_GAMEPAD_DOWN;
+  nav.gamepad(pad, 20);
+  CHECK(nav.next(20, &e) && e.key == kNavDown);
+  CHECK(nav.next(20, &e) && e.key == kNavSelect);
+  CHECK(nav.due_ms() > 0);                         // the direction repeats
+  CHECK(nav.next(600, &e) && e.key == kNavDown);  // after 400 ms
+  ++g_suites;
+}
+
+void test_focus() {
+  ItemList<12> tiles;
+  for (int i = 0; i < 7; ++i) tiles.add("T");
+  Page p;
+  p.items = &tiles;
+  p.header.tab_count = 2;
+  p.header.tabs[0] = "Icons";
+  p.header.tabs[1] = "List";
+  p.header.gear = true;
+  // The knob: items, the tabs, the gear, round.
+  p.focus = 6;
+  CHECK(move_focus(p, kNavNext, 5) && p.focus == p.tabs_slot());
+  CHECK(move_focus(p, kNavNext, 5) && p.focus == p.gear_slot());
+  CHECK(move_focus(p, kNavNext, 5) && p.focus == 0);
+  CHECK(move_focus(p, kNavPrev, 5) && p.focus == p.gear_slot());
+  CHECK(move_focus(p, kNavLeft, 5) && p.focus == p.tabs_slot());
+  CHECK(move_focus(p, kNavRight, 5) && p.focus == p.gear_slot());
+  // A grid of 7: five columns.
+  p.list = kListGrid;
+  CHECK(grid_columns(7) == 5);
+  p.focus = 1;
+  CHECK(move_focus(p, kNavDown, 2) && p.focus == 6);
+  CHECK(move_focus(p, kNavUp, 2) && p.focus == 1);
+  CHECK(move_focus(p, kNavUp, 2) && p.focus == p.tabs_slot());
+  CHECK(move_focus(p, kNavDown, 2) && p.focus == 0);
+  CHECK(!move_focus(p, kNavLeft, 2));
+  p.focus = 4;
+  CHECK(!move_focus(p, kNavRight, 2));  // the row's end
+  CHECK(move_focus(p, kNavDown, 2) && p.focus == 6);  // the shorter last row's last tile
+  // A list: a page at a time.
+  Many many(50);
+  Page l;
+  l.items = &many;
+  CHECK(move_focus(l, kNavPageDown, 8) && l.focus == 7);
+  CHECK(move_focus(l, kNavPageUp, 8) && l.focus == 0);
+  CHECK(move_focus(l, kNavPrev, 8) && l.focus == 49);
+  CHECK(!move_focus(l, kNavLeft, 8));
+  // A dialog takes the moves.
+  Dialog d;
+  d.item_count = 2;
+  l.dialog = &d;
+  CHECK(move_focus(l, kNavNext, 8) && d.focus == 1 && l.focus == 49);
+  CHECK(!move_focus(l, kNavNext, 8));
+  ++g_suites;
+}
+
+void test_actions() {
+  TestFrame frame(1280, 480);
+  PageRenderer r;
+  ItemList<4> menu;
+  menu.add("A");
+  menu.add("B");
+  Page p;
+  p.items = &menu;
+  p.header.tabs[0] = "Icons";
+  p.header.tabs[1] = "List";
+  p.header.tab_count = 2;
+  CHECK(r.render(p, frame, NULL));
+  NavEvent e = {kNavSelect, 0, 0};
+  Action a = handle(p, e, r);
+  CHECK(a.kind == Action::kChoose && a.index == 0);
+  e.key = kNavNext;
+  a = handle(p, e, r);
+  CHECK(a.kind == Action::kNone && p.focus == 1);
+  e.key = kNavLeft;
+  CHECK(handle(p, e, r).kind == Action::kOther);
+  p.focus = p.tabs_slot();
+  e.key = kNavSelect;
+  a = handle(p, e, r);
+  CHECK(a.kind == Action::kTab && a.index == 1);
+  e.key = kNavBack;
+  CHECK(handle(p, e, r).kind == Action::kBack);
+  // A tap on a row: the focus there, chosen.
+  p.focus = 0;
+  CHECK(r.render(p, frame, NULL));
+  e.key = kNavTap;
+  e.x = 300;
+  e.y = find_y(r, 300, 480, Hit::kSlot, 1) + 4;
+  a = handle(p, e, r);
+  CHECK(a.kind == Action::kChoose && a.index == 1 && p.focus == 1);
+  // A dialog: its answer, or BACK dismisses it.
+  Dialog d;
+  d.items[0] = "Yes";
+  d.items[1] = "No";
+  d.item_count = 2;
+  p.dialog = &d;
+  CHECK(r.render(p, frame, NULL));
+  e.key = kNavNext;
+  CHECK(handle(p, e, r).kind == Action::kNone && d.focus == 1);
+  e.key = kNavSelect;
+  a = handle(p, e, r);
+  CHECK(a.kind == Action::kAnswer && a.index == 1);
+  e.key = kNavBack;
+  CHECK(handle(p, e, r).kind == Action::kDismiss);
+  e.key = kNavTap;
+  e.x = 2;
+  e.y = 2;
+  CHECK(handle(p, e, r).kind == Action::kDismiss);
+  ++g_suites;
+}
+
+void test_qr() {
+  QrCode qr;
+  CHECK(qr.encode("HELLO"));
+  CHECK(qr.size() == 21);  // version 1
+  const uint32_t key = qr.key();
+  CHECK(qr.encode("HELLO") && qr.key() == key);
+  CHECK(qr.encode("HELLo") && qr.key() != key);
+  char long_text[300];
+  memset(long_text, 'a', sizeof(long_text) - 1);
+  long_text[sizeof(long_text) - 1] = 0;
+  CHECK(!qr.encode(long_text));
+  CHECK(qr.encode("nbtmanager://pair?wifi=NBT-4F2A&code=482913"));
+  TestFrame frame(400, 400);
+  const size_t side = qr.size() + 2 * kQrQuiet;
+  CHECK(qr.render(frame, 0, 0, 400 / side));
+  CHECK(!qr.render(frame, 10, 0, 400 / side + 1));
+  // The finder's corner is dark, the quiet zone light.
+  const size_t scale = 400 / side;
+  CHECK(frame.pixels[(kQrQuiet * scale) * frame.stride + kQrQuiet * scale * 4] == 0);
+  CHECK(frame.pixels[0] == 0xff);
+  ++g_suites;
+}
+
+/* A long list for the phone: 30 numbered rows. */
+struct Thirty : Items {
+  mutable char text[16];
+  size_t count() const { return 30; }
+  void get(size_t index, Item& item) const {
+    snprintf(text, sizeof(text), "Game %u", static_cast<unsigned>(index + 1));
+    item.text = text;
+  }
+};
+
+/* The page on the phone (nbt/ui/phone.hpp): its widgets, a dialog alone,
+ * the phone's taps as Actions. */
+void test_phone() {
+  char dir[] = "/tmp/nbt-ui-phone-XXXXXX", page_path[96], events_path[96], got[4097];
+  CHECK(mkdtemp(dir) != NULL);
+  snprintf(page_path, sizeof(page_path), "%s/page", dir);
+  snprintf(events_path, sizeof(events_path), "%s/events", dir);
+  const int fd = open(page_path, O_RDWR | O_CREAT | O_TRUNC, 0600);
+  CHECK(fd >= 0 && dup2(fd, 11) == 11 && close(fd) == 0);
+  setenv("NBT_COMPANION_FD", "11", 1);
+  setenv("NBT_COMPANION_EVENTS", events_path, 1);
+  nbt::app::Companion c;
+  CHECK(c.init());
+  PhonePage phone(c);
+  set_language(kEnglish);
+
+  ItemList<3> menu;
+  menu.add("Play");
+  menu.add("Volume", kItemEntry, "80%");
+  menu.add("");
+  Page p;
+  p.title = "Arcade";
+  p.busy = true;
+  p.add_line("Two\nlines");
+  p.items = &menu;
+  p.header.gear = true;
+  p.header.tabs[0] = "Games";
+  p.header.tabs[1] = "Saves";
+  p.header.tab_count = 2;
+  p.header.tab = 1;
+  p.hint = "Push to choose";
+  CHECK(phone.show(p, true));
+  memset(got, 0, sizeof(got));
+  CHECK(pread(11, got, sizeof(got) - 1, 0) > 0);
+  CHECK(!strcmp(got,
+                "1\ntitle\tArcade\xe2\x80\xa6\ntext\tTwo lines\nbutton\ti0\tPlay\n"
+                "button\ti1\tVolume \xc2\xb7 80%\nchoice\ttab\tSaves\tSaves\tGames,Saves\n"
+                "button\tgear\tSettings\nbutton\tback\tBack\n"));
+
+  // The phone's taps: item, tab, gear, back; an unknown id or index is kNone.
+  const int ev = open(events_path, O_RDWR | O_CREAT | O_TRUNC, 0600);
+  const char lines[] = "1\ti1\t\n2\ttab\tGames\n3\tgear\t\n4\tback\t\n5\ti9\t\n6\tnope\t\n";
+  CHECK(ev >= 0 && write(ev, lines, strlen(lines)) == static_cast<ssize_t>(strlen(lines)) &&
+        close(ev) == 0);
+  Action a;
+  CHECK(phone.next(p, &a) && a.kind == Action::kChoose && a.index == 1 && p.focus == 1);
+  CHECK(phone.next(p, &a) && a.kind == Action::kTab && a.index == 0);
+  CHECK(phone.next(p, &a) && a.kind == Action::kGear);
+  CHECK(phone.next(p, &a) && a.kind == Action::kBack);
+  CHECK(phone.next(p, &a) && a.kind == Action::kNone);
+  CHECK(phone.next(p, &a) && a.kind == Action::kNone);
+  CHECK(!phone.next(p, &a));
+
+  // A dialog alone: its texts and answers; an answer moves its focus.
+  Dialog d;
+  d.title = "Quit?";
+  d.text = "Unsaved progress";
+  d.items[0] = "Yes";
+  d.items[1] = "No";
+  d.item_count = 2;
+  p.dialog = &d;
+  CHECK(phone.show(p));
+  memset(got, 0, sizeof(got));
+  CHECK(pread(11, got, sizeof(got) - 1, 0) > 0);
+  CHECK(!strcmp(got, "2\ntitle\tQuit?\ntext\tUnsaved progress\nbutton\ta0\tYes\nbutton\ta1\tNo\n"));
+  const char answer[] = "7\ta1\t\n";
+  const int ev2 = open(events_path, O_RDWR | O_CREAT | O_TRUNC, 0600);
+  CHECK(ev2 >= 0 && write(ev2, answer, strlen(answer)) == static_cast<ssize_t>(strlen(answer)) &&
+        close(ev2) == 0);
+  CHECK(phone.next(p, &a) && a.kind == Action::kAnswer && a.index == 1 && d.focus == 1);
+
+  // Beyond kPhoneButtons: a list, paged by the phone; a row's key chooses it.
+  Thirty thirty;
+  Page l;
+  l.title = "Games";
+  l.items = &thirty;
+  CHECK(phone.show(l));
+  memset(got, 0, sizeof(got));
+  CHECK(pread(11, got, sizeof(got) - 1, 0) > 0 && strstr(got, "list\titems\tList\t30\t0\t0\tGame 1\t"));
+  const char more[] = "8\titems\t@20\n9\titems\t25\n";
+  const int ev3 = open(events_path, O_RDWR | O_CREAT | O_TRUNC, 0600);
+  CHECK(ev3 >= 0 && write(ev3, more, strlen(more)) == static_cast<ssize_t>(strlen(more)) &&
+        close(ev3) == 0);
+  CHECK(phone.next(l, &a) && a.kind == Action::kNone);
+  CHECK(phone.show(l));
+  memset(got, 0, sizeof(got));
+  CHECK(pread(11, got, sizeof(got) - 1, 0) > 0 && strstr(got, "\t30\t20\t20\tGame 21\t") &&
+        strstr(got, "\t29\tGame 30\n"));
+  CHECK(phone.next(l, &a) && a.kind == Action::kChoose && a.index == 25 && l.focus == 25);
+
+  close(11);
+  unlink(page_path);
+  unlink(events_path);
+  rmdir(dir);
+  unsetenv("NBT_COMPANION_FD");
+  unsetenv("NBT_COMPANION_EVENTS");
+  ++g_suites;
+}
+
+}  // namespace
+
+int main() {
+  test_text();
+  test_theme();
+  test_redraw();
+  test_sight();
+  test_hits();
+  test_nav_inputs();
+  test_focus();
+  test_actions();
+  test_qr();
+  test_phone();
+  printf("ALL %d UI TEST SUITES PASSED\n", g_suites);
+  return 0;
+}

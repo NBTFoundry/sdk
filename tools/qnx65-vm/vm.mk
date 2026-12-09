@@ -81,3 +81,18 @@ $(VIDEO_PROBE): $(OBJ_DIR)/qnx/tests/video_mdev_probe.o $(OBJ_DIR)/qnx/src/video
 vm-video: $(VIDEO_PROBE)
 	tools/qnx65-vm/run.sh -c "video-mdev-probe" \
 		-x 'video-mdev-probe: records ok, stalled errno (11|260) after the timeout, gone errno [1-9]' $^
+
+# The UI kit under the car's system (tests/ui_app.cpp): its test pages drawn
+# by a module and a guest must have the desktop's digests, NEON and all.
+UI_DIGESTS := $(BUILD_DIR)/ui-pages.txt
+$(UI_DIGESTS): $(UI_APP)
+	NBT_LAUNCH=check NBT_DATA_DIR=$(BUILD_DIR) timeout 60 $(UI_APP) 2>&1 \
+		| sed -n 's/.*\(ui page .*\)/\1/p' > $@
+	@test "$$(wc -l < $@)" -eq 72 || { echo "ui-app: expected 72 pages"; exit 1; }
+VM_UI_RUN = NBT_LAUNCH=check $(VM_ENV) nbt-runner --stop-after-ms 90000 --nbt-payload /proc/boot/ui-app.$(1)
+.PHONY: vm-ui
+vm-ui: $(NBT_RUNNER) $(BUILD_DIR)/ui-app.so $(BUILD_DIR)/ui-app.guest $(UI_DIGESTS)
+	QEMU_RUN_SECS=$${QEMU_RUN_SECS:-400} QEMU_KEEP_LOG=$(BUILD_DIR)/vm-ui.log tools/qnx65-vm/run.sh \
+		-c "$(call VM_UI_RUN,so)" -c "$(call VM_UI_RUN,guest)" \
+		-x 'ui pages done' $(filter-out $(UI_DIGESTS),$^)
+	$(PYTHON) tools/ui_digests.py $(UI_DIGESTS) $(BUILD_DIR)/vm-ui.log module guest

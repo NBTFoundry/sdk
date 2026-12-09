@@ -116,6 +116,8 @@ libs = $(LIB_DIR)/libnbt-audio-mixer-$(1).a $(LIB_DIR)/libnbt-gles2-$(1).a \
 	$(LIB_DIR)/libnbt-sdk-$(1).a
 # The front end and the libretro host, before the libraries above (link order).
 front_libs = $(LIB_DIR)/libnbt-retro-$(1).a $(LIB_DIR)/libnbt-frontend-$(1).a
+# The UI kit (ui/ui.mk), before the libraries above too.
+ui_libs = $(LIB_DIR)/libnbt-ui-$(1).a $(LIB_DIR)/libnbt-ui-fonts-$(1).a $(LIB_DIR)/libnbt-lvgl-$(1).a
 
 HOST_LIBS := $(call libs,host)
 ASAN_LIBS := $(call libs,asan)
@@ -140,15 +142,17 @@ ASOUND_TEST := $(BUILD_DIR)/sdk-asound-test
 # The host build of asound/ reads the toolchain's QNX <sys/asoundlib.h> alone.
 ASOUND_HOST_INC := $(BUILD_DIR)/asound-inc
 
-.PHONY: all host libs-host libs-asan libs-qnx test test-asan test-asound check-static-init \
+.PHONY: all host libs-host libs-asan libs-qnx libs-qnx-sdp test test-asan test-asound check-static-init \
 	check-generic check-readers qnx qnx-check qnx-env asound-qnx format clean
 
 all: host
 
 host: libs-host $(UNIT_TEST) $(SMOKE) $(FRONTEND_TEST) $(TLS_TEST) $(TLS_PEER) $(RETRO_APP) $(GL_LOOPBACK) $(FAKE_A2I)
-libs-host: $(HOST_LIBS) $(call front_libs,host) $(LIB_DIR)/libnbt-tls-host.a
-libs-asan: $(ASAN_LIBS) $(call front_libs,asan) $(LIB_DIR)/libnbt-tls-asan.a
-libs-qnx: $(QNX_LIBS) $(call front_libs,qnx) $(LIB_DIR)/libnbt-tls-qnx.a
+libs-host: $(HOST_LIBS) $(call front_libs,host) $(call ui_libs,host) $(LIB_DIR)/libnbt-tls-host.a
+libs-asan: $(ASAN_LIBS) $(call front_libs,asan) $(call ui_libs,asan) $(LIB_DIR)/libnbt-tls-asan.a
+libs-qnx: $(QNX_LIBS) $(call front_libs,qnx) $(call ui_libs,qnx) $(LIB_DIR)/libnbt-tls-qnx.a
+# The UI kit for NBT Manager, with the QNX SDP (ui/ui.mk).
+libs-qnx-sdp: $(call ui_libs,qnx-sdp)
 
 # --- Objects ---
 $(OBJ_DIR)/host/%.o: %.cpp $(call stamp,host)
@@ -220,6 +224,9 @@ $(eval $(call qnx_lib,nbt-tls,$(TLS_SRC)))
 # same sources build without it for the host.
 NEON_SRC := frontend/pixel_convert.cpp
 $(call objs,qnx,$(NEON_SRC)): QNX_CXXFLAGS += -mfpu=neon
+
+# The UI kit: libnbt-ui, libnbt-ui-fonts, libnbt-lvgl (docs/ui.md).
+include ui/ui.mk
 
 # mbedTLS's own sources: its configuration, its include directory, its
 # warnings left alone.
@@ -304,14 +311,17 @@ test: host
 	$(FRONTEND_TEST)
 	$(TLS_TEST)
 	$(GL_LOOPBACK)
+	$(UI_TEST)
+	$(UI_GALLERY) > /dev/null
 	NBT_SDK_BUILD_DIR=$(BUILD_DIR) $(PYTHON) -m unittest discover -s tests -v
 	@$(MAKE) --no-print-directory check-generic
 
-test-asan: $(UNIT_ASAN) $(SMOKE_ASAN) $(FRONTEND_ASAN) $(TLS_ASAN) $(FAKE_A2I)
+test-asan: $(UNIT_ASAN) $(SMOKE_ASAN) $(FRONTEND_ASAN) $(TLS_ASAN) $(UI_ASAN) $(FAKE_A2I)
 	ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
 		NBT_TEST_FAKE_A2I=$(abspath $(FAKE_A2I)) $(UNIT_ASAN)
 	ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 $(FRONTEND_ASAN)
 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 $(TLS_ASAN)
+	ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 $(UI_ASAN)
 	ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
 		NBT_SDK_BUILD_DIR=$(BUILD_DIR) NBT_SDK_SMOKE=$(SMOKE_ASAN) \
 		$(PYTHON) -m unittest discover -s tests
@@ -320,7 +330,8 @@ test-asan: $(UNIT_ASAN) $(SMOKE_ASAN) $(FRONTEND_ASAN) $(TLS_ASAN) $(FAKE_A2I)
 # and the manager's sandbox expect none.
 check-static-init: libs-host
 	@set -e; \
-	for obj in $(call objs,host,$(SDK_SRC) $(MIXER_SRC) $(GLES2_SRC) $(FRONTEND_SRC) $(RETRO_SRC)); do \
+	for obj in $(call objs,host,$(SDK_SRC) $(MIXER_SRC) $(GLES2_SRC) $(FRONTEND_SRC) $(RETRO_SRC) \
+			$(UI_SRC) $(UI_C_SRC)); do \
 		ctors="$$(readelf -S "$$obj" | awk '/\.init_array|\.ctors/ {print $$2}')"; \
 		if test -n "$$ctors"; then \
 			echo "ERROR: static constructor section in $$obj: $$ctors"; exit 1; \
@@ -387,10 +398,11 @@ qnx-check: qnx
 	$(PYTHON) tools/check_shared_lib.py --readelf $(NBT_MOD_READELF) --nm $(NBT_LLVM_BIN)/llvm-nm \
 		--exports 'snd_' $(ASOUND_SO)
 	$(call qnx_import_check,$(ASOUND_SO))
+	$(call qnx_import_check,$(UI_APP_QNX))
 
 # --- Housekeeping ---
 FORMAT_FILES = $(filter-out src/readers/% $(foreach p,$(READER_FILES),$(firstword $(subst :, ,$(p)))), \
-	$(shell find include src mixer gles2 frontend retro tests \( -name '*.c' -o -name '*.h' -o -name '*.cpp' -o -name '*.hpp' \)))
+	$(shell find include src mixer gles2 frontend retro ui/*.cpp ui/*.hpp tests \( -name '*.c' -o -name '*.h' -o -name '*.cpp' -o -name '*.hpp' \)))
 
 format:
 	clang-format -i $(FORMAT_FILES)

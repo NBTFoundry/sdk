@@ -24,8 +24,10 @@ headers upstream includes (SDL, GL) go in `src/<upstream>_compat/`.
    when `stopping()`. `consume_show_requested()` after SIGUSR1.
 3. **Video:** GLES2 directly; desktop GL 1.x through `nbt/gles2/gles2_compat.h`
    in place of `GL/gl.h` (`gles2_batch_init()` after the context exists); a
-   software frame through `frontend::FrameVideo`. Overlays and menus:
-   `frontend::Overlay`, `frontend::Menu`.
+   software frame through `frontend::FrameVideo`. Menus, settings, waits,
+   errors and questions: the UI kit (port-ui), over the picture with
+   `ui::Window::draw_over()`. `frontend::Overlay` only for a light in-game
+   readout.
 4. **Sound:** `AudioPcm::open(rate, render, ctx, route_wanted)` pulls
    samples from its own thread; `frontend::AudioQueue` when upstream pushes;
    `AudioMixer` for sample channels and music. The car's audio connection is

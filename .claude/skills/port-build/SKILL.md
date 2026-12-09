@@ -25,6 +25,7 @@ Rules:
   `NBT_SDK_BUILD_DIR := $(abspath $(BUILD_DIR))/sdk`, then
   `include $(NBT_SDK_DIR)/nbt-sdk.mk`. It provides `NBT_SDK_INC`,
   `NBT_SDK_{HOST,ASAN,QNX}_LIBS`, `NBT_SDK_FRONT_*_LIBS`,
+  `NBT_SDK_UI_*_LIBS` and `NBT_SDK_UI_INC` (the UI kit, port-ui),
   `NBT_SDK_LIBRETRO_INC`, `NBT_SDK_HOST_LDLIBS`, `NBT_SDK_QNX_LDFLAGS`,
   `NBT_SDK_QNX_LDLIBS`, `NBT_SDK_APPEND`, `NBT_SDK_BUNDLE` and the module flags.
 - Upstream's source list comes from upstream: `include` its fragment

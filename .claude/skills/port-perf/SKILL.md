@@ -39,7 +39,10 @@ When it runs late, in this order (cheapest first; ask before changing defaults):
    `nearest`, `sound` `off` to see whether audio is the cost.
 2. **Our code:** draw once per frame, one texture upload of the frame (no
    per-pixel conversion on the CPU when GL can do it), no allocation or file
-   I/O in the frame loop, no `glFinish`/`glReadPixels`.
+   I/O in the frame loop, no `glFinish`/`glReadPixels`. Screens on the UI
+   kit (port-ui) already draw only what changed and sleep when nothing
+   did: fill the `Page` from state, never rebuild it from a timer; a
+   `Custom` changes its `key` only when what it shows changed.
 3. **Upstream's own speed options** (core options, compile-time switches,
    a dynarec): expose them as settings (port-package) or set them at build.
 4. **A lighter upstream:** another core or an older branch of the same

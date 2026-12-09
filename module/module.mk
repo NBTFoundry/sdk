@@ -91,6 +91,14 @@ $(eval $(call mod_lib,audio-mixer-mod,$(call objs,mod,$(MIXER_SRC))))
 $(eval $(call mod_lib,frontend-mod,$(call objs,mod,$(FRONTEND_SRC))))
 $(eval $(call mod_lib,retro-mod,$(call objs,mod,$(RETRO_SRC))))
 $(eval $(call mod_lib,module-gl,$(MOD_OBJ)/gl_table.o))
+# The UI kit (ui/ui.mk), LVGL drawing with NEON.
+$(eval $(call mod_lib,ui-mod,$(call objs,mod,$(UI_SRC))))
+$(eval $(call mod_lib,ui-fonts-mod,$(call objs,mod,$(UI_FONT_SRC))))
+$(eval $(call mod_lib,lvgl-mod,$(call objs,mod,$(LVGL_SRC))))
+$(call objs,mod,$(UI_SRC) $(UI_C_SRC)): $(UI_DEPS)
+$(call objs,mod,$(UI_SRC) $(UI_TEST_SRC)): MOD_CXXFLAGS += $(UI_INC) -mfpu=neon
+$(call objs,mod,$(UI_C_SRC)): MOD_CFLAGS := $(NBT_MOD_CFLAGS) -O2 -std=gnu99 -w -Imodule/runtime $(INC) \
+	$(UI_INC) -mfpu=neon
 
 .PHONY: libs-mod
 libs-mod: $(NBT_MOD_SDK_LIBS) $(MODULE_RT)
@@ -123,6 +131,8 @@ $(eval $(call payload,car-probe,$(MODULE_OBJ)/tests/car_probe.o $(TEST_CHECK_OBJ
 	$(MODULE_OBJ)/common/membench.o))
 # The SDK smoke application (the runner's lifecycle tests).
 $(eval $(call payload,smoke,$(MOD_OBJ)/tests/smoke_app.o))
+# The UI kit's test application (tests/ui_app.cpp, make vm-ui).
+$(eval $(call payload,ui-app,$(MOD_OBJ)/tests/ui_app.o))
 
 PROBE_MODULE := $(BUILD_DIR)/probe.so
 PROBE_GUEST := $(BUILD_DIR)/probe.guest
@@ -130,8 +140,12 @@ CAR_PROBE := $(BUILD_DIR)/car-probe.so
 CAR_PROBE_GUEST := $(BUILD_DIR)/car-probe.guest
 SMOKE_MODULE := $(BUILD_DIR)/smoke.so
 SMOKE_GUEST := $(BUILD_DIR)/smoke.guest
+UI_APP_MODULE := $(BUILD_DIR)/ui-app.so
+UI_APP_GUEST := $(BUILD_DIR)/ui-app.guest
 
-.PHONY: module-probe module-check car-probe smoke-module
+.PHONY: module-probe module-check car-probe smoke-module ui-module
 module-probe module-check: $(PROBE_MODULE)
 car-probe: $(CAR_PROBE) $(CAR_PROBE_GUEST)
 smoke-module: $(SMOKE_MODULE) $(SMOKE_GUEST)
+# The UI kit as a module and a guest, checked (shape, licences: MPL, MIT, OFL).
+ui-module: $(UI_APP_MODULE) $(UI_APP_GUEST)

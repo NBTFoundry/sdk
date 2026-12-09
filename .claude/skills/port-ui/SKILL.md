@@ -1,0 +1,47 @@
+---
+name: port-ui
+description: Give an application ported to the NBT App SDK its screens - menus, lists, settings, loading and progress waits, errors, questions, notices, its phone page - in NBT Manager's look, themes and seven languages with the SDK's UI kit (nbt::ui, LVGL 9). Use when an app shows anything besides its own picture.
+---
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+# Screens with the UI kit
+
+API and build: `sdk/docs/ui.md`. Reference app: NBTFoundry/examples `lvgl`.
+Every page in every theme: `sdk/build/ui-gallery --out DIR`.
+
+Conventions:
+
+- **The manager's look, never a hand-drawn menu.** Lists, tiles, dialogs,
+  waits and notices are `nbt::ui::Page`s shown by `nbt::ui::Window` (or
+  `draw_over()` over the app's own GL picture). The theme (BMW, MINI, Supra)
+  and language come from the manager: never a setting of the app's own.
+- **Every wait shows.** Anything over ~300 ms (loading a game, a scan, a
+  network call) is a page with `spinner`, or `progress` when the app knows
+  how far it is; with a step, `step_label`. The heartbeat keeps ticking.
+- **Errors are dialogs**: what went wrong in the driver's words, Retry when
+  retrying can help, else OK; one that stops the app says so, then quits.
+- **Texts in seven languages** (en, fr, de, it, es, zh, ja): the kit's words
+  (`kit::word(kit::K_OK)`, Loading, Retry, Settings, Quit...) first, the
+  app's own in a catalog `text/<code>.txt` (`tools/ui_text.py`). Short:
+  `#@ max` for a status line (24) or a phone text (120). No text in code.
+- **Fonts:** the app's catalog adds Chinese or Japanese characters, so it
+  generates its own set with prefix `nbt_ui_fonts` (`tools/make_ui_fonts.py`,
+  the font files' SHA-256 in `glyphs.json`): it replaces the kit's at link time.
+- **Controls** come from the kit (`Nav`): knob, push, BACK, touch, pads,
+  keyboard. Handle `Action`s, not keys (port-controls for game play).
+- **The phone** shows the same page with `PhonePage` when the app declares
+  `companion` (port-package).
+
+Steps:
+
+1. List the app's screens: menus, settings, waits, errors, questions.
+2. Catalog `text/` with every text in seven languages; generate it in the
+   Makefile (`ui_text.py ... --check` in `make test`), then the fonts.
+3. Build with `$(NBT_SDK_UI_INC)` and `$(NBT_SDK_UI_*_LIBS)` (modules and
+   guests: in `NBT_SDK_MOD_DEPS`); `--app-license` of the module check
+   unchanged, the kit's licences come from the SDK (port-licence).
+4. One function per screen fills a `Page` from the app's state; the loop:
+   `poll`, `next`/`handle`, `tick`, `show`, `wait` (docs/ui.md "Window").
+5. Health check (`NBT_LAUNCH=check`): draw each screen off screen and log its
+   digest; the VM run (port-module) must log the desktop's digests.
+6. README: a screenshot per screen from the gallery-style dump, not from a
+   phone camera.

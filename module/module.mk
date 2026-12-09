@@ -97,6 +97,9 @@ $(eval $(call mod_lib,ui-fonts-mod,$(call objs,mod,$(UI_FONT_SRC))))
 $(eval $(call mod_lib,lvgl-mod,$(call objs,mod,$(LVGL_SRC))))
 $(call objs,mod,$(UI_SRC) $(UI_C_SRC)): $(UI_DEPS)
 $(call objs,mod,$(UI_SRC) $(UI_TEST_SRC)): MOD_CXXFLAGS += $(UI_INC) -mfpu=neon
+# The libretro host shows its menus with the kit (no LVGL drawing of its own).
+$(call objs,mod,$(RETRO_SRC)): $(UI_DEPS)
+$(call objs,mod,$(RETRO_SRC)): MOD_CXXFLAGS += $(UI_INC)
 $(call objs,mod,$(UI_C_SRC)): MOD_CFLAGS := $(NBT_MOD_CFLAGS) -O2 -std=gnu99 -w -Imodule/runtime $(INC) \
 	$(UI_INC) -mfpu=neon
 

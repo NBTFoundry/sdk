@@ -34,8 +34,21 @@ class GlPresenter {
    * no blending over the whole screen); NULL: all of it. */
   void draw(int viewport_width, int viewport_height, bool blend = false, const Area* areas = NULL,
             size_t count = 0);
+  /* upload() and draw() put back the GL state they change: for an
+   * application whose own GL code counts on its state staying as it set it
+   * (a GL 1 shim's). A few state reads each time (in a guest, a round trip
+   * each). Off by default. */
+  void set_restore(bool on) { restore_ = on; }
 
  private:
+  struct Saved {
+    int program, buffer, active, texture, unpack;
+    int viewport[4], scissor_box[4], blend_func[4], attribs[2];
+    unsigned char blend, scissor, depth, cull;
+  };
+  void save(Saved& s) const;
+  void put_back(const Saved& s) const;
+
   GlPresenter(const GlPresenter&);
   GlPresenter& operator=(const GlPresenter&);
 
@@ -43,6 +56,7 @@ class GlPresenter {
   unsigned char* scratch_;
   unsigned texture_, program_, buffer_;
   int a_pos_, a_uv_, u_tex_, u_alpha_;
+  bool restore_;
 };
 
 }  // namespace ui

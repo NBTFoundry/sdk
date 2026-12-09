@@ -26,3 +26,5 @@ choose_hint = Premi: scegli, BACK: indietro
 hold_back_hint = Tieni premuto BACK: chiudi
 nothing = Ancora niente
 fps = {1} fps
+pad_connected = {1} collegato
+pad_unplugged = Gamepad scollegato: gioca il controller iDrive

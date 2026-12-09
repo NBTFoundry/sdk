@@ -26,3 +26,5 @@ choose_hint = Appuyer : choisir, BACK : retour
 hold_back_hint = Maintenir BACK : fermer
 nothing = Rien pour l'instant
 fps = {1} i/s
+pad_connected = {1} connecté
+pad_unplugged = Manette débranchée : le contrôleur iDrive joue

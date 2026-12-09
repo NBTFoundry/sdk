@@ -22,6 +22,7 @@
 #include "nbt/frontend/save_file.hpp"
 #include "nbt/retro/core_options.hpp"
 #include "nbt/retro/host.hpp"
+#include "nbt/ui/kit_text.hpp"
 #include "nbt/ui/page.hpp"
 #include "nbt/ui/window.hpp"
 #include "libretro.h" /* third_party/libretro-common */
@@ -177,6 +178,8 @@ bool load_state(Host& h);
  * (may be NULL) follows it as it is (a disc's label). */
 void notice(Host& h, uint64_t now_ms, TextId id, const char* a = NULL, const char* b = NULL,
             const char* suffix = NULL);
+/* The same with one of the kit's texts (a pad plugged in). */
+void notice(Host& h, uint64_t now_ms, ui::kit::TextId id, const char* a = NULL);
 /* The core's own message (SET_MESSAGE), as it is. */
 void notice_text(Host& h, uint64_t now_ms, const char* text);
 /* environment.cpp: queues what audio_sample kept. */

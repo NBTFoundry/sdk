@@ -121,6 +121,11 @@ class Window {
   /* `observer` sees every input before it becomes moves; NULL: none. The
    * moves come as before. */
   void observe(InputObserver* observer) { observer_ = observer; }
+  /* With over_picture: draw_over() puts back the GL state it changes, for an
+   * application whose GL code counts on its state staying as it set it (a
+   * GL 1 shim's; GlPresenter::set_restore). Costs a few state reads when a
+   * page shows; nothing when nothing floats over the picture. */
+  void keep_gl_state(bool on) { presenter_.set_restore(on); }
 
   // For the readers' callbacks.
   void on_touch(const touch::Event& event);

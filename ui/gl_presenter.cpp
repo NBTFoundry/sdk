@@ -46,8 +46,17 @@ GLuint compile(GLenum type, const char* source) {
 }  // namespace
 
 GlPresenter::GlPresenter()
-    : width_(0), height_(0), scratch_(NULL), texture_(0), program_(0), buffer_(0), a_pos_(-1),
-      a_uv_(-1), u_tex_(-1), u_alpha_(-1) {}
+    : width_(0),
+      height_(0),
+      scratch_(NULL),
+      texture_(0),
+      program_(0),
+      buffer_(0),
+      a_pos_(-1),
+      a_uv_(-1),
+      u_tex_(-1),
+      u_alpha_(-1),
+      restore_(false) {}
 
 GlPresenter::~GlPresenter() {
   shutdown();
@@ -93,6 +102,9 @@ bool GlPresenter::init(size_t width, size_t height) {
   buffer_ = b;
   glBindBuffer(GL_ARRAY_BUFFER, buffer_);
   glBufferData(GL_ARRAY_BUFFER, sizeof(quad), quad, GL_STATIC_DRAW);
+  // No buffer left bound: an application's client-side arrays (a GL 1 shim's)
+  // would read from it.
+  glBindBuffer(GL_ARRAY_BUFFER, 0);
   GLuint t = 0;
   glGenTextures(1, &t);
   texture_ = t;
@@ -102,8 +114,8 @@ bool GlPresenter::init(size_t width, size_t height) {
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
   glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, static_cast<GLsizei>(width),
-               static_cast<GLsizei>(height), 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, static_cast<GLsizei>(width), static_cast<GLsizei>(height),
+               0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
   if (glGetError() != GL_NO_ERROR) {
     shutdown();
     return false;
@@ -111,10 +123,69 @@ bool GlPresenter::init(size_t width, size_t height) {
   return true;
 }
 
+void GlPresenter::save(Saved& s) const {
+  glGetIntegerv(GL_CURRENT_PROGRAM, &s.program);
+  glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &s.buffer);
+  glGetIntegerv(GL_ACTIVE_TEXTURE, &s.active);
+  glActiveTexture(GL_TEXTURE0);
+  glGetIntegerv(GL_TEXTURE_BINDING_2D, &s.texture);
+  glGetIntegerv(GL_UNPACK_ALIGNMENT, &s.unpack);
+  glGetIntegerv(GL_VIEWPORT, s.viewport);
+  glGetIntegerv(GL_SCISSOR_BOX, s.scissor_box);
+  glGetIntegerv(GL_BLEND_SRC_RGB, &s.blend_func[0]);
+  glGetIntegerv(GL_BLEND_DST_RGB, &s.blend_func[1]);
+  glGetIntegerv(GL_BLEND_SRC_ALPHA, &s.blend_func[2]);
+  glGetIntegerv(GL_BLEND_DST_ALPHA, &s.blend_func[3]);
+  s.attribs[0] = s.attribs[1] = 0;
+  if (a_pos_ >= 0)
+    glGetVertexAttribiv(static_cast<GLuint>(a_pos_), GL_VERTEX_ATTRIB_ARRAY_ENABLED, &s.attribs[0]);
+  if (a_uv_ >= 0)
+    glGetVertexAttribiv(static_cast<GLuint>(a_uv_), GL_VERTEX_ATTRIB_ARRAY_ENABLED, &s.attribs[1]);
+  s.blend = glIsEnabled(GL_BLEND);
+  s.scissor = glIsEnabled(GL_SCISSOR_TEST);
+  s.depth = glIsEnabled(GL_DEPTH_TEST);
+  s.cull = glIsEnabled(GL_CULL_FACE);
+}
+
+void GlPresenter::put_back(const Saved& s) const {
+  if (a_pos_ >= 0 && s.attribs[0]) glEnableVertexAttribArray(static_cast<GLuint>(a_pos_));
+  if (a_uv_ >= 0 && s.attribs[1]) glEnableVertexAttribArray(static_cast<GLuint>(a_uv_));
+  glUseProgram(static_cast<GLuint>(s.program));
+  glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(s.buffer));
+  glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(s.texture));
+  glActiveTexture(static_cast<GLenum>(s.active));
+  glPixelStorei(GL_UNPACK_ALIGNMENT, s.unpack);
+  glViewport(s.viewport[0], s.viewport[1], s.viewport[2], s.viewport[3]);
+  glScissor(s.scissor_box[0], s.scissor_box[1], s.scissor_box[2], s.scissor_box[3]);
+  glBlendFuncSeparate(static_cast<GLenum>(s.blend_func[0]), static_cast<GLenum>(s.blend_func[1]),
+                      static_cast<GLenum>(s.blend_func[2]), static_cast<GLenum>(s.blend_func[3]));
+  if (s.blend)
+    glEnable(GL_BLEND);
+  else
+    glDisable(GL_BLEND);
+  if (s.scissor)
+    glEnable(GL_SCISSOR_TEST);
+  else
+    glDisable(GL_SCISSOR_TEST);
+  if (s.depth)
+    glEnable(GL_DEPTH_TEST);
+  else
+    glDisable(GL_DEPTH_TEST);
+  if (s.cull)
+    glEnable(GL_CULL_FACE);
+  else
+    glDisable(GL_CULL_FACE);
+}
+
 void GlPresenter::upload(const Frame& frame, const Area& a) {
-  if (!texture_ || !frame.valid() || frame.width != width_ || frame.height != height_ || a.empty() ||
-      a.x >= width_ || a.y >= height_) {
+  if (!texture_ || !frame.valid() || frame.width != width_ || frame.height != height_ ||
+      a.empty() || a.x >= width_ || a.y >= height_) {
     return;
+  }
+  Saved saved;
+  if (restore_) {
+    save(saved);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
   }
   const size_t w = a.x + a.width <= width_ ? a.width : width_ - a.x;
   const size_t h = a.y + a.height <= height_ ? a.height : height_ - a.y;
@@ -123,13 +194,14 @@ void GlPresenter::upload(const Frame& frame, const Area& a) {
   if (w == width_ && frame.stride == width_ * 4) {
     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, static_cast<GLint>(a.y), static_cast<GLsizei>(w),
                     static_cast<GLsizei>(h), GL_RGBA, GL_UNSIGNED_BYTE, src);
-    return;
+  } else {
+    // OpenGL ES 2 has no row length: the area's rows, packed.
+    for (size_t r = 0; r < h; ++r) memcpy(scratch_ + r * w * 4, src + r * frame.stride, w * 4);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, static_cast<GLint>(a.x), static_cast<GLint>(a.y),
+                    static_cast<GLsizei>(w), static_cast<GLsizei>(h), GL_RGBA, GL_UNSIGNED_BYTE,
+                    scratch_);
   }
-  // OpenGL ES 2 has no row length: the area's rows, packed.
-  for (size_t r = 0; r < h; ++r) memcpy(scratch_ + r * w * 4, src + r * frame.stride, w * 4);
-  glTexSubImage2D(GL_TEXTURE_2D, 0, static_cast<GLint>(a.x), static_cast<GLint>(a.y),
-                  static_cast<GLsizei>(w), static_cast<GLsizei>(h), GL_RGBA, GL_UNSIGNED_BYTE,
-                  scratch_);
+  if (restore_) put_back(saved);
 }
 
 void GlPresenter::upload(const Frame& frame) {
@@ -140,6 +212,11 @@ void GlPresenter::upload(const Frame& frame) {
 void GlPresenter::draw(int viewport_width, int viewport_height, bool blend, const Area* areas,
                        size_t count) {
   if (!program_) return;
+  Saved saved;
+  if (restore_) {
+    save(saved);
+    glDisable(GL_CULL_FACE);
+  }
   glViewport(0, 0, viewport_width, viewport_height);
   glDisable(GL_DEPTH_TEST);
   if (blend) {
@@ -165,7 +242,8 @@ void GlPresenter::draw(int viewport_width, int viewport_height, bool blend, cons
     glEnable(GL_SCISSOR_TEST);
     for (size_t i = 0; i < count && width_ && height_; ++i) {
       const Area& a = areas[i];
-      const size_t vw = static_cast<size_t>(viewport_width), vh = static_cast<size_t>(viewport_height);
+      const size_t vw = static_cast<size_t>(viewport_width),
+                   vh = static_cast<size_t>(viewport_height);
       const size_t x0 = a.x * vw / width_, y0 = a.y * vh / height_;
       const size_t x1 = ((a.x + a.width) * vw + width_ - 1) / width_;
       const size_t y1 = ((a.y + a.height) * vh + height_ - 1) / height_;
@@ -181,6 +259,11 @@ void GlPresenter::draw(int viewport_width, int viewport_height, bool blend, cons
   glDisableVertexAttribArray(static_cast<GLuint>(a_pos_));
   glDisableVertexAttribArray(static_cast<GLuint>(a_uv_));
   if (blend) glDisable(GL_BLEND);
+  if (restore_) {
+    put_back(saved);
+  } else {
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+  }
 }
 
 void GlPresenter::shutdown() {

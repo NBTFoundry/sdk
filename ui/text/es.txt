@@ -26,3 +26,5 @@ choose_hint = Pulsa: elegir, BACK: atrás
 hold_back_hint = Mantén BACK: cerrar
 nothing = Aún no hay nada
 fps = {1} fps
+pad_connected = {1} conectado
+pad_unplugged = Mando desconectado: juega el controlador iDrive

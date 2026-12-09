@@ -27,3 +27,6 @@ choose_hint = Push to choose, BACK to go back
 hold_back_hint = Hold BACK to close
 nothing = Nothing here yet
 fps = {1} fps
+# A notice when a gamepad is plugged in ({1}: its name) or removed.
+pad_connected = {1} connected
+pad_unplugged = Gamepad unplugged: the iDrive controller plays

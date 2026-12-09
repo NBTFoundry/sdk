@@ -7,7 +7,7 @@ namespace nbt {
 namespace retro {
 namespace {
 
-const char* const kRows[29 * 7] = {
+const char* const kRows[27 * 7] = {
     "Games", "Jeux", "Spiele", "Giochi", "Juegos", "\346\270\270\346\210\217", "\343\202\262\343\203\274\343\203\240",  // games
     "Choose a game.", "Choisissez un jeu.", "W\303\244hlen Sie ein Spiel.", "Scegliere un gioco.", "Elija un juego.", "\350\257\267\351\200\211\346\213\251\346\270\270\346\210\217\343\200\202", "\343\202\262\343\203\274\343\203\240\343\202\222\351\201\270\343\202\223\343\201\247\343\201\217\343\201\240\343\201\225\343\201\204\343\200\202",  // choose_game
     "{1} games", "{1} jeux", "{1} Spiele", "{1} giochi", "{1} juegos", "{1} \344\270\252\346\270\270\346\210\217", "{1} \346\234\254\343\201\256\343\202\262\343\203\274\343\203\240",  // games_count
@@ -29,8 +29,6 @@ const char* const kRows[29 * 7] = {
     "Slot {1} is empty", "L'emplacement {1} est vide", "Platz {1} ist leer", "Lo slot {1} \303\250 vuoto", "La ranura {1} est\303\241 vac\303\255a", "\346\247\275\344\275\215 {1} \344\270\272\347\251\272", "\343\202\271\343\203\255\343\203\203\343\203\210 {1} \343\201\257\347\251\272\343\201\247\343\201\231",  // slot_empty
     "Disc {1} of {2} inserted", "Disque {1} sur {2} ins\303\251r\303\251", "Disc {1} von {2} eingelegt", "Disco {1} di {2} inserito", "Disco {1} de {2} insertado", "\345\267\262\346\217\222\345\205\245\347\242\237\347\211\207 {1} / {2}", "CD {1} / {2} \343\202\222\346\214\277\345\205\245\343\201\227\343\201\276\343\201\227\343\201\237",  // disc_inserted
     "Cannot change to disc {1} of {2}", "Impossible de passer au disque {1} sur {2}", "Disc {1} von {2} kann nicht eingelegt werden", "Impossibile passare al disco {1} di {2}", "No se puede cambiar al disco {1} de {2}", "\346\227\240\346\263\225\345\210\207\346\215\242\345\210\260\347\242\237\347\211\207 {1} / {2}", "CD {1} / {2} \343\201\253\345\210\207\343\202\212\346\233\277\343\201\210\343\202\211\343\202\214\343\201\276\343\201\233\343\202\223",  // cannot_disc
-    "{1} connected", "{1} connect\303\251", "{1} verbunden", "{1} collegato", "{1} conectado", "{1} \345\267\262\350\277\236\346\216\245", "{1} \343\202\222\346\216\245\347\266\232\343\201\227\343\201\276\343\201\227\343\201\237",  // pad_connected
-    "Gamepad unplugged: the iDrive controller plays", "Manette d\303\251branch\303\251e : le contr\303\264leur iDrive joue", "Gamepad getrennt: der iDrive Controller spielt", "Gamepad scollegato: gioca il controller iDrive", "Mando desconectado: juega el controlador iDrive", "\346\211\213\346\237\204\345\267\262\346\226\255\345\274\200\357\274\232\347\224\261 iDrive \346\216\247\345\210\266\345\231\250\346\223\215\344\275\234", "\343\202\262\343\203\274\343\203\240\343\203\221\343\203\203\343\203\211\343\201\214\345\244\226\343\202\214\343\201\276\343\201\227\343\201\237\357\274\232iDrive \343\202\263\343\203\263\343\203\210\343\203\255\343\203\274\343\203\251\343\203\274\343\201\247\346\223\215\344\275\234\343\201\227\343\201\276\343\201\231",  // pad_unplugged
     "Cannot start {1}", "Impossible de d\303\251marrer {1}", "{1} kann nicht gestartet werden", "Impossibile avviare {1}", "No se puede iniciar {1}", "\346\227\240\346\263\225\345\220\257\345\212\250 {1}", "{1} \343\202\222\350\265\267\345\213\225\343\201\247\343\201\215\343\201\276\343\201\233\343\202\223",  // cannot_start
     "Cannot read {1}", "Impossible de lire {1}", "{1} kann nicht gelesen werden", "Impossibile leggere {1}", "No se puede leer {1}", "\346\227\240\346\263\225\350\257\273\345\217\226 {1}", "{1} \343\202\222\350\252\255\343\201\277\350\276\274\343\202\201\343\201\276\343\201\233\343\202\223",  // cannot_read
     "Paused: {1}", "En pause : {1}", "Pausiert: {1}", "In pausa: {1}", "En pausa: {1}", "\345\267\262\346\232\202\345\201\234\357\274\232{1}", "\344\270\200\346\231\202\345\201\234\346\255\242\344\270\255\357\274\232{1}",  // paused
@@ -41,7 +39,7 @@ const char* const kRows[29 * 7] = {
 
 }  // namespace
 
-const ::nbt::ui::Catalog kTexts = {kRows, 29u};
+const ::nbt::ui::Catalog kTexts = {kRows, 27u};
 
 }  // namespace retro
 }  // namespace nbt

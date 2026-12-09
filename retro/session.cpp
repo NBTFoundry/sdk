@@ -30,10 +30,13 @@ uint64_t fnv1a(const void* data, size_t size) {
 
 }  // namespace
 
-void notice(Host& h, uint64_t now_ms, TextId id, const char* a, const char* b, const char* suffix) {
+namespace {
+
+void show_notice(Host& h, uint64_t now_ms, const ui::Catalog& catalog, unsigned id, const char* a,
+                 const char* b, const char* suffix) {
   char logged[sizeof(h.notice)];
-  ui::textf(logged, sizeof(logged), ui::text_in(kTexts, id, ui::kEnglish), a, b);
-  ui::textf(h.notice, sizeof(h.notice), word(id), a, b);
+  ui::textf(logged, sizeof(logged), ui::text_in(catalog, id, ui::kEnglish), a, b);
+  ui::textf(h.notice, sizeof(h.notice), ui::text(catalog, id), a, b);
   if (suffix && suffix[0]) {
     const size_t n = strlen(logged), m = strlen(h.notice);
     snprintf(logged + n, sizeof(logged) - n, ": %s", suffix);
@@ -43,6 +46,16 @@ void notice(Host& h, uint64_t now_ms, TextId id, const char* a, const char* b, c
   h.notice_until_ms = now_ms + 3000;
   h.screen_dirty = h.phone_dirty = true;
   app::log_info("%s", logged);
+}
+
+}  // namespace
+
+void notice(Host& h, uint64_t now_ms, TextId id, const char* a, const char* b, const char* suffix) {
+  show_notice(h, now_ms, kTexts, id, a, b, suffix);
+}
+
+void notice(Host& h, uint64_t now_ms, ui::kit::TextId id, const char* a) {
+  show_notice(h, now_ms, ui::kit::kTexts, id, a, NULL, NULL);
 }
 
 void notice_text(Host& h, uint64_t now_ms, const char* text) {

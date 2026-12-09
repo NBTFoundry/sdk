@@ -50,7 +50,9 @@ while (!lifecycle.stopping()) {
 - `show()` draws, uploads the changed rectangle and swaps; an unchanged page
   costs a digest. `wait()` sleeps on the input fds.
 - `over_picture`: pages over the application's own GL picture
-  (`draw_over()`, then the application swaps).
+  (`draw_over()`, then the application swaps). `keep_gl_state(true)` when
+  its GL code counts on state staying as it set it (a GL 1 shim's): the
+  page's drawing puts it back.
 - `show(surface)`: a screen of the application's own LVGL objects instead
   of a page ("Drawing"); the next `show(page)` draws its page whole.
 - A health check (no window) draws off screen and logs the first frame's
@@ -138,7 +140,8 @@ window.show(own);
 one `key = text` per line in `<code>.txt`, generated into an enum and
 `tr(id)`; `{1}`, `{2}` filled with `textf()`. `#@ max N` limits a block's
 length. `Window::open` sets the manager's language. The kit's own words
-(`kit_text.hpp`: OK, Cancel, Loading...) are in `ui/text` (`make ui-text`).
+(`kit_text.hpp`: OK, Cancel, Loading..., FPS, gamepad connected or
+unplugged) are in `ui/text` (`make ui-text`).
 The status line stays out: NBT Manager shows 24 printable ASCII characters
 there (numbers, a short English word).
 

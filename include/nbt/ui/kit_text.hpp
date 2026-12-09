@@ -36,6 +36,8 @@ enum TextId {
   K_HOLD_BACK_HINT,
   K_NOTHING,
   K_FPS,
+  K_PAD_CONNECTED,
+  K_PAD_UNPLUGGED,
   kTextCount
 };
 

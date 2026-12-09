@@ -260,9 +260,9 @@ void input(Host& h, Inputs& inputs, uint64_t now) {
   if (h.mapper.take_pad_change()) {
     const int family = h.mapper.pad_family();
     if (family >= 0) {
-      notice(h, now, R_PAD_CONNECTED, frontend::input_name(family));
+      notice(h, now, ui::kit::K_PAD_CONNECTED, frontend::input_name(family));
     } else {
-      notice(h, now, R_PAD_UNPLUGGED);
+      notice(h, now, ui::kit::K_PAD_UNPLUGGED);
     }
   }
   if (command == frontend::kCommandQuit) h.quit = true;

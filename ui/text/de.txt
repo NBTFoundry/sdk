@@ -26,3 +26,5 @@ choose_hint = Drücken: auswählen, BACK: zurück
 hold_back_hint = BACK halten: schließen
 nothing = Noch nichts vorhanden
 fps = {1} fps
+pad_connected = {1} verbunden
+pad_unplugged = Gamepad getrennt: der iDrive Controller spielt

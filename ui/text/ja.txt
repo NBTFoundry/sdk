@@ -26,3 +26,5 @@ choose_hint = 押して選択、BACKで戻る
 hold_back_hint = BACK長押しで閉じる
 nothing = まだ何もありません
 fps = {1} fps
+pad_connected = {1} を接続しました
+pad_unplugged = ゲームパッドが外れました：iDrive コントローラーで操作します

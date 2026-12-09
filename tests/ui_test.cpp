@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 /* The UI kit's unit tests: texts, the page's digests (an unchanged page is
  * not drawn again, a focus move redraws its rows only), only the rows in
- * sight made, touches, the moves of every input, the focus order, the QR
- * code, the page on the phone. */
+ * sight made, touches, the moves of every input, what a window's observer
+ * sees, the focus order, the QR code, the page on the phone. */
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -16,6 +16,7 @@
 #include "nbt/ui/phone.hpp"
 #include "nbt/ui/qr.hpp"
 #include "nbt/ui/renderer.hpp"
+#include "nbt/ui/window.hpp"
 
 using namespace nbt::ui;
 
@@ -328,6 +329,42 @@ void test_nav_inputs() {
   ++g_suites;
 }
 
+// What a window's observer sees: each input as it came, the moves as before.
+struct Seen : InputObserver {
+  Seen() : touches(0), turns(0), pads(0), x(0) {}
+  void on_touch(const nbt::touch::Event& event) {
+    ++touches;
+    x = event.x;
+  }
+  void on_controller(const nbt_controller_wire_state&, const nbt::controller::Event& event) {
+    turns += event.rotation;
+  }
+  void on_gamepad(const nbt_gamepad_wire_state&) { ++pads; }
+  int touches, turns, pads, x;
+};
+
+void test_observer() {
+  Window window;
+  Seen seen;
+  window.observe(&seen);
+  nbt_controller_wire_state state;
+  memset(&state, 0, sizeof(state));
+  const nbt::controller::Event turn = {0, 0, 1};
+  window.on_controller(state, turn);
+  const nbt::touch::Event down = {nbt::touch::Down, 40, 50};
+  window.on_touch(down);
+  nbt_gamepad_wire_state pad;
+  memset(&pad, 0, sizeof(pad));
+  window.on_gamepad(pad);
+  CHECK(seen.turns == 1 && seen.touches == 1 && seen.x == 40 && seen.pads == 1);
+  NavEvent e;
+  CHECK(window.next(0, &e) && e.key == kNavNext);
+  window.observe(NULL);
+  window.on_controller(state, turn);
+  CHECK(seen.turns == 1 && window.next(0, &e) && e.key == kNavNext);
+  ++g_suites;
+}
+
 void test_focus() {
   ItemList<12> tiles;
   for (int i = 0; i < 7; ++i) tiles.add("T");
@@ -570,6 +607,7 @@ int main() {
   test_sight();
   test_hits();
   test_nav_inputs();
+  test_observer();
   test_focus();
   test_actions();
   test_qr();

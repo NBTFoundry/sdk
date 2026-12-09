@@ -58,10 +58,23 @@ bool spinning(const Page& p) {
 }  // namespace
 
 Window::Window()
-    : lifecycle_(NULL), open_(false), window_(false), over_(false), first_(true), failed_(false),
+    : lifecycle_(NULL),
+      observer_(NULL),
+      open_(false),
+      window_(false),
+      over_(false),
+      first_(true),
+      failed_(false),
       spinning_(false),
-      now_(0), budget_us_(16000), frames_(0), slow_(0), since_us_(0), draw_sum_(0), show_sum_(0),
-      slowest_draw_(0), slowest_show_(0) {
+      now_(0),
+      budget_us_(16000),
+      frames_(0),
+      slow_(0),
+      since_us_(0),
+      draw_sum_(0),
+      show_sum_(0),
+      slowest_draw_(0),
+      slowest_show_(0) {
   memset(&frame_, 0, sizeof(frame_));
 }
 
@@ -132,14 +145,17 @@ void Window::close() {
 }
 
 void Window::on_touch(const touch::Event& event) {
+  if (observer_) observer_->on_touch(event);
   nav_.touch(event, now_);
 }
 
 void Window::on_controller(const nbt_controller_wire_state& state, const controller::Event& event) {
+  if (observer_) observer_->on_controller(state, event);
   nav_.controller(state, event, now_);
 }
 
 void Window::on_gamepad(const nbt_gamepad_wire_state& state) {
+  if (observer_) observer_->on_gamepad(state);
   nav_.gamepad(state, now_);
 }
 

@@ -41,6 +41,23 @@
 namespace nbt {
 namespace ui {
 
+/* Sees each input as it came, before it becomes moves (Window::observe):
+ * for an application that must know the source, a test of the controller or
+ * the touch screen. Called on the thread of Window::poll. */
+class InputObserver {
+ public:
+  virtual void on_touch(const touch::Event& event) { (void)event; }
+  virtual void on_controller(const nbt_controller_wire_state& state,
+                             const controller::Event& event) {
+    (void)state;
+    (void)event;
+  }
+  virtual void on_gamepad(const nbt_gamepad_wire_state& state) { (void)state; }
+
+ protected:
+  ~InputObserver() {}
+};
+
 struct WindowConfig {
   const char* title;  // the desktop window's
   int width, height;  // the frame without a window (a health check); 0: the panel's, 1280 x 480
@@ -91,6 +108,9 @@ class Window {
   PageRenderer& renderer() { return renderer_; }
   Nav& nav() { return nav_; }
   app::VideoEgl& video() { return video_; }
+  /* `observer` sees every input before it becomes moves; NULL: none. The
+   * moves come as before. */
+  void observe(InputObserver* observer) { observer_ = observer; }
 
   // For the readers' callbacks.
   void on_touch(const touch::Event& event);
@@ -106,6 +126,7 @@ class Window {
   void report(uint64_t start_us, uint64_t drawn_us, uint64_t shown_us);
 
   app::Lifecycle* lifecycle_;
+  InputObserver* observer_;
   app::VideoEgl video_;
   GlPresenter presenter_;
   PageRenderer renderer_;

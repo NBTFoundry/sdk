@@ -92,6 +92,10 @@ the page and returns an `Action`:
 Focus order with the knob: items, tabs, gear, round again. Pads: south
 select, east back, north option, shoulders page up and down.
 
+An application that must know where an input came from (a test of the
+controller or the touch screen) gives `Window::observe()` an `InputObserver`:
+it sees each controller, touch and pad event as it came, before the moves.
+
 ## Look
 
 `theme.hpp`: BMW, MINI and Supra, as NBT Manager. The manager resolves its

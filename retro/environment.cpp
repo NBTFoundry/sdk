@@ -63,7 +63,7 @@ bool RETRO_CALLCONV environment(unsigned cmd, void* data) {
       return true;
     case RETRO_ENVIRONMENT_SET_MESSAGE: {
       const struct retro_message* m = static_cast<const struct retro_message*>(data);
-      if (m && m->msg) notice(*h, app::monotonic_ms(), "%s", m->msg);
+      if (m && m->msg) notice_text(*h, app::monotonic_ms(), m->msg);
       return true;
     }
     case RETRO_ENVIRONMENT_SHUTDOWN:

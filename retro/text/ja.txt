@@ -1,0 +1,31 @@
+# The libretro host's texts, ja (en.txt defines the keys).
+
+games = ゲーム
+choose_game = ゲームを選んでください。
+games_count = {1} 本のゲーム
+no_games = ゲームがまだありません：電話の NBT Manager アプリから送るか、
+no_games_usb = USB メモリから取り込んでください：このアプリを長押ししてファイル。
+no_games_phone = ゲームがまだありません：このアプリのファイルから送ってください。
+choose_with = {1} で選択、{2} で戻る
+save_state = ステートを保存：スロット {1}
+load_state = ステートを読み込み：スロット {1}
+slot = スロット：{1}
+slot_label = スロット
+disc = CD：{1} / {2}
+disc_none = CD：なし / {1}
+reset = リセット
+other_game = 別のゲームを選ぶ
+state_saved = スロット {1} にステートを保存しました
+cannot_save = スロット {1} に保存できません
+state_loaded = スロット {1} のステートを読み込みました
+slot_empty = スロット {1} は空です
+disc_inserted = CD {1} / {2} を挿入しました
+cannot_disc = CD {1} / {2} に切り替えられません
+pad_connected = {1} を接続しました
+pad_unplugged = ゲームパッドが外れました：iDrive コントローラーで操作します
+cannot_start = {1} を起動できません
+cannot_read = {1} を読み込めません
+paused = 一時停止中：{1}
+playing = プレイ中：{1}
+pause = 一時停止
+close_game = ゲームを閉じる

@@ -47,6 +47,11 @@ class Nav {
  public:
   Nav();
   void reset();
+  /* Drops the moves not taken yet, and a pad's buttons and a finger down
+   * now (they count once released): the application read the input itself
+   * until now (a game) and shows a page. BACK held stays held: held long,
+   * it still leaves. */
+  void drop();
   /* A finger's travel per row of a drag, the travel a tap forgives, the
    * travel to the right that is BACK, and how long a hold is (frame pixels,
    * ms). Defaults: 60, 24, a quarter of 1280, 1000. */

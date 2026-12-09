@@ -295,7 +295,7 @@ $(FRONTEND_ASAN): $(OBJ_DIR)/asan/tests/frontend_test.o $(call front_libs,asan) 
 
 # The libretro host with a fake core (tests/test_retro.py).
 $(RETRO_APP): $(OBJ_DIR)/host/tests/retro_app.o $(OBJ_DIR)/host/tests/fake_core.o \
-		$(call front_libs,host) $(HOST_LIBS)
+		$(call front_libs,host) $(call ui_libs,host) $(HOST_LIBS)
 	$(CXX) $^ $(LDFLAGS) $(HOST_LDLIBS) -o $@
 
 $(UNIT_ASAN): $(addprefix $(OBJ_DIR)/asan/tests/,sdk_test.o sdk_test_audio.o sdk_test_bridge.o sdk_test_mix.o) \

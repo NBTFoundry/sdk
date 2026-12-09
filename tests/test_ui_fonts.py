@@ -31,7 +31,8 @@ def run(*args):
 
 class CheckTest(unittest.TestCase):
     def test_the_kits_set_covers_its_texts(self):
-        result = run("--check", "--out", ROOT / "ui/fonts")
+        """The kit's and the libretro host's (retro/text): no emulator needs fonts of its own."""
+        result = run("--check", "--catalog", ROOT / "retro/text", "--out", ROOT / "ui/fonts")
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_a_character_the_set_lacks_fails_and_is_named(self):
@@ -101,7 +102,8 @@ class KitLatinTest(unittest.TestCase):
         """Same glyphs, same line: only the names differ."""
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp)
-            result = run("--kit-latin", "--cjk", NOTO, "--prefix", "demo_fonts", "--out", out)
+            result = run("--kit-latin", "--cjk", NOTO, "--catalog", ROOT / "retro/text", "--prefix", "demo_fonts",
+                         "--out", out)
             self.assertEqual(result.returncode, 0, result.stderr)
             for name in ("sc_14", "jp_48"):
                 ours = (out / f"demo_fonts_{name}.c").read_text().replace("demo_fonts_", "nbt_ui_fonts_")

@@ -10,6 +10,7 @@
 
 #include "host_state.hpp"
 #include "nbt/app/log.hpp"
+#include "nbt/ui/kit_text.hpp"
 
 namespace nbt {
 namespace retro {
@@ -44,40 +45,31 @@ bool row_index(const Host& h, const char* key, size_t* out) {
 
 void start_game(Host& h, size_t row, uint64_t now) {
   if (load_game(h, h.list_order[row])) {
-    h.menu.close();
-    h.menu_kind = kMenuClosed;
+    close_menu(h);
     app::log_info("phone: started game");
   } else {
-    notice(h, now, "Cannot start %s", h.list_labels[row]);
+    notice(h, now, R_CANNOT_START, h.list_labels[row]);
     open_games_menu(h); /* the car shows the list again */
   }
 }
 
 void game_action(Host& h, const app::Companion::Event& ev, uint64_t now) {
+  char slot[12];
+  snprintf(slot, sizeof(slot), "%u", h.slot);
   if (!strcmp(ev.id, "pause")) {
     if (h.menu_kind == kMenuClosed) open_pause_menu(h);
   } else if (!strcmp(ev.id, "resume")) {
-    if (h.menu_kind == kMenuPause) {
-      h.menu.close();
-      h.menu_kind = kMenuClosed;
-    }
+    if (h.menu_kind == kMenuPause) close_menu(h);
   } else if (!strcmp(ev.id, "save")) {
-    notice(h, now, save_state(h) ? "State saved in slot %u" : "Cannot save slot %u", h.slot);
+    notice(h, now, save_state(h) ? R_STATE_SAVED : R_CANNOT_SAVE, slot);
   } else if (!strcmp(ev.id, "load")) {
-    notice(h, now, load_state(h) ? "State of slot %u loaded" : "Slot %u is empty", h.slot);
+    notice(h, now, load_state(h) ? R_STATE_LOADED : R_SLOT_EMPTY, slot);
   } else if (!strcmp(ev.id, "slot")) {
-    const unsigned slot = static_cast<unsigned>(atoi(ev.value));
-    if (slot >= 1 && slot <= kSlots) {
-      h.slot = slot;
-      if (h.menu_kind == kMenuPause) { /* its rows name the slot */
-        const size_t focus = h.menu.focus();
-        open_pause_menu(h);
-        h.menu.set_focus(focus);
-      }
-    }
+    const unsigned value = static_cast<unsigned>(atoi(ev.value));
+    if (value >= 1 && value <= kSlots) h.slot = value; /* the car's rows follow */
   } else if (!strcmp(ev.id, "reset")) {
     retro_reset();
-    notice(h, now, "Reset");
+    notice(h, now, R_RESET);
   } else if (!strcmp(ev.id, "close")) {
     unload_game(h);
     open_games_menu(h);
@@ -114,29 +106,32 @@ void phone_show(Host& h, uint64_t now) {
   h.phone_dirty = false;
   h.phone_shown_ms = now;
   app::Companion& p = h.phone;
-  char text[NBT_COMPANION_TEXT_MAX + 1], name[NBT_COMPANION_TEXT_MAX + 1];
+  char text[NBT_COMPANION_TEXT_MAX + 1], name[NBT_COMPANION_TEXT_MAX + 1], slot[12];
   p.begin();
-  p.title(h.config.system ? h.config.system : "Games");
+  p.title(h.config.system ? h.config.system : word(R_GAMES));
   if (h.loaded) {
     char line[2 * NBT_COMPANION_TEXT_MAX];
     page_text(h.title, name, sizeof(name));
-    snprintf(line, sizeof(line), "%s: %s", h.menu_kind == kMenuPause ? "Paused" : "Playing", name);
+    ui::textf(line, sizeof(line), word(h.menu_kind == kMenuPause ? R_PAUSED : R_PLAYING), name);
     page_text(line, text, sizeof(text));
     p.text(text);
     if (h.menu_kind == kMenuPause) {
-      p.button("resume", "Resume");
+      p.button("resume", ui::kit::word(ui::kit::K_RESUME));
     } else {
-      p.button("pause", "Pause");
+      p.button("pause", word(R_PAUSE));
     }
-    snprintf(text, sizeof(text), "Save state (slot %u)", h.slot);
+    snprintf(slot, sizeof(slot), "%u", h.slot);
+    ui::textf(line, sizeof(line), word(R_SAVE_STATE), slot);
+    page_text(line, text, sizeof(text));
     p.button("save", text);
-    snprintf(text, sizeof(text), "Load state (slot %u)", h.slot);
+    ui::textf(line, sizeof(line), word(R_LOAD_STATE), slot);
+    page_text(line, text, sizeof(text));
     p.button("load", text);
-    p.choice("slot", "Slot", kSlotNames[(h.slot - 1) % kSlots], kSlotNames, kSlots);
-    p.button("reset", "Reset");
-    p.button("close", "Close game");
+    p.choice("slot", word(R_SLOT_LABEL), kSlotNames[(h.slot - 1) % kSlots], kSlotNames, kSlots);
+    p.button("reset", word(R_RESET));
+    p.button("close", word(R_CLOSE_GAME));
   } else {
-    p.text(h.list_count ? "Choose a game." : "No games yet: send them from this app's Files.");
+    p.text(word(h.list_count ? R_CHOOSE_GAME : R_NO_GAMES_PHONE));
   }
   if (h.notice[0] && now < h.notice_until_ms) {
     page_text(h.notice, text, sizeof(text));
@@ -154,7 +149,7 @@ void phone_show(Host& h, uint64_t now) {
       rows[n].key = keys[n];
       rows[n].text = labels[n];
     }
-    p.list("games", "Games", static_cast<unsigned>(h.list_count),
+    p.list("games", word(R_GAMES), static_cast<unsigned>(h.list_count),
            static_cast<unsigned>(h.phone_window), rows, n);
   }
   (void)p.publish();

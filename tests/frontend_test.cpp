@@ -14,7 +14,6 @@
 #include "nbt/frontend/audio_queue.hpp"
 #include "nbt/frontend/frame_video.hpp"
 #include "nbt/frontend/hints.hpp"
-#include "nbt/frontend/menu.hpp"
 #include "nbt/frontend/pixel_convert.hpp"
 #include "nbt/frontend/pad_profiles.hpp"
 #include "nbt/frontend/save_file.hpp"
@@ -252,6 +251,12 @@ void test_pad_mapper() {
   CHECK(!m->held(RETRO_DEVICE_ID_JOYPAD_A) && m->poll(4001) == kCommandMenu);
   m->release_all();
   CHECK(edges.downs == edges.ups);
+  /* BACK held for the menu, released in the menu (unseen here): no quit later. */
+  c.keys = NBT_CONTROLLER_BACK;
+  m->controller(c, none, 5000);
+  CHECK(m->poll(5700) == kCommandMenu);
+  m->release_all();
+  CHECK(m->poll(6500) == kCommandNone);
   delete m;
   ++g_suites;
 }
@@ -446,50 +451,7 @@ void test_core_options() {
   ++g_suites;
 }
 
-void test_menu_and_placement() {
-  Menu* menu = new Menu;
-  menu->open("Pause");
-  menu->add("Resume");
-  menu->add("Quit");
-  CHECK(menu->key(kMenuUp) == Menu::kNone && menu->focus() == 1);
-  CHECK(menu->key(kMenuDown) == Menu::kNone && menu->focus() == 0);
-  CHECK(menu->key(kMenuSelect) == Menu::kSelected && menu->is_open());
-  CHECK(menu->key(kMenuBack) == Menu::kClosed && !menu->is_open());
-  /* A whole files folder, paged by ten and stopping at the ends. */
-  menu->open("Games");
-  for (int i = 0; i < 513; ++i) menu->add("game.sfc");
-  CHECK(menu->count() == 513);
-  CHECK(menu->key(kMenuPageUp) == Menu::kNone && menu->focus() == 0);
-  menu->key(kMenuPageDown);
-  menu->key(kMenuPageDown);
-  CHECK(menu->focus() == 20);
-  menu->set_focus(508);
-  CHECK(menu->key(kMenuPageDown) == Menu::kNone && menu->focus() == 512);
-  menu->key(kMenuPageUp);
-  CHECK(menu->focus() == 502);
-  delete menu;
-  /* A held BACK that opened the menu does not close it on release. */
-  MenuInput in;
-  nbt_controller_wire_state c;
-  memset(&c, 0, sizeof(c));
-  controller::Event released = {0, NBT_CONTROLLER_BACK, 0};
-  in.controller(c, released);
-  CHECK(in.next(0) == kMenuNone);
-  controller::Event pressed = {NBT_CONTROLLER_BACK, 0, 0};
-  in.controller(c, pressed);
-  in.controller(c, released);
-  CHECK(in.next(0) == kMenuBack);
-  controller::Event turn = {0, 0, -2};
-  in.controller(c, turn);
-  CHECK(in.next(0) == kMenuUp && in.next(0) == kMenuUp && in.next(0) == kMenuNone);
-  /* A pad's shoulder buttons page, once seen released. */
-  nbt_gamepad_wire_state p;
-  memset(&p, 0, sizeof(p));
-  p.connected = 1;
-  in.gamepad(p, 0);
-  p.buttons = NBT_GAMEPAD_RB;
-  in.gamepad(p, 10);
-  CHECK(in.next(10) == kMenuPageDown && in.next(10) == kMenuNone);
+void test_placement() {
   /* The panel's 1440x540 and a SNES frame of 256x224. */
   FrameOptions o = {kAspectDisplay, kFilterSharp, 4.0f / 3.0f};
   int x, y, w, h;
@@ -553,7 +515,7 @@ int main() {
   test_save_writer();
   test_file_list();
   test_core_options();
-  test_menu_and_placement();
+  test_placement();
   printf("ALL %d FRONT END TEST SUITES PASSED\n", g_suites);
   return 0;
 }

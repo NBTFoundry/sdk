@@ -1,0 +1,35 @@
+# The libretro host's texts (libnbt-retro, docs/api.md "Libretro host"): its game
+# list, pause menu, notices and phone page. Generated into retro/retro_text.hpp
+# and retro/retro_text.cpp (make retro-text); their Chinese and Japanese
+# characters are in the kit's fonts (make ui-fonts). The kit's own words
+# (Resume, Quit, Loading {1}) are nbt::ui::kit::word().
+
+games = Games
+choose_game = Choose a game.
+games_count = {1} games
+no_games = No games yet: send them from the NBT Manager phone app,
+no_games_usb = or from a USB stick: hold this app, then Files.
+no_games_phone = No games yet: send them from this app's Files.
+choose_with = {1} to choose, {2} to go back
+save_state = Save state (slot {1})
+load_state = Load state (slot {1})
+slot = Slot: {1}
+slot_label = Slot
+disc = Disc: {1} of {2}
+disc_none = Disc: none of {1}
+reset = Reset
+other_game = Choose another game
+state_saved = State saved in slot {1}
+cannot_save = Cannot save slot {1}
+state_loaded = State of slot {1} loaded
+slot_empty = Slot {1} is empty
+disc_inserted = Disc {1} of {2} inserted
+cannot_disc = Cannot change to disc {1} of {2}
+pad_connected = {1} connected
+pad_unplugged = Gamepad unplugged: the iDrive controller plays
+cannot_start = Cannot start {1}
+cannot_read = Cannot read {1}
+paused = Paused: {1}
+playing = Playing: {1}
+pause = Pause
+close_game = Close game

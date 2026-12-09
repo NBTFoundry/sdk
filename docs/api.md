@@ -22,8 +22,8 @@ flowchart LR
 | `libnbt-sdk` | everything in `src/` | libc, pthread, EGL, GLESv2; X11 on a host, Screen on QNX |
 | `libnbt-audio-mixer` | `AudioMixer` | `libnbt-sdk` |
 | `libnbt-gles2` | the GL1-to-GLES2 shim | GLESv2 |
-| `libnbt-frontend` | frame drawing, audio queue, pad profiles, overlay, menus, save files | `libnbt-sdk`, GLESv2 |
-| `libnbt-retro` | the libretro host | `libnbt-frontend`, a libretro core |
+| `libnbt-frontend` | frame drawing, audio queue, pad profiles, overlay, save files | `libnbt-sdk`, GLESv2 |
+| `libnbt-retro` | the libretro host | `libnbt-frontend`, `libnbt-ui`, a libretro core |
 | `libnbt-ui` | the UI kit: pages, dialogs, waits, menus in NBT Manager's look and themes, texts in seven languages ([ui.md](ui.md)) | `libnbt-ui-fonts`, `libnbt-lvgl` (LVGL 9, MIT), `libnbt-sdk` |
 | `libnbt-tls` | `TlsClient`, on mbedTLS 3.6 (Apache-2.0) | libc |
 | `nbt-asound.so` | the head unit's libasound PCM playback API over `AudioPcm`, for a program that loads its libasound at run time (Audio, below) | built with the SDK (`$(NBT_SDK_ASOUND)`); the car's libc and libsocket |
@@ -563,8 +563,9 @@ Modules and guests cannot start programs: there these report `ENOSYS`.
 ## Front end — `libnbt-frontend`, `nbt/frontend/`
 
 For applications that draw a software frame (an emulator) or want the same
-menus, notices and controls over their own renderer. Independent of
-libretro.
+controls over their own renderer. Independent of libretro. Menus, notices
+and the frame rate come from the UI kit ([ui.md](ui.md)) over the
+application's picture (`WindowConfig::over_picture`).
 
 | Header | API |
 | --- | --- |
@@ -572,9 +573,8 @@ libretro.
 | `audio_queue.hpp` | `AudioQueue`: frames from the loop to `AudioPcm`'s thread, resampled to the device's rate, the ratio nudged (at most 0.5%) to hold its target fill: 32 ms, a quarter more each time the loop's frames came late three times, 64 ms at most. `render_callback` is an `AudioRenderFn`. |
 | `pad_profiles.hpp` | `PadMapper`: the application's actions from a `PadProfile` per pad family (byte 3 of the gamepad state, bridge 1.5), a `ControllerProfile` (keys, knob detents as pulses, BACK tap, hold for the menu, long hold to quit) and a `KeyboardProfile`. An action is held while any source holds it; changes reach an `InputSink`. The profile follows the pad plugged in. |
 | `hints.hpp` | Inputs and buttons named as printed: "Cross", "Create", "Push"... |
-| `overlay.hpp` | `Overlay`: boxes and 8x8 text over the window's frame, restoring the GL state it changes; a frame with nothing drawn makes no GL call. `set_restore(false)` for a caller that sets all its state itself (no state read: for a guest each read is a round trip). |
+| `overlay.hpp` | `Overlay` (older; the UI kit replaces it): boxes and 8x8 text over the window's frame, restoring the GL state it changes; a frame with nothing drawn makes no GL call. `set_restore(false)` for a caller that sets all its state itself (no state read: for a guest each read is a round trip). |
 | `pixel_convert.hpp` | `rgb1555_to_565`: a row of 0RGB1555 to RGB565, with NEON on the head unit. |
-| `menu.hpp` | `Menu`: a list with a title and notes, drawn with the overlay; `MenuInput` turns pad, controller and keyboard into up, down, select and back, and a pad's shoulder buttons into pages of ten. A list holds a whole files folder. |
 | `save_file.hpp` | Whole-file writes through a synced `.next` and a rename; bounded reads that do not follow links. |
 
 Lay out each pad family's buttons by where they sit, so a game plays as on
@@ -593,6 +593,14 @@ and the main loop keeps its heartbeat) and a pause menu (Resume,
 Save state, Load state, Slot, Reset, Choose another game, Quit). The menu
 opens with a pad's Guide button or its View and Menu together, the iDrive
 MENU key or a BACK hold; a long BACK hold quits.
+
+Its screens are the UI kit's ([ui.md](ui.md)), in NBT Manager's theme and
+language: the game list, the pause menu over the dimmed game, the loading
+screen, and over a game its notices and frame rate (only those parts drawn
+over the picture). Its texts are in `retro/text` and the kit's fonts cover
+them: an emulator needs no fonts or texts of its own. The log keeps them in
+English. A health check draws an empty game list off screen and logs its
+digest (`first frame`): the desktop's and the QNX 6.5 VM's must be equal.
 
 A package that declares `companion` (bridge 1.11) also gets a page in the
 phone app: the game list (a tap starts the game), and while one plays Pause

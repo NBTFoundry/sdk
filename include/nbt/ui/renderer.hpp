@@ -70,6 +70,10 @@ class PageRenderer {
   /* Whether the last page moves by itself (a long name scrolling): drawn
    * again in a while without input. */
   bool animating() const;
+  /* What the last frame shows over a page without backdrop (kBackdropNone):
+   * the dialog's, the notice's and the badge's areas, at most 3 in `out`;
+   * their count. */
+  size_t floating(Area* out) const;
 
   /* The LVGL objects of the last frame (for a test). */
   Surface& surface() { return surface_; }

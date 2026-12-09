@@ -137,7 +137,8 @@ void GlPresenter::upload(const Frame& frame) {
   upload(frame, all);
 }
 
-void GlPresenter::draw(int viewport_width, int viewport_height, bool blend) {
+void GlPresenter::draw(int viewport_width, int viewport_height, bool blend, const Area* areas,
+                       size_t count) {
   if (!program_) return;
   glViewport(0, 0, viewport_width, viewport_height);
   glDisable(GL_DEPTH_TEST);
@@ -158,7 +159,25 @@ void GlPresenter::draw(int viewport_width, int viewport_height, bool blend) {
   glVertexAttribPointer(static_cast<GLuint>(a_pos_), 2, GL_FLOAT, GL_FALSE, 4 * sizeof(GLfloat), 0);
   glVertexAttribPointer(static_cast<GLuint>(a_uv_), 2, GL_FLOAT, GL_FALSE, 4 * sizeof(GLfloat),
                         reinterpret_cast<const void*>(2 * sizeof(GLfloat)));
-  glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+  if (areas) {
+    // Each area scaled to the viewport, rounded outwards; GL counts rows
+    // from the bottom.
+    glEnable(GL_SCISSOR_TEST);
+    for (size_t i = 0; i < count && width_ && height_; ++i) {
+      const Area& a = areas[i];
+      const size_t vw = static_cast<size_t>(viewport_width), vh = static_cast<size_t>(viewport_height);
+      const size_t x0 = a.x * vw / width_, y0 = a.y * vh / height_;
+      const size_t x1 = ((a.x + a.width) * vw + width_ - 1) / width_;
+      const size_t y1 = ((a.y + a.height) * vh + height_ - 1) / height_;
+      if (x1 <= x0 || y1 <= y0 || y1 > vh) continue;
+      glScissor(static_cast<GLint>(x0), static_cast<GLint>(vh - y1), static_cast<GLsizei>(x1 - x0),
+                static_cast<GLsizei>(y1 - y0));
+      glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    }
+    glDisable(GL_SCISSOR_TEST);
+  } else {
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+  }
   glDisableVertexAttribArray(static_cast<GLuint>(a_pos_));
   glDisableVertexAttribArray(static_cast<GLuint>(a_uv_));
   if (blend) glDisable(GL_BLEND);

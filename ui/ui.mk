@@ -35,6 +35,9 @@ UI_TEST_SRC := tests/ui_gallery.cpp tests/ui_test.cpp tests/ui_app.cpp
 UI_OBJS = $(call objs,$(1),$(UI_SRC) $(UI_C_SRC) $(UI_TEST_SRC))
 $(call UI_OBJS,host) $(call UI_OBJS,asan) $(call UI_OBJS,qnx): INC += $(UI_INC)
 $(call UI_OBJS,host) $(call UI_OBJS,asan) $(call UI_OBJS,qnx): $(UI_DEPS)
+# The libretro host (retro/) shows its menus with the kit.
+RETRO_UI_OBJS = $(call objs,$(1),$(RETRO_SRC))
+$(call RETRO_UI_OBJS,host) $(call RETRO_UI_OBJS,asan) $(call RETRO_UI_OBJS,qnx): INC += $(UI_INC)
 $(call objs,host,$(UI_C_SRC)): HOST_CFLAGS := -std=gnu99 -O2 -w $(CFLAGS)
 $(call objs,asan,$(UI_C_SRC)): ASAN_CFLAGS := -std=gnu99 -w $(ASAN_FLAGS)
 $(call objs,qnx,$(UI_C_SRC)): WARN := -w
@@ -67,16 +70,25 @@ ui-text:
 	$(PYTHON) tools/ui_text.py $(UI_TEXT_ARGS)
 ui-text-check:
 	$(PYTHON) tools/ui_text.py $(UI_TEXT_ARGS) --check
+	$(PYTHON) tools/ui_text.py $(RETRO_TEXT_ARGS) --check
+# The libretro host's (retro/text/*.txt) into retro/retro_text.hpp and .cpp.
+RETRO_TEXT_ARGS := --catalog retro/text --header retro/retro_text.hpp --source retro/retro_text.cpp \
+	--include retro_text.hpp --namespace nbt::retro --prefix R_ --function word \
+	--guard NBT_RETRO_TEXT_HPP
+.PHONY: retro-text
+retro-text:
+	$(PYTHON) tools/ui_text.py $(RETRO_TEXT_ARGS)
 
 .PHONY: ui-fonts
-# The kit's fonts (ui/fonts/), after a change to a Chinese or Japanese text:
+# The kit's fonts (ui/fonts/): its texts' characters and the libretro host's
+# (retro/text), after a change to a Chinese or Japanese text:
 #   make ui-fonts MONTSERRAT=Montserrat-Medium.ttf [NOTO_CJK=NotoSansCJK-Regular.ttc]
 # (versions and sources: tools/make_ui_fonts.py; their SHA-256 in ui/fonts/glyphs.json).
 NOTO_CJK ?= /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc
 ui-fonts:
 	@test -f "$(MONTSERRAT)" || { echo "ui-fonts: MONTSERRAT=<Montserrat-Medium.ttf 9.000>" >&2; exit 1; }
 	$(PYTHON) tools/make_ui_fonts.py --montserrat "$(MONTSERRAT)" --cjk "$(NOTO_CJK)" \
-		--prefix nbt_ui_fonts --out ui/fonts
+		--catalog retro/text --prefix nbt_ui_fonts --out ui/fonts
 
 # --- Tests (make test, test-asan) ---
 UI_GALLERY := $(BUILD_DIR)/ui-gallery

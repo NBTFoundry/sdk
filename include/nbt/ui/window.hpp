@@ -54,6 +54,8 @@ class InputObserver {
     (void)event;
   }
   virtual void on_gamepad(const nbt_gamepad_wire_state& state) { (void)state; }
+  /* The desktop window's: a key, its closing, a new size. */
+  virtual void on_host_event(const app::HostEvent& event) { (void)event; }
 
  protected:
   ~InputObserver() {}

@@ -35,6 +35,11 @@ Example: nf-snes9x (`src/main.cpp`, `src/controls.*`). The SDK's
    offers disc control; nothing to configure.
    The phone page (game list, Pause, states, Reset, Close game) comes with
    `--bridge 1.11` and `companion` in `--bridge-optional`; nothing else.
+   The screens (game list, pause menu, loading, notices, frame rate) are the
+   UI kit's, in the manager's theme and language, with the host's own texts
+   and the kit's fonts: no texts or fonts of the application's. It links
+   LVGL and the kit's fonts: add `LICENSES/MIT.txt` and `OFL-1.1.txt` and
+   run `make notice` (port-licence).
 3. **Settings.** The host owns `aspect`, `filter`, `sound`, `frameskip`,
    `show_fps`, `debug_log`; declare those you keep, plus core settings, in
    `release/package.args` (12 at most). Check which core variables matter

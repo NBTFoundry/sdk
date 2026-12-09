@@ -15,6 +15,7 @@
 #include "nbt/app/log.hpp"
 #include "nbt/frontend/hints.hpp"
 #include "nbt/frontend/save_file.hpp"
+#include "nbt/ui/kit_text.hpp"
 
 namespace nbt {
 namespace retro {
@@ -23,8 +24,6 @@ namespace {
 
 enum PauseItem { kResume, kSave, kLoad, kSlot, kDisc, kReset, kGames, kQuit };
 const unsigned kSlots = 4;
-/* The loading screen's bar: the menus' panel and focus colours. */
-const uint32_t kBarBack = 0x1b2230ffu, kBarDone = 0x2e6f8effu;
 
 uint64_t monotonic_us() {
   struct timespec ts;
@@ -32,26 +31,32 @@ uint64_t monotonic_us() {
   return static_cast<uint64_t>(ts.tv_sec) * 1000000u + static_cast<uint64_t>(ts.tv_nsec) / 1000u;
 }
 
-struct Events {
-  Host* h;
-  uint64_t now;
-};
-
-void on_controller(void* context, const nbt_controller_wire_state& state,
-                   const controller::Event& event) {
-  Events* e = static_cast<Events*>(context);
-  if (e->h->menu_kind != kMenuClosed) {
-    e->h->menu_input.controller(state, event);
-  } else {
-    e->h->mapper.controller(state, event, e->now);
+/* The inputs as they came, for the game's controls: the window makes moves
+ * of them too, for the menus (and drops them while a game runs). */
+class Inputs : public ui::InputObserver {
+ public:
+  explicit Inputs(Host& h) : now(0), h_(h) {}
+  void on_controller(const nbt_controller_wire_state& state, const controller::Event& event) {
+    if (h_.menu_kind == kMenuClosed) h_.mapper.controller(state, event, now);
   }
-}
+  void on_gamepad(const nbt_gamepad_wire_state& state) {
+    h_.mapper.gamepad(state, now); /* the pad in use, menu or not */
+  }
+  void on_host_event(const app::HostEvent& event) {
+    if (event.type == app::HostEvent::kClose) h_.quit = true;
+    h_.screen_dirty = true; /* a key, or the window changed */
+    if (event.type != app::HostEvent::kKeyDown && event.type != app::HostEvent::kKeyUp) return;
+    if (h_.menu_kind == kMenuClosed) {
+      h_.mapper.host_key(event.key, event.type == app::HostEvent::kKeyDown);
+    }
+  }
+  uint64_t now;
 
-void on_gamepad(void* context, const nbt_gamepad_wire_state& state) {
-  Events* e = static_cast<Events*>(context);
-  if (e->h->menu_kind != kMenuClosed) e->h->menu_input.gamepad(state, e->now);
-  e->h->mapper.gamepad(state, e->now); /* the pad in use, menu or not */
-}
+ private:
+  Inputs(const Inputs&);
+  Inputs& operator=(const Inputs&);
+  Host& h_;
+};
 
 /* The core's valid_extensions ("smc|sfc"), when the application lists none. */
 void core_extensions(Host& h) {
@@ -100,13 +105,6 @@ void apply_settings(Host& h) {
   h.screen_dirty = true;
 }
 
-/* A core with several discs (and the calls to change them): the pause menu
- * gets a disc row after the slot. */
-bool has_discs(const Host& h) {
-  return h.disk.get_num_images && h.disk.get_image_index && h.disk.set_image_index &&
-         h.disk.set_eject_state && h.disk.get_num_images() > 1;
-}
-
 PauseItem pause_item(const Host& h, size_t focus) {
   if (!h.menu_disc && focus >= kDisc) ++focus;
   return focus <= kQuit ? static_cast<PauseItem>(focus) : kQuit;
@@ -120,50 +118,33 @@ void change_disc(Host& h, uint64_t now) {
   const unsigned next = index + 1 < count ? index + 1 : 0;
   bool ok = h.disk.set_eject_state(true) && h.disk.set_image_index(next);
   ok = h.disk.set_eject_state(false) && ok;
-  char label[48] = "";
+  char label[48] = "", a[12], b[12];
   if (!ok || !h.disk.get_image_label || !h.disk.get_image_label(next, label, sizeof(label))) {
     label[0] = '\0';
   }
   label[sizeof(label) - 1] = '\0';
+  snprintf(a, sizeof(a), "%u", next + 1);
+  snprintf(b, sizeof(b), "%u", count);
   if (ok) {
-    notice(h, now, "Disc %u of %u inserted%s%s", next + 1, count, label[0] ? ": " : "", label);
+    notice(h, now, R_DISC_INSERTED, a, b, label);
   } else {
-    notice(h, now, "Cannot change to disc %u of %u", next + 1, count);
+    notice(h, now, R_CANNOT_DISC, a, b);
   }
 }
 
-void open_pause(Host& h) {
-  char text[64];
+/* A menu over the game, or instead of one: the game's controls let go, the
+ * moves of the input it had dropped. */
+void open_menu(Host& h, MenuKind kind) {
   h.mapper.release_all();
-  h.menu_input.reset();
+  h.window.nav().drop();
   h.audio.clear();
-  h.screen_dirty = true;
-  h.menu_kind = kMenuPause;
-  h.menu.open(h.title);
-  h.menu.add("Resume");
-  snprintf(text, sizeof(text), "Save state (slot %u)", h.slot);
-  h.menu.add(text);
-  snprintf(text, sizeof(text), "Load state (slot %u)", h.slot);
-  h.menu.add(text);
-  snprintf(text, sizeof(text), "Slot: %u", h.slot);
-  h.menu.add(text);
-  h.menu_disc = has_discs(h);
-  if (h.menu_disc) {
-    const unsigned count = h.disk.get_num_images(), index = h.disk.get_image_index();
-    if (index < count) {
-      snprintf(text, sizeof(text), "Disc: %u of %u", index + 1, count);
-    } else {
-      snprintf(text, sizeof(text), "Disc: none of %u", count);
-    }
-    h.menu.add(text);
-  }
-  h.menu.add("Reset");
-  h.menu.add("Choose another game");
-  h.menu.add("Quit");
-  const int family = h.mapper.pad_family();
-  snprintf(text, sizeof(text), "%s: %s to choose, %s to go back", frontend::input_name(family),
-           frontend::confirm_name(family), frontend::cancel_name(family));
-  h.menu.set_note(text);
+  h.screen_dirty = h.phone_dirty = true;
+  h.menu_kind = kind;
+  h.focus = 0;
+}
+
+void open_pause(Host& h) {
+  open_menu(h, kMenuPause);
 }
 
 /* The entries of the game list, in the order shown: every file by name, or
@@ -171,7 +152,7 @@ void open_pause(Host& h) {
 void list_games(Host& h) {
   char (*labels)[kLabelSize] = h.list_labels;
   h.list_count = 0;
-  for (size_t i = 0; i < h.files.count() && h.list_count < frontend::Menu::kMaxItems - 1; ++i) {
+  for (size_t i = 0; i < h.files.count() && h.list_count < app::FileList::kMaxFiles; ++i) {
     char label[kLabelSize] = "";
     if (h.config.describe) {
       if (!h.config.describe(h.files.at(i).name, label, sizeof(label))) continue;
@@ -188,27 +169,16 @@ void list_games(Host& h) {
     h.list_order[at] = static_cast<uint16_t>(i);
     ++h.list_count;
   }
-  for (size_t i = 0; i < h.list_count; ++i) h.menu.add(labels[i]);
 }
 
+/* The game list, the last game played focused. */
 void open_games(Host& h) {
-  char title[96], last[97] = "";
-  h.mapper.release_all();
-  h.menu_input.reset();
-  h.audio.clear();
-  h.screen_dirty = true;
+  char last[97] = "";
+  open_menu(h, kMenuGames);
   h.files.load(h.lifecycle.files_dir(),
                h.config.extensions ? h.config.extensions : h.extension_list, h.config.folder_mains);
-  h.menu_kind = kMenuGames;
-  snprintf(title, sizeof(title), "%s: choose a game", h.config.system ? h.config.system : "Games");
-  h.menu.open(title);
   list_games(h);
-  if (!h.list_count) {
-    h.menu.add("Quit");
-    h.menu.set_note("No games yet. Send them from the NBT Manager phone app,",
-                    "or import them from a USB stick: hold this app > Files.");
-    return;
-  }
+  if (!h.list_count) return;
   char path[768];
   size_t size = 0;
   void* text = data_path(h, ".", "last-game", path, sizeof(path))
@@ -219,44 +189,32 @@ void open_games(Host& h) {
     free(text);
     const int found = h.files.find(last);
     for (size_t i = 0; found >= 0 && i < h.list_count; ++i) {
-      if (h.list_order[i] == found) h.menu.set_focus(i);
+      if (h.list_order[i] == found) h.focus = i;
     }
   }
-  /* After the games: up from the first one reaches it. */
-  h.menu.add("Quit");
-  char note[64];
-  snprintf(note, sizeof(note), "%u games", static_cast<unsigned>(h.list_count));
-  h.menu.set_note(note);
 }
 
 void pause_choice(Host& h, uint64_t now) {
-  switch (pause_item(h, h.menu.focus())) {
+  char slot[12];
+  snprintf(slot, sizeof(slot), "%u", h.slot);
+  switch (pause_item(h, h.focus)) {
     case kResume:
-      h.menu.close();
       break;
     case kSave:
-      notice(h, now, save_state(h) ? "State saved in slot %u" : "Cannot save slot %u", h.slot);
-      h.menu.close();
+      notice(h, now, save_state(h) ? R_STATE_SAVED : R_CANNOT_SAVE, slot);
       break;
     case kLoad:
-      notice(h, now, load_state(h) ? "State of slot %u loaded" : "Slot %u is empty", h.slot);
-      h.menu.close();
+      notice(h, now, load_state(h) ? R_STATE_LOADED : R_SLOT_EMPTY, slot);
       break;
     case kSlot:
-    case kDisc: {
-      if (pause_item(h, h.menu.focus()) == kSlot) {
-        h.slot = h.slot % kSlots + 1;
-      } else {
-        change_disc(h, now);
-      }
-      const size_t focus = h.menu.focus();
-      open_pause(h);
-      h.menu.set_focus(focus);
+      h.slot = h.slot % kSlots + 1; /* the rows follow (fill_page) */
+      h.phone_dirty = true;
       return;
-    }
+    case kDisc:
+      change_disc(h, now);
+      return;
     case kReset:
       retro_reset();
-      h.menu.close();
       break;
     case kGames:
       unload_game(h);
@@ -264,92 +222,57 @@ void pause_choice(Host& h, uint64_t now) {
       return;
     default:
       h.quit = true;
-      break;
-  }
-  if (!h.menu.is_open()) h.menu_kind = kMenuClosed;
-}
-
-void menu_keys(Host& h, uint64_t now) {
-  for (frontend::MenuKey key; (key = h.menu_input.next(now)) != frontend::kMenuNone;) {
-    const frontend::Menu::Result r = h.menu.key(key);
-    h.screen_dirty = true;
-    if (r == frontend::Menu::kClosed) { /* back: to the game, or the list stays */
-      if (h.loaded) {
-        h.menu_kind = kMenuClosed;
-      } else {
-        open_games(h); /* no game: the list stays */
-      }
       return;
-    }
-    if (r != frontend::Menu::kSelected) continue;
-    if (h.menu_kind == kMenuPause) {
-      pause_choice(h, now);
-    } else if (!h.list_count || h.menu.focus() >= h.list_count) {
+  }
+  close_menu(h);
+}
+
+/* The menus' moves: the focus, a choice, BACK (to the game; without one the
+ * list stays), the long BACK hold that leaves. */
+void menu_keys(Host& h, uint64_t now) {
+  for (ui::NavEvent e; h.menu_kind != kMenuClosed && !h.quit && h.window.next(now, &e);) {
+    fill_page(h, now);
+    const ui::Action a = h.window.handle(h.page, e);
+    h.focus = h.page.focus;
+    h.screen_dirty = true;
+    if (a.kind == ui::Action::kQuit) {
       h.quit = true;
-    } else if (load_game(h, h.list_order[h.menu.focus()])) {
-      h.menu.close();
-      h.menu_kind = kMenuClosed;
+    } else if (a.kind == ui::Action::kBack && h.menu_kind == kMenuPause) {
+      close_menu(h);
+    } else if (a.kind == ui::Action::kChoose) {
+      h.focus = a.index;
+      if (h.menu_kind == kMenuPause) {
+        pause_choice(h, now);
+      } else if (a.index >= h.list_count) {
+        h.quit = true;
+      } else if (load_game(h, h.list_order[a.index])) {
+        close_menu(h);
+      }
+      return; /* the next moves are for the page this made */
     }
-    return;
   }
 }
 
-void input(Host& h, uint64_t now) {
-  Events events = {&h, now};
-  h.controller.poll(h.lifecycle.controller_fd(), &on_controller, &events);
-  h.gamepad.poll(h.lifecycle.gamepad_fd(), now, &on_gamepad, &events);
-  app::HostEvent ev;
-  while (h.video.poll_event(&ev)) {
-    if (ev.type == app::HostEvent::kClose) h.quit = true;
-    h.screen_dirty = true; /* a key, or the window changed */
-    if (ev.type != app::HostEvent::kKeyDown && ev.type != app::HostEvent::kKeyUp) continue;
-    const bool down = ev.type == app::HostEvent::kKeyDown;
-    if (h.menu_kind != kMenuClosed) {
-      h.menu_input.host_key(ev.key, down);
-    } else {
-      h.mapper.host_key(ev.key, down);
-    }
-  }
+void input(Host& h, Inputs& inputs, uint64_t now) {
+  inputs.now = now;
+  h.window.poll(now);
   const frontend::Command command = h.mapper.poll(now);
   if (h.mapper.take_pad_change()) {
     const int family = h.mapper.pad_family();
     if (family >= 0) {
-      notice(h, now, "%s connected", frontend::input_name(family));
+      notice(h, now, R_PAD_CONNECTED, frontend::input_name(family));
     } else {
-      notice(h, now, "Gamepad unplugged: the iDrive controller plays");
+      notice(h, now, R_PAD_UNPLUGGED);
     }
   }
   if (command == frontend::kCommandQuit) h.quit = true;
   if (command == frontend::kCommandMenu && h.menu_kind == kMenuClosed && h.loaded) open_pause(h);
-  if (h.menu_kind != kMenuClosed) menu_keys(h, now);
-}
-
-void draw(Host& h, uint64_t now) {
-  const int w = h.video.window_width(), wh = h.video.window_height();
-  h.frame.draw(w, wh, h.frame_options);
-  h.overlay.begin(w, wh);
-  const int scale = frontend::Overlay::scale_for(wh), line = frontend::Overlay::kGlyph * scale;
-  if (h.show_fps && h.menu_kind == kMenuClosed) {
-    /* The frames shown each second, and what one costs the core: near a
-     * frame's time (16.7 ms at 60 fps), it has nothing to spare. */
-    char fps[40];
-    snprintf(fps, sizeof(fps), "%u fps %u.%u ms", h.fps, h.core_us_average / 1000u,
-             h.core_us_average % 1000u / 100u);
-    const int tw = frontend::Overlay::text_width(fps, scale);
-    h.overlay.box(w - tw - line, line / 2, tw + line / 2, line + line / 2, 0x00000099u);
-    h.overlay.text(w - tw - line * 3 / 4, line * 3 / 4, scale, fps, 0xffffffffu);
+  if (h.menu_kind != kMenuClosed) {
+    menu_keys(h, now);
+  } else {
+    for (ui::NavEvent e; h.window.next(now, &e);) {
+    } /* the game has the input */
   }
-  h.menu.draw(h.overlay, w, wh);
-  if (h.notice[0] && now < h.notice_until_ms) {
-    const int tw = frontend::Overlay::text_width(h.notice, scale);
-    const int x = (w - tw) / 2, y = wh - 3 * line;
-    h.overlay.box(x - line, y - line / 2, tw + 2 * line, 2 * line, 0x000000c0u);
-    h.overlay.text(x, y, scale, h.notice, 0xffffffffu);
-  }
-  h.overlay.end();
-  h.video.swap();
-  h.screen_dirty = false;
-  h.drawn_ms = now;
 }
 
 /* Whether the menus are drawn again: something they show changed, a notice
@@ -418,8 +341,17 @@ int run_frames(Host& h, uint64_t now) {
   return drawn;
 }
 
+/* A health check: the game list drawn off screen as an empty folder shows
+ * it (its digest in the log: the desktop's and the QNX 6.5 VM's must be
+ * equal), then ready. */
 int check_mode(Host& h) {
   app::log_stage("check");
+  const ui::WindowConfig window = {h.config.title, 0, 0, true, NULL, 0};
+  if (!h.window.open(h.lifecycle, window)) return 1;
+  h.menu_kind = kMenuGames;
+  fill_page(h, app::monotonic_ms());
+  h.window.show(h.page, app::monotonic_ms());
+  h.window.close();
   if (!h.lifecycle.send_ready()) return 1;
   while (!h.lifecycle.stopping()) {
     usleep(200000);
@@ -429,13 +361,13 @@ int check_mode(Host& h) {
 }
 
 int play(Host& h) {
-  const app::VideoConfig window = {h.config.title ? h.config.title : "NBT", 1080, 405};
+  /* The menus on the UI kit, over the game's frame drawn in its GL context. */
+  const ui::WindowConfig window = {h.config.title ? h.config.title : "NBT", 0, 0, true, NULL, 0};
   app::log_stage("video");
-  if (!h.video.init(h.lifecycle.surface_id(), &window) || !h.frame.init() || !h.overlay.init()) {
+  if (!h.window.open(h.lifecycle, window) || !h.frame.init()) {
     app::log_info("video unavailable");
     return 1;
   }
-  h.overlay.set_restore(false); /* the frame sets all its state at each draw */
   apply_settings(h);
   h.pcm.open(48000, &frontend::AudioQueue::render_callback, &h.audio, h.sound);
   app::log_stage("core");
@@ -451,15 +383,16 @@ int play(Host& h) {
   if (h.start_game) {
     const int found = h.files.find(h.start_game);
     if (found >= 0 && load_game(h, static_cast<size_t>(found))) {
-      h.menu.close();
-      h.menu_kind = kMenuClosed;
+      close_menu(h);
     } else if (found < 0) {
       app::log_info("--game: not in the files folder");
     }
   }
+  Inputs inputs(h);
+  h.window.observe(&inputs);
   while (!h.lifecycle.stopping() && !h.quit) {
     const uint64_t now = app::monotonic_ms();
-    input(h, now);
+    input(h, inputs, now);
     phone_poll(h, now);
     /* A new frame, or the menus when they changed, are drawn; a swap waits
      * for the panel. */
@@ -472,10 +405,10 @@ int play(Host& h) {
       const bool late = h.loaded && h.menu_kind == kMenuClosed &&
                         static_cast<double>(app::monotonic_ms()) >= h.next_frame_ms;
       if (late != h.swap_now) {
-        h.video.set_swap_interval(late ? 0 : 1);
+        h.window.video().set_swap_interval(late ? 0 : 1);
         h.swap_now = late;
       }
-      draw(h, now);
+      present(h, now);
     } else if (!menus) {
       // Nothing due: asleep until the next frame, not woken every millisecond
       // to read the controls again (a sleep ends up to a tick late).
@@ -491,8 +424,9 @@ int play(Host& h) {
     if (changed) apply_settings(h);
     if (h.lifecycle.consume_show_requested()) h.screen_dirty = true;
     phone_show(h, now);
-    if (menus) usleep(8000);
+    if (menus) h.window.wait(50); /* woken by input */
   }
+  h.window.observe(NULL);
   unload_game(h);
   retro_deinit();
   return 0;
@@ -503,27 +437,9 @@ int play(Host& h) {
 void open_pause_menu(Host& h) { open_pause(h); }
 void open_games_menu(Host& h) { open_games(h); }
 
-void draw_loading(Host& h, uint64_t now) {
-  const int w = h.video.window_width(), wh = h.video.window_height();
-  const int scale = frontend::Overlay::scale_for(wh), line = frontend::Overlay::kGlyph * scale;
-  char text[kLabelSize + 16];
-  snprintf(text, sizeof(text), "Loading %s", h.title);
-  const int tw = frontend::Overlay::text_width(text, scale);
-  const int y = wh / 2 - 2 * line;
-  h.overlay.begin(w, wh);
-  h.overlay.box(0, 0, w, wh, 0x000000ffu);
-  h.overlay.text((w - tw) / 2, y, scale, text, 0xffffffffu);
-  if (h.load_fraction >= 0.0f) {
-    const int bw = w / 2, bx = (w - bw) / 2, by = y + 2 * line;
-    const int done = static_cast<int>(static_cast<float>(bw) * h.load_fraction);
-    h.overlay.box(bx, by, bw, line, kBarBack);
-    if (done > 0) h.overlay.box(bx, by, done, line, kBarDone);
-  }
-  h.overlay.end();
-  h.video.swap();
-  h.load_drawn_ms = now;
-  ++h.load_draws;
-  h.screen_dirty = true; /* whatever comes next draws over it */
+void close_menu(Host& h) {
+  h.menu_kind = kMenuClosed;
+  h.screen_dirty = h.phone_dirty = true;
 }
 
 void show_load_progress(float fraction) {
@@ -548,9 +464,12 @@ Host::Host(const HostConfig& c)
       sram_hash(0),
       sram_checked_ms(0),
       slot(1),
+      sample_count(0),
       start_game(NULL),
       menu_kind(kMenuClosed),
       menu_disc(false),
+      game_items(*this),
+      focus(0),
       sound(true),
       show_fps(false),
       frameskip(0),
@@ -573,7 +492,6 @@ Host::Host(const HostConfig& c)
       load_draws(0),
       loading_thread(pthread_self()),
       notice_until_ms(0),
-      sample_count(0),
       screen_dirty(true),
       drawn_ms(0),
       quit(false),
@@ -585,7 +503,8 @@ Host::Host(const HostConfig& c)
   memset(&disk, 0, sizeof(disk));
   memset(system_dir, 0, sizeof(system_dir));
   memset(save_dir, 0, sizeof(save_dir));
-  extensions[0] = game[0] = title[0] = notice[0] = '\0';
+  extensions[0] = game[0] = title[0] = notice[0] = fps_text[0] = '\0';
+  memset(lines, 0, sizeof(lines));
   list_count = 0;
   extension_list[0] = NULL;
   frame_options.aspect = frontend::kAspectDisplay;
@@ -610,9 +529,8 @@ int run(int argc, char** argv, const HostConfig& config) {
     rc = h->lifecycle.is_check_mode() ? check_mode(*h) : play(*h);
     set_host(NULL);
     h->pcm.close();
-    h->overlay.shutdown();
-    h->frame.shutdown();
-    h->video.shutdown();
+    h->frame.shutdown(); /* in the window's GL context */
+    h->window.close();
     h->lifecycle.close_fds();
   }
   delete h;

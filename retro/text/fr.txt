@@ -1,0 +1,31 @@
+# The libretro host's texts, fr (en.txt defines the keys).
+
+games = Jeux
+choose_game = Choisissez un jeu.
+games_count = {1} jeux
+no_games = Pas encore de jeux : envoyez-les depuis l'app NBT Manager du téléphone,
+no_games_usb = ou depuis une clé USB : maintenez cette app, puis Fichiers.
+no_games_phone = Pas encore de jeux : envoyez-les depuis Fichiers de cette app.
+choose_with = {1} : choisir, {2} : retour
+save_state = Sauvegarder l'état (emplacement {1})
+load_state = Charger l'état (emplacement {1})
+slot = Emplacement : {1}
+slot_label = Emplacement
+disc = Disque : {1} sur {2}
+disc_none = Disque : aucun sur {1}
+reset = Réinitialiser
+other_game = Choisir un autre jeu
+state_saved = Emplacement {1} : état sauvegardé
+cannot_save = Impossible de sauvegarder l'emplacement {1}
+state_loaded = Emplacement {1} : état chargé
+slot_empty = L'emplacement {1} est vide
+disc_inserted = Disque {1} sur {2} inséré
+cannot_disc = Impossible de passer au disque {1} sur {2}
+pad_connected = {1} connecté
+pad_unplugged = Manette débranchée : le contrôleur iDrive joue
+cannot_start = Impossible de démarrer {1}
+cannot_read = Impossible de lire {1}
+paused = En pause : {1}
+playing = En cours : {1}
+pause = Pause
+close_game = Fermer le jeu

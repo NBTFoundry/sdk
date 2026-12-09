@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
-/* The libretro host's state, shared by its parts: host.cpp (the loop and its
- * menus), session.cpp (a game: loading, saves, states), environment.cpp
- * (the core's callbacks) and phone_page.cpp (the page in the phone app). One per process:
- * libretro's callbacks take no context, so they reach it through host(). */
+/* The libretro host's state, shared by its parts: host.cpp (the loop),
+ * screens.cpp (the game list, the pause menu, the loading screen and what
+ * shows over a game, on the SDK's UI kit), session.cpp (a game: loading,
+ * saves, states), environment.cpp (the core's callbacks) and phone_page.cpp
+ * (the page in the phone app). One per process: libretro's callbacks take no
+ * context, so they reach it through host(). */
 #ifndef NBT_RETRO_HOST_STATE_HPP
 #define NBT_RETRO_HOST_STATE_HPP
 
@@ -14,24 +16,35 @@
 #include "nbt/app/companion.hpp"
 #include "nbt/app/files.hpp"
 #include "nbt/app/lifecycle.hpp"
-#include "nbt/app/video.hpp"
-#include "nbt/controller/input.hpp"
 #include "nbt/frontend/audio_queue.hpp"
 #include "nbt/frontend/frame_video.hpp"
-#include "nbt/frontend/menu.hpp"
-#include "nbt/frontend/overlay.hpp"
 #include "nbt/frontend/pad_profiles.hpp"
 #include "nbt/frontend/save_file.hpp"
-#include "nbt/gamepad/input.hpp"
 #include "nbt/retro/core_options.hpp"
 #include "nbt/retro/host.hpp"
+#include "nbt/ui/page.hpp"
+#include "nbt/ui/window.hpp"
 #include "libretro.h" /* third_party/libretro-common */
+#include "retro_text.hpp"
 
 namespace nbt {
 namespace retro {
 
 enum MenuKind { kMenuClosed, kMenuPause, kMenuGames };
-enum { kLabelSize = frontend::Menu::kTextMax + 1 };
+enum { kLabelSize = 101 };
+
+/* The game list's rows: the games, then Quit. */
+class GameItems : public ui::Items {
+ public:
+  explicit GameItems(const struct Host& h) : h_(h) {}
+  size_t count() const;
+  void get(size_t index, ui::Item& item) const;
+
+ private:
+  GameItems(const GameItems&);
+  GameItems& operator=(const GameItems&);
+  const struct Host& h_;
+};
 /* The folders given to the core: as large as a path may be. */
 enum { kFolderSize = 4096 };
 
@@ -40,16 +53,11 @@ struct Host {
 
   const HostConfig& config;
   app::Lifecycle lifecycle;
-  app::VideoEgl video;
+  ui::Window window; /* its GL context draws the frame too */
   app::AudioPcm pcm;
   frontend::FrameVideo frame;
-  frontend::Overlay overlay;
   frontend::AudioQueue audio;
   frontend::PadMapper mapper;
-  frontend::MenuInput menu_input;
-  frontend::Menu menu;
-  controller::Input controller;
-  gamepad::Input gamepad;
   CoreOptions options;
   app::FileList files;
 
@@ -92,6 +100,14 @@ struct Host {
   const char* start_game; /* --game: a file to start instead of the list */
   MenuKind menu_kind;
   bool menu_disc; /* the pause menu has the disc row */
+  /* What the screen shows (screens.cpp), filled again before each move is
+   * handled and each frame drawn; the focus of the menu open. */
+  ui::Page page;
+  ui::ItemList<8> pause_items;
+  GameItems game_items;
+  size_t focus;
+  char lines[3][2 * kLabelSize];
+  char fps_text[48];
   frontend::FrameOptions frame_options;
   bool sound, show_fps;
   int frameskip;    /* 0 off, -1 auto, n: draw one frame in n + 1 */
@@ -114,7 +130,7 @@ struct Host {
   uint64_t load_drawn_ms;
   unsigned load_draws;
   pthread_t loading_thread; /* the GL context's: the only one that draws */
-  char notice[96];
+  char notice[160];         /* in the language shown */
   uint64_t notice_until_ms;
   /* The menus are drawn when what they show changed (and now and then):
    * a list nobody touches costs the GPU nothing. */
@@ -135,7 +151,13 @@ void set_host(Host* h);
 /* host.cpp: the car's menus, opened from elsewhere (the phone). */
 void open_pause_menu(Host& h);
 void open_games_menu(Host& h);
-/* host.cpp: the loading screen, "Loading <title>" (and the bar when the
+void close_menu(Host& h);
+/* screens.cpp: h.page for what the screen shows now: the game list, the
+ * pause menu over the game, or the game with a notice and the frame rate. */
+void fill_page(Host& h, uint64_t now_ms);
+/* screens.cpp: the game's frame (the last one) with h.page over it, shown. */
+void present(Host& h, uint64_t now_ms);
+/* screens.cpp: the loading screen, "Loading <title>" (and the bar when the
  * core told its progress). */
 void draw_loading(Host& h, uint64_t now_ms);
 /* phone_page.cpp: the page, its taps (from the main loop). */
@@ -150,7 +172,13 @@ void unload_game(Host& h);
 void save_sram(Host& h, bool force);
 bool save_state(Host& h);
 bool load_state(Host& h);
-void notice(Host& h, uint64_t now_ms, const char* fmt, ...);
+/* A notice over the screen for 3 s (and on the phone page): text `id` with
+ * {1} and {2}, shown in the language shown and logged in English; `suffix`
+ * (may be NULL) follows it as it is (a disc's label). */
+void notice(Host& h, uint64_t now_ms, TextId id, const char* a = NULL, const char* b = NULL,
+            const char* suffix = NULL);
+/* The core's own message (SET_MESSAGE), as it is. */
+void notice_text(Host& h, uint64_t now_ms, const char* text);
 /* environment.cpp: queues what audio_sample kept. */
 void flush_samples(Host& h);
 /* The data folder's sub-folder `name`, created when absent: "<data>/<name>". */

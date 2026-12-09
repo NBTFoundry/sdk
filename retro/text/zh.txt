@@ -1,0 +1,31 @@
+# The libretro host's texts, zh (en.txt defines the keys).
+
+games = 游戏
+choose_game = 请选择游戏。
+games_count = {1} 个游戏
+no_games = 还没有游戏：请从手机上的 NBT Manager 应用发送，
+no_games_usb = 或从 USB 存储设备导入：长按此应用，然后选择文件。
+no_games_phone = 还没有游戏：请从此应用的文件发送。
+choose_with = {1} 选择，{2} 返回
+save_state = 保存状态：槽位 {1}
+load_state = 读取状态：槽位 {1}
+slot = 槽位：{1}
+slot_label = 槽位
+disc = 碟片：{1} / {2}
+disc_none = 碟片：无 / {1}
+reset = 重置
+other_game = 选择其他游戏
+state_saved = 状态已保存到槽位 {1}
+cannot_save = 无法保存槽位 {1}
+state_loaded = 已读取槽位 {1} 的状态
+slot_empty = 槽位 {1} 为空
+disc_inserted = 已插入碟片 {1} / {2}
+cannot_disc = 无法切换到碟片 {1} / {2}
+pad_connected = {1} 已连接
+pad_unplugged = 手柄已断开：由 iDrive 控制器操作
+cannot_start = 无法启动 {1}
+cannot_read = 无法读取 {1}
+paused = 已暂停：{1}
+playing = 正在游戏：{1}
+pause = 暂停
+close_game = 关闭游戏

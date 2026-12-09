@@ -142,6 +142,14 @@ void Nav::reset() {
   start_x_ = start_y_ = last_x_ = last_y_ = step_y_ = 0;
 }
 
+void Nav::drop() {
+  head_ = count_ = 0;
+  pad_nav_.reset();
+  memset(&pad_, 0, sizeof(pad_));
+  pad_seen_ = pad_down_ = false;
+  down_ = dragging_ = swiped_ = false;
+}
+
 void Nav::configure_touch(int step_px, int slop_px, int back_px, unsigned hold_ms) {
   step_px_ = step_px > 0 ? step_px : 1;
   slop_px_ = slop_px > 0 ? slop_px : 1;

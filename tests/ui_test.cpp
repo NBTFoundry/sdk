@@ -178,6 +178,31 @@ void test_redraw() {
   ++g_suites;
 }
 
+// Over a picture (kBackdropNone): only what floats over it is shown.
+void test_floating() {
+  TestFrame frame(1280, 480);
+  PageRenderer r;
+  Page p;
+  p.backdrop = kBackdropNone;
+  Area areas[3];
+  CHECK(r.render(p, frame, NULL));
+  CHECK(r.floating(areas) == 0);
+  p.toast = "State saved";
+  p.badge = "60 fps";
+  CHECK(r.render(p, frame, NULL));
+  CHECK(r.floating(areas) == 2);
+  // The notice near the bottom, the badge at the top right: neither the whole frame.
+  CHECK(areas[0].y > 240 && areas[0].width < 1280 && areas[0].height < 200);
+  CHECK(areas[1].y < 100 && areas[1].x >= 640 && areas[1].height < 100);
+  // Outside them, nothing: transparent.
+  const unsigned char* middle = frame.pixels + 200 * frame.stride + 100 * 4;
+  CHECK(middle[3] == 0);
+  p.toast = NULL;
+  CHECK(r.render(p, frame, NULL));
+  CHECK(r.floating(areas) == 1);
+  ++g_suites;
+}
+
 void test_sight() {
   TestFrame frame(800, 480);
   PageRenderer r;
@@ -345,6 +370,36 @@ struct Seen : InputObserver {
   void on_gamepad(const nbt_gamepad_wire_state&) { ++pads; }
   int touches, turns, pads, x;
 };
+
+void test_drop() {
+  // A game had the input: its moves go, a pad's held button counts once
+  // released, and BACK held for its menu still quits when held long.
+  Nav nav;
+  NavEvent e;
+  nbt_gamepad_wire_state pad;
+  memset(&pad, 0, sizeof(pad));
+  pad.connected = 1;
+  nav.gamepad(pad, 0);
+  pad.buttons = NBT_GAMEPAD_SOUTH;
+  nav.gamepad(pad, 10);
+  nbt_controller_wire_state state;
+  memset(&state, 0, sizeof(state));
+  nbt::controller::Event ev = {NBT_CONTROLLER_BACK, 0, 0};
+  state.keys = NBT_CONTROLLER_BACK;
+  nav.controller(state, ev, 100);
+  nav.drop();
+  CHECK(!nav.next(200, &e));
+  pad.buttons = NBT_GAMEPAD_SOUTH;
+  nav.gamepad(pad, 300);
+  CHECK(!nav.next(300, &e));
+  pad.buttons = 0;
+  nav.gamepad(pad, 400);
+  pad.buttons = NBT_GAMEPAD_SOUTH;
+  nav.gamepad(pad, 500);
+  CHECK(nav.next(500, &e) && e.key == kNavSelect);
+  CHECK(nav.next(1600, &e) && e.key == kNavQuit);
+  ++g_suites;
+}
 
 void test_observer() {
   Window window;
@@ -659,9 +714,11 @@ int main() {
   test_text();
   test_theme();
   test_redraw();
+  test_floating();
   test_sight();
   test_hits();
   test_nav_inputs();
+  test_drop();
   test_observer();
   test_focus();
   test_actions();

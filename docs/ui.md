@@ -95,8 +95,11 @@ Focus order with the knob: items, tabs, gear, round again. Pads: south
 select, east back, north option, shoulders page up and down.
 
 An application that must know where an input came from (a test of the
-controller or the touch screen) gives `Window::observe()` an `InputObserver`:
-it sees each controller, touch and pad event as it came, before the moves.
+controller or the touch screen, a game's controls) gives `Window::observe()`
+an `InputObserver`: it sees each controller, touch, pad and desktop window
+event as it came, before the moves. A game drops the moves while it plays and
+calls `nav().drop()` as its menu opens: a button still held counts once
+released, BACK held long still quits.
 
 ## Look
 
@@ -142,7 +145,8 @@ there (numbers, a short English word).
 ## Fonts
 
 Montserrat Medium (Latin) and Noto Sans CJK (Chinese, Japanese) in 14, 18
-and 24 px, doubled on the panel. The kit's set covers its own words. An
+and 24 px, doubled on the panel. The kit's set covers its own words and
+the libretro host's (`retro/text`, `make retro-text`). An
 application with texts of its own generates its Chinese and Japanese
 characters, on the kit's Latin fonts:
 

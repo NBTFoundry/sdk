@@ -205,6 +205,10 @@ void PadMapper::release_all() {
   for (int s = 0; s < kSources; ++s) set_source(static_cast<Source>(s), none);
   /* The pad's buttons stay known: a chord still held does not open the menu again. */
   pulse_until_[0] = pulse_until_[1] = tap_until_ = 0;
+  /* The controller's keys count again from its next state; BACK held is the
+   * menu's now (a release it does not see must not quit later). */
+  controller_keys_ = 0;
+  back_.reset();
   left_trigger_ = right_trigger_ = false;
 }
 

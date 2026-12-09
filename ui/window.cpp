@@ -168,6 +168,7 @@ void Window::poll(uint64_t now_ms) {
   if (lifecycle_->gamepad_fd() >= 0) gamepad_.poll(lifecycle_->gamepad_fd(), now_ms, &padded, this);
   app::HostEvent event;
   while (window_ && video_.poll_event(&event)) {  // the desktop's window
+    if (observer_) observer_->on_host_event(event);
     if (event.type == app::HostEvent::kClose) nav_.push(kNavQuit);
     if (event.type == app::HostEvent::kKeyDown || event.type == app::HostEvent::kKeyUp) {
       nav_.host_key(event.key, event.type == app::HostEvent::kKeyDown, now_ms);
@@ -240,8 +241,14 @@ bool Window::draw_over(Page& page, uint64_t now_ms) {
   Area changed;
   if (!draw(page, now_ms, &changed) || !window_) return false;
   if (!changed.empty()) presenter_.upload(frame_, changed);
-  // Nothing over the picture: no quad either.
-  if (page.backdrop == kBackdropNone && !page.dialog && !page.toast && !page.badge) return true;
+  if (page.backdrop == kBackdropNone) {
+    // Over the picture as it is: only what floats over it, blended (nothing:
+    // no quad either).
+    Area areas[3];
+    const size_t n = renderer_.floating(areas);
+    if (n) presenter_.draw(video_.window_width(), video_.window_height(), true, areas, n);
+    return true;
+  }
   presenter_.draw(video_.window_width(), video_.window_height(), true);
   return true;
 }

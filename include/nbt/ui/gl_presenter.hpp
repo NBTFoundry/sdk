@@ -29,8 +29,11 @@ class GlPresenter {
   /* The whole frame. */
   void upload(const Frame& frame);
   /* The texture over the viewport. `blend`: by its alpha (ARGB8888, a page
-   * over the application's picture), else opaque. */
-  void draw(int viewport_width, int viewport_height, bool blend = false);
+   * over the application's picture), else opaque. `areas` (frame pixels):
+   * only those parts of it, the rest left as it is (a notice over a game:
+   * no blending over the whole screen); NULL: all of it. */
+  void draw(int viewport_width, int viewport_height, bool blend = false, const Area* areas = NULL,
+            size_t count = 0);
 
  private:
   GlPresenter(const GlPresenter&);

@@ -281,6 +281,23 @@ Hit PageRenderer::hit(int x, int y) const {
   return found;
 }
 
+size_t PageRenderer::floating(Area* out) const {
+  const page::Drawn& last = s_->last;
+  const lv_area_t* const parts[] = {&last.dialog.area, &last.toast.area, &last.badge.area};
+  size_t n = 0;
+  for (size_t i = 0; last.valid && i < sizeof(parts) / sizeof(parts[0]); ++i) {
+    const lv_area_t& a = *parts[i];
+    if (a.x2 < a.x1 || a.y2 < a.y1 || a.x2 < 0 || a.y2 < 0) continue;
+    const int32_t x = a.x1 > 0 ? a.x1 : 0, y = a.y1 > 0 ? a.y1 : 0;
+    out[n].x = static_cast<size_t>(x);
+    out[n].y = static_cast<size_t>(y);
+    out[n].width = static_cast<size_t>(a.x2 - x + 1);
+    out[n].height = static_cast<size_t>(a.y2 - y + 1);
+    ++n;
+  }
+  return n;
+}
+
 bool PageRenderer::animating() const {
   return s_->name_overflows && s_->focus_name != 0;
 }

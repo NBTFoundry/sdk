@@ -3,7 +3,6 @@
  * <data>/saves/<game>.srm (written when it changes, at most every 10 s, and
  * on leaving), its states in <data>/states/<game>.state<slot>. */
 #include <errno.h>
-#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -31,13 +30,25 @@ uint64_t fnv1a(const void* data, size_t size) {
 
 }  // namespace
 
-void notice(Host& h, uint64_t now_ms, const char* fmt, ...) {
-  va_list ap;
-  va_start(ap, fmt);
-  vsnprintf(h.notice, sizeof(h.notice), fmt, ap);
-  va_end(ap);
+void notice(Host& h, uint64_t now_ms, TextId id, const char* a, const char* b, const char* suffix) {
+  char logged[sizeof(h.notice)];
+  ui::textf(logged, sizeof(logged), ui::text_in(kTexts, id, ui::kEnglish), a, b);
+  ui::textf(h.notice, sizeof(h.notice), word(id), a, b);
+  if (suffix && suffix[0]) {
+    const size_t n = strlen(logged), m = strlen(h.notice);
+    snprintf(logged + n, sizeof(logged) - n, ": %s", suffix);
+    snprintf(h.notice + m, sizeof(h.notice) - m, ": %s", suffix);
+    ui::utf8_trim_end(h.notice);
+  }
   h.notice_until_ms = now_ms + 3000;
-  h.screen_dirty = true;
+  h.screen_dirty = h.phone_dirty = true;
+  app::log_info("%s", logged);
+}
+
+void notice_text(Host& h, uint64_t now_ms, const char* text) {
+  ui::utf8_copy(h.notice, sizeof(h.notice), text);
+  h.notice_until_ms = now_ms + 3000;
+  h.screen_dirty = h.phone_dirty = true;
   app::log_info("%s", h.notice);
 }
 
@@ -152,7 +163,7 @@ bool load_game(Host& h, size_t index) {
     }
     if (!h.content) {
       h.title[0] = '\0';
-      notice(h, app::monotonic_ms(), "Cannot read %s", entry.name);
+      notice(h, app::monotonic_ms(), R_CANNOT_READ, entry.name);
       return false;
     }
     game.data = h.content;
@@ -163,7 +174,7 @@ bool load_game(Host& h, size_t index) {
     free(h.content);
     h.content = NULL;
     h.title[0] = '\0';
-    notice(h, app::monotonic_ms(), "Cannot start %s", entry.name);
+    notice(h, app::monotonic_ms(), R_CANNOT_START, entry.name);
     return false;
   }
   h.loaded = true;

@@ -88,7 +88,8 @@ class PadMapper {
   int pad_family() const { return family_; }
   /* True once after a pad was connected, changed family or was unplugged. */
   bool take_pad_change();
-  /* Releases every action (the menu opened, the screen was lost). */
+  /* Releases every action and forgets a BACK hold (the menu opened, the
+   * screen was lost). */
   void release_all();
 
  private:

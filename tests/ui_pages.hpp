@@ -108,6 +108,7 @@ struct Gallery {
       p.items = &menu;
       p.focus = 2;
       p.header.gear = true;
+      p.header.link = kLinkUsb;
       p.hint = kit::word(kit::K_CHOOSE_HINT);
     } else if (!strcmp(name, "list-long")) {
       p.title = "Files";
@@ -123,6 +124,7 @@ struct Gallery {
       p.header.tabs[1] = kit::word(kit::K_LIST);
       p.header.tab_count = 2;
       p.header.gear = true;
+      p.header.link = kLinkWifi;
     } else if (!strcmp(name, "grid-tabs")) {
       p.title = "NBT Manager";
       p.items = &tiles;
@@ -131,6 +133,7 @@ struct Gallery {
       p.header.tabs[1] = kit::word(kit::K_LIST);
       p.header.tab_count = 2;
       p.header.gear = true;
+      p.header.link = kLinkNone;
       p.focus = p.tabs_slot();
     } else if (!strcmp(name, "wait")) {
       p.title = kit::word(kit::K_LOADING);

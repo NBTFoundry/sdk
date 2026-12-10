@@ -125,16 +125,22 @@ struct Dialog {
   }
 };
 
+/* How a phone reaches the car: drawn at the title row's right end as a phone
+ * and Wi-Fi's arcs or USB's trident; muted and slashed when none does. */
+enum Link { kLinkHidden, kLinkNone, kLinkWifi, kLinkUsb };
+
 /* The title row's right end: tabs (one is current; focused, the next one
  * lights) and a gear (the application's settings). Each is one focus slot
- * after the items: the gear first, then the tabs. */
+ * after the items: the gear first, then the tabs. Right of them, the phone's
+ * link (no focus slot). */
 struct Header {
   const char* tabs[kHeaderTabs];
   size_t tab_count;
   size_t tab;
   bool gear;
+  Link link;
 
-  Header() : tab_count(0), tab(0), gear(false) { memset(tabs, 0, sizeof(tabs)); }
+  Header() : tab_count(0), tab(0), gear(false), link(kLinkHidden) { memset(tabs, 0, sizeof(tabs)); }
 };
 
 enum ListKind {

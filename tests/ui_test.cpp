@@ -172,6 +172,20 @@ void test_redraw() {
   p.status = "12:01";
   CHECK(r.render(p, frame, &changed));
   CHECK(!changed.empty() && changed.y < 60 && changed.height < 80);
+  // The phone's link: the title row only, each way it shows; hidden again, no icon left.
+  const uint32_t no_link = frame.digest();
+  const Link links[] = {kLinkNone, kLinkWifi, kLinkUsb};
+  uint32_t drawn[3];
+  for (size_t i = 0; i < 3; ++i) {
+    p.header.link = links[i];
+    CHECK(r.render(p, frame, &changed));
+    CHECK(!changed.empty() && changed.y < 60 && changed.height < 80);
+    drawn[i] = frame.digest();
+    CHECK(drawn[i] != no_link && (!i || drawn[i] != drawn[i - 1]));
+  }
+  CHECK(r.render(p, frame, &changed) && changed.empty());
+  p.header.link = kLinkHidden;
+  CHECK(r.render(p, frame, &changed) && frame.digest() == no_link);
   // Another theme: all of it.
   p.theme = kThemeMini;
   CHECK(r.render(p, frame, &changed));
@@ -241,6 +255,18 @@ void test_hits() {
   CHECK(row0 > 60 && row1 == row0 + r.row_height());
   Hit hit = r.hit(1280 - 40, 30);
   CHECK(hit.kind == Hit::kSlot && hit.index == p.gear_slot());
+  // The phone's link at the right end, no slot: the gear moves left of it.
+  p.header.link = kLinkUsb;
+  CHECK(r.render(p, frame, NULL));
+  CHECK(r.hit(1280 - 40, 30).kind == Hit::kNone);
+  bool gear = false;
+  for (int x = 1280 - 40; x > 1000 && !gear; x -= 4) {
+    hit = r.hit(x, 30);
+    gear = hit.kind == Hit::kSlot && hit.index == p.gear_slot();
+  }
+  CHECK(gear);
+  p.header.link = kLinkHidden;
+  CHECK(r.render(p, frame, NULL));
   bool tab = false;
   for (int x = 900; x < 1240 && !tab; x += 4) {
     hit = r.hit(x, 30);

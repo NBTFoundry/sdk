@@ -70,7 +70,7 @@ application's state each frame:
 | `lines`, `aside`, `code`, `hint` | text; large digits (a pairing code); a muted bottom line |
 | `progress`, `step_label`/`step_progress`, `spinner` | bars, a wait |
 | `items`, `focus`, `list` | rows (`kListRows`) or tiles (`kListGrid`); only the rows in sight are made |
-| `header` | tabs and a gear after the items, as focus slots |
+| `header` | tabs and a gear after the items, as focus slots; right of them `link`, how a phone reaches the car (`kLinkNone`, `kLinkWifi`, `kLinkUsb`; `kLinkHidden` by default) |
 | `dialog` | a question, message or wait over the dimmed page |
 | `toast`, `badge` | a notice, a frame rate |
 | `custom`, `qr` | the application's own drawing, a QR code (`qr.hpp`) |

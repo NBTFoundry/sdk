@@ -111,6 +111,10 @@ int list(PageRenderer::State& s, lv_obj_t* screen, int32_t right, int32_t top, i
 int grid(PageRenderer::State& s, lv_obj_t* screen, int32_t right, int32_t top, int32_t bottom);
 /* The tabs and the gear at the title row's right end: how wide, or -1. */
 int32_t header_controls(PageRenderer::State& s, lv_obj_t* screen, int32_t right, int32_t top);
+/* The phone's link (ui/link.cpp): its width (0 when hidden); drawn at
+ * (x, y) in a row `height` high, 0, or -1. */
+int32_t link_width(Link link);
+int link_icon(const Palette& c, lv_obj_t* parent, Link link, int32_t x, int32_t y, int32_t height);
 /* The digest of the items in sight last time, for the page's digest. */
 uint32_t sight_key(const PageRenderer::State& s, uint32_t h);
 

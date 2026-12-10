@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-/* A page's grid of tiles and the title row's tabs and gear (ui/page_state.hpp),
+/* A page's grid of tiles and the title row's tabs, gear and link (ui/page_state.hpp),
  * as NBT Manager's application menu shows them: a picture and a name per tile,
  * two rows in sight, the focused tile's name scrolling when too long. */
 #include "nbt/ui/draw.hpp"
@@ -81,10 +81,15 @@ int32_t header_controls(PageRenderer::State& s, lv_obj_t* screen, int32_t right,
   const Palette& c = s.colors;
   const lv_font_t* font = s.fonts.line;
   const Header& hd = p.header;
-  if (!hd.gear && !hd.tab_count) return 0;
+  if (!hd.gear && !hd.tab_count && !link_width(hd.link)) return 0;
   const int32_t height = lv_font_get_line_height(font) + px(6), side = height + px(2);
   const int32_t y = top + px(1);
   int32_t x = right;
+  if (link_width(hd.link)) {
+    x -= link_width(hd.link);
+    if (link_icon(c, screen, hd.link, x, y, height)) return -1;
+    x -= px(12);
+  }
   if (hd.gear) {
     x -= side;
     lv_obj_t* cog = draw::row(c, screen, x, y, side, height, p.focus == p.gear_slot(), false);

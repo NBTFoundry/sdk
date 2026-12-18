@@ -605,6 +605,20 @@ void test_page_motion() {
   const unsigned char* beside = frame.pixels + (row + 20) * frame.stride + 1300 * 4;
   const unsigned char* margin = frame.pixels + (row + 20) * frame.stride + 4 * 4;
   CHECK(!memcmp(beside, margin, 3));  // the backdrop, right of it
+  // A code: a cell under the accent's line for each character, none for the
+  // space between its groups.
+  const uint32_t line = draw::scaled(palette(theme())).accent;
+  Page code;
+  code.title = "Pair";
+  PageRenderer k;
+  CHECK(k.render(code, frame, NULL));
+  const size_t bare = count_color(frame, line);
+  code.code = "12";
+  CHECK(k.render(code, frame, NULL));
+  const size_t two = count_color(frame, line) - bare;
+  code.code = "123 456";
+  CHECK(k.render(code, frame, NULL));
+  CHECK(two > 0 && count_color(frame, line) - bare == 3 * two);
   ++g_suites;
 }
 

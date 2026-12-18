@@ -67,7 +67,7 @@ application's state each frame:
 | Field | Shows |
 | --- | --- |
 | `title`, `status`, `busy` | the title row |
-| `lines`, `aside`, `code`, `hint` | text; large digits (a pairing code); a muted bottom line |
+| `lines`, `aside`, `code`, `hint` | text; large digits, each in a cell of its own, a space between two groups (a pairing code); a muted bottom line |
 | `progress`, `step_label`/`step_progress`, `spinner` | bars, a wait |
 | `picture` | a still image over a wait's lines (an application's icon while it starts) |
 | `countdown` | a thin bar under the lines that drains: 0-100 of the time left before the page closes |

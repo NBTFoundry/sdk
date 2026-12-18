@@ -171,16 +171,50 @@ int32_t text_lines(PageRenderer::State& s, lv_obj_t* screen, int32_t right, int3
   return y;
 }
 
-/* The large code on a highlighted panel; where the page goes on, or -1. */
-int32_t code_panel(PageRenderer::State& s, lv_obj_t* screen, int32_t right, int32_t y) {
-  const int32_t margin = px(draw::kMargin);
-  const int32_t panel_h = lv_font_get_line_height(s.fonts.code) + px(16);
-  lv_obj_t* panel = draw::row(s.colors, screen, margin, y + px(6), right - margin, panel_h, true, false);
-  lv_obj_t* digits =
-      panel ? label(panel, s.p->code, s.fonts.code, s.colors.foreground, 0, px(8), right - 2 * margin) : NULL;
-  if (!digits) return -1;
+/* A cell of the code: a panel under the accent's line, as the QR code's
+ * frame, `text` in its middle. */
+bool code_cell(PageRenderer::State& s, lv_obj_t* screen, int32_t x, int32_t y, int32_t w, int32_t h,
+               const char* text) {
+  const Palette& c = s.colors;
+  lv_obj_t* cell = box(screen, x, y, w, h, c.panel, LV_OPA_COVER, 0);
+  if (!cell || !box(cell, 0, 0, w, px(2), c.accent, LV_OPA_COVER, 0)) return false;
+  lv_obj_set_scrollable(cell, false);
+  lv_obj_set_style_border_color(cell, lv_color_hex(c.rule), 0);
+  lv_obj_set_style_border_width(cell, px(1), 0);
+  lv_obj_set_style_border_opa(cell, LV_OPA_COVER, 0);
+  lv_obj_t* digits = label(cell, text, s.fonts.code, c.foreground, 0, px(7), w);
+  if (!digits) return false;
   lv_obj_set_style_text_align(digits, LV_TEXT_ALIGN_CENTER, 0);
-  return y + panel_h + px(12);
+  return true;
+}
+
+/* The large code in the middle of the page, each character in a cell of its
+ * own and a space parting two groups: something to read, not to press. One
+ * cell holds a code too long for that. Where the page goes on, or -1. */
+int32_t code_panel(PageRenderer::State& s, lv_obj_t* screen, int32_t right, int32_t y) {
+  const char* code = s.p->code;
+  const int32_t margin = px(draw::kMargin), room = right - 2 * margin, top = y + px(6);
+  const int32_t cell_h = lv_font_get_line_height(s.fonts.code) + px(12);
+  const int32_t cell_w = draw::text_width("0", s.fonts.code) + px(14), gap = px(4), part = px(14);
+  int32_t width = -gap;
+  bool cells = false, plain = true;
+  for (const char* at = code; *at; ++at) {
+    width += *at == ' ' ? part : cell_w + gap;
+    cells = cells || *at != ' ';
+    plain = plain && static_cast<unsigned char>(*at) < 0x80;
+  }
+  if (!cells) return y;
+  if (!plain || width > room) {
+    if (!code_cell(s, screen, margin, top, room, cell_h, code)) return -1;
+    return top + cell_h + px(12);
+  }
+  int32_t x = margin + (room - width) / 2;
+  for (const char* at = code; *at; ++at) {
+    const char one[2] = {*at, 0};
+    if (*at != ' ' && !code_cell(s, screen, x, top, cell_w, cell_h, one)) return -1;
+    x += *at == ' ' ? part : cell_w + gap;
+  }
+  return top + cell_h + px(12);
 }
 
 /* The progress bar, and the named step's under it; where the page goes on. */

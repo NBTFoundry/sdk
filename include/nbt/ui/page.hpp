@@ -182,7 +182,7 @@ struct Page {
   const char* lines[kPageLines];
   size_t line_count;
   const char* aside;  // muted, right of the first line; the lines then in the foreground
-  const char* code;   // large digits on a highlighted panel (a pairing code)
+  const char* code;   // large digits, a cell each (a pairing code)
   int progress;       // a bar under the lines, 0-100; -1 none
   const char* step_label;  // a second bar under it, named: the step under way
   int step_progress;

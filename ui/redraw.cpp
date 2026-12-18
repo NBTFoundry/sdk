@@ -150,6 +150,7 @@ void invalidate(lv_obj_t* screen, const Drawn& last, const Drawn& next, bool who
   redraw_region(screen, last.dialog_bar, next.dialog_bar);
   redraw_region(screen, last.cursor, next.cursor);
   redraw_region(screen, last.art, next.art);
+  for (size_t i = 0; i < kPlayed; ++i) redraw_region(screen, last.played[i], next.played[i]);
   redraw_region(screen, last.toast, next.toast);
   redraw_region(screen, last.badge, next.badge);
   if (last.rows != next.rows || last.first != next.first || last.scroll != next.scroll ||

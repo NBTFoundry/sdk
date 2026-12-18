@@ -22,6 +22,8 @@ namespace page {
 
 /* Rows (or tiles) in sight at most: a 540-pixel frame of the smallest rows. */
 static const size_t kSightMax = 64;
+/* Pictures a Custom places (draw::play). */
+static const size_t kPlayed = 4;
 
 /* A part of the frame and a digest of what it shows. */
 struct Region {
@@ -37,6 +39,7 @@ struct Drawn {
   Region dialog_bar;  // the dialog's bar alone: it fills without the dialog drawn again
   Region cursor;      // the list's or the grid's cursor, where it is on its way
   Region art;         // the page's picture: its frame
+  Region played[kPlayed];  // a Custom's pictures (draw::play)
   lv_area_t list;     // the list's box: its rows and scroll bar, or the grid
   int32_t scroll;
   size_t first, rows;  // items first .. first + rows - 1 are in sight
@@ -74,6 +77,13 @@ struct Glide {
   uint64_t start;
 };
 
+/* A picture a Custom placed: begun at `ms`, at `frame`. */
+struct Playing {
+  const Art* art;  // NULL: none
+  uint64_t ms;
+  unsigned frame;
+};
+
 /* What moves by itself (ui/motion.cpp): animate() sets it for the page that
  * render() draws next. Fractions are 0..256. */
 struct Motion {
@@ -100,6 +110,8 @@ struct Motion {
   const Art* art;     // the page's picture, begun at `art_ms`, at `art_frame`
   uint64_t art_ms;
   unsigned art_frame;
+  uint64_t now;             // the last animate()
+  Playing played[kPlayed];  // a Custom's pictures, in the order placed
 };
 
 /* A touch target of the last frame. */
@@ -145,6 +157,7 @@ struct PageRenderer::State {
   int (*custom_hit)(void* context, int x, int y);
   void* custom_context;
   lv_area_t custom_area;
+  size_t played_count;  // pictures it placed in this frame
 
   void target(const lv_area_t& a, Hit::Kind kind, size_t index);
 };
@@ -175,6 +188,8 @@ unsigned busy_dots(const PageRenderer::State& s);      // 0: not busy
 /* The picture the page shows: its own or a wait's mark; or NULL. */
 const Art* art_of(const Page& p);
 unsigned art_frame(const PageRenderer::State& s, const Art& art);  // its rest frame when not moving
+/* After a frame was built: the places its Custom left empty forget their picture. */
+void played_end(PageRenderer::State& s);
 uint32_t motion_key(const PageRenderer::State& s);
 /* The cursor of a list or grid `space`, bound for `to` (the list's own
  * coordinates): where it is drawn this frame, and how opaque (it slides from

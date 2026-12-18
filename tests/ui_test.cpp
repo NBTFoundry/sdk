@@ -248,6 +248,18 @@ size_t count_color(const Frame& frame, uint32_t color) {
 
 // The kit's pictures: every frame reads at both densities, in the theme's two
 // colours; a page's picture moves by itself, its own part only.
+// A Custom with a picture or two playing by themselves.
+struct Placed {
+  const Art* first;
+  const Art* second;
+};
+int placed_card(void* context, const DrawContext& where) {
+  const Placed& placed = *static_cast<const Placed*>(context);
+  if (placed.first && draw::play(where, *placed.first, where.left, where.top)) return -1;
+  if (placed.second && draw::play(where, *placed.second, where.left + draw::px(200), where.top)) return -1;
+  return 0;
+}
+
 void test_art() {
   set_language(kEnglish);
   const Art* all[] = {&art::kLoading, &art::kSuccess, &art::kFailure, &art::kEmpty,   &art::kPairing,
@@ -331,7 +343,54 @@ void test_art() {
   e.list = kListGrid;
   r.animate(e, now += 16);
   CHECK(r.render(e, frame, &changed) && !r.animating());
+  // A Custom's pictures (draw::play) play by themselves: each begins when it
+  // is placed and only its own part is drawn again.
+  Placed placed = {&art::kCheck, NULL};
+  Custom card = {&placed_card, NULL, &placed, 1};
+  Page c;
+  c.title = "Install";
+  c.custom = &card;
+  r.invalidate();
+  r.animate(c, now += 16);
+  CHECK(r.render(c, frame, &changed) && r.animating());
+  CHECK(r.due_ms(now) > 0 && r.due_ms(now) <= 50);
+  const uint32_t begun = frame.digest();
+  const uint32_t key = r.motion_key();
+  r.animate(c, now += 400);
+  CHECK(r.motion_key() != key);
+  CHECK(r.render(c, frame, &changed) && frame.digest() != begun);
+  CHECK(!changed.empty() && changed.width <= 2u * art::kCheck.size &&
+        changed.height <= 2u * art::kCheck.size);
+  // Another one in its place begins anew; shown once, it comes to rest while
+  // one beside it goes on.
+  placed.first = &art::kSuccess;
+  card.key = 2;
+  r.animate(c, now += 16);
+  CHECK(r.render(c, frame, &changed) && r.animating());
+  const uint32_t started = frame.digest();
+  r.animate(c, now += 3000);
+  CHECK(r.render(c, frame, &changed) && !r.animating() && frame.digest() != started);
+  CHECK(frame.digest() == at_rest(c, 1440, 540));
+  placed.second = &art::kLoading;
+  card.key = 3;
+  r.animate(c, now += 16);
+  CHECK(r.render(c, frame, &changed) && r.animating());
+  r.animate(c, now += 100);
+  CHECK(r.render(c, frame, &changed) && !changed.empty());
+  CHECK(changed.width <= 2u * art::kLoading.size && changed.x >= 400);  // the second alone
+  // Gone for a frame and back, it plays again.
+  placed.first = placed.second = NULL;
+  card.key = 4;
+  r.animate(c, now += 16);
+  CHECK(r.render(c, frame, &changed) && !r.animating());
+  placed.first = &art::kSuccess;
+  card.key = 2;
+  r.animate(c, now += 16);
+  CHECK(r.render(c, frame, &changed) && r.animating() && frame.digest() == started);
+  // Without motion it shows the picture's rest frame.
   set_motion(false);
+  r.animate(c, now += 16);
+  CHECK(r.render(c, frame, &changed) && !r.animating() && frame.digest() == at_rest(c, 1440, 540));
 }
 
 // What moves by itself: on its way while animate() says so, drawn part by

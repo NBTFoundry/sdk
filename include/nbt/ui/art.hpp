@@ -38,8 +38,18 @@ extern const Art kInstall;
 extern const Art kCheck;
 }  // namespace art
 
+struct DrawContext;  // nbt/ui/renderer.hpp
+
 namespace draw {
 
+/* `art` playing by itself in a Custom (page.hpp), its top left corner at
+ * (x, y), px(art.size) a side: it begins when it is placed, and the renderer
+ * shows its frames (PageRenderer::animate, due_ms) and draws only its own
+ * part again. At most four in a Custom, told apart by their order: another
+ * picture in a place begins anew. 0, or -1 when LVGL has no memory. */
+int play(const DrawContext& where, const Art& art, int32_t x, int32_t y);
+
+/* By hand, on a Surface or with a time of one's own: */
 /* The frame of `art` shown `ms` after it began. */
 unsigned art_frame(const Art& art, uint64_t ms);
 /* How long a frame of it stays, in milliseconds. */

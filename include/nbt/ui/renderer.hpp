@@ -30,6 +30,7 @@ struct DrawContext {
   Fonts fonts;
   int32_t left, top, right, bottom;
   size_t focus;
+  void* kit;  // the renderer's own (draw::play)
 };
 
 /* What is at a point of the frame last drawn. */

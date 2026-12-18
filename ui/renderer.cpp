@@ -198,7 +198,7 @@ int body(PageRenderer::State& s, lv_obj_t* screen, int32_t width, int32_t height
   }
   y += px(6);
   if (p.custom && p.custom->draw) {
-    const DrawContext where = {screen, c, s.fonts, margin, y, right, bottom, p.focus};
+    const DrawContext where = {screen, c, s.fonts, margin, y, right, bottom, p.focus, &s};
     s.next.custom.area = area(0, y, width, bottom - y);
     s.custom_hit = p.custom->hit;
     s.custom_context = p.custom->context;
@@ -393,6 +393,11 @@ bool PageRenderer::render(const Page& p, Frame& frame, Area* changed) {
   next.header.area = next.lines.area = next.bar.area = next.hint.area = none();
   next.dialog.area = next.toast.area = next.badge.area = next.custom.area = none();
   next.dialog_bar.area = next.cursor.area = next.art.area = none();
+  for (size_t i = 0; i < page::kPlayed; ++i) {
+    next.played[i].area = none();
+    next.played[i].key = page::kSeed;
+  }
+  s.played_count = 0;
   next.cursor.key = page::kSeed;
   next.list = none();
   s.target_count = 0;
@@ -440,6 +445,7 @@ bool PageRenderer::render(const Page& p, Frame& frame, Area* changed) {
     }
     lv_obj_update_layout(screen);  // positions settle before invalidation is back on
   }
+  page::played_end(s);
   const bool whole = s.forget || rebound;
   page::invalidate(screen, s.last, next, whole);
   Area drawn = Area();

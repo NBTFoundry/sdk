@@ -107,6 +107,21 @@ void notice(page::Motion& m, const char* text, uint64_t now) {
   }
 }
 
+/* A picture begun at `start`, at `frame`: `due` is no later than its next one. */
+void next_frame(const Art& art, unsigned frame, uint64_t start, uint64_t now, unsigned* due) {
+  if (!art.loop && frame + 1u >= art.frames) return;  // it rests on its last
+  const unsigned step = draw::art_frame_ms(art);
+  const unsigned left = step - static_cast<unsigned>(since(now, start) % step);
+  if (!*due || left < *due) *due = left;
+}
+
+/* The frames of a Custom's pictures: 0 where there is none. */
+void played_frames(const page::Motion& m, bool moving, int32_t* out) {
+  for (size_t i = 0; i < page::kPlayed; ++i) {
+    out[i] = moving && m.played[i].art ? static_cast<int32_t>(m.played[i].frame) : 0;
+  }
+}
+
 }  // namespace
 
 void set_motion(bool on) {
@@ -158,6 +173,17 @@ void PageRenderer::animate(Page& p, uint64_t now) {
     m.art_ms = now;
   }
   m.art_frame = art ? draw::art_frame(*art, since(now, m.art_ms)) : 0;
+  m.now = now;
+  for (size_t i = 0; i < page::kPlayed; ++i) {
+    page::Playing& playing = m.played[i];
+    if (!playing.art) continue;
+    if (!same && !playing.art->loop) {  // once more on another page
+      playing.art = NULL;
+      playing.frame = 0;
+    } else {
+      playing.frame = draw::art_frame(*playing.art, since(now, playing.ms));
+    }
+  }
   m.page = id;
   m.focus = p.focus;
   m.seen = true;
@@ -175,10 +201,10 @@ unsigned PageRenderer::due_ms(uint64_t now) const {
   unsigned due = 0;
   if (m.seen && m.dots) due = static_cast<unsigned>(kDotMs - now % kDotMs);
   if (s.name_overflows && s.focus_name != 0) due = kNameMs;
-  if (m.seen && m.art && (m.art->loop || m.art_frame + 1u < m.art->frames)) {  // its next frame
-    const unsigned step = draw::art_frame_ms(*m.art);
-    const unsigned left = step - static_cast<unsigned>(since(now, m.art_ms) % step);
-    if (!due || left < due) due = left;
+  if (m.seen && m.art) next_frame(*m.art, m.art_frame, m.art_ms, now, &due);
+  for (size_t i = 0; m.seen && i < page::kPlayed; ++i) {
+    const page::Playing& playing = m.played[i];
+    if (playing.art) next_frame(*playing.art, playing.frame, playing.ms, now, &due);
   }
   return due;
 }
@@ -197,7 +223,9 @@ uint32_t PageRenderer::motion_key() const {
                             m.toast_at,
                             static_cast<int32_t>(m.dots),
                             static_cast<int32_t>(m.art_frame)};
-  return page::hash_text(page::hash_value(page::kSeed, values), m.toast);
+  int32_t played[page::kPlayed];
+  played_frames(m, true, played);
+  return page::hash_text(page::hash_value(page::hash_value(page::kSeed, values), played), m.toast);
 }
 
 namespace page {
@@ -238,6 +266,10 @@ unsigned art_frame(const PageRenderer::State& s, const Art& art) {
   return s.moving && s.m.art == &art ? s.m.art_frame : art.rest;
 }
 
+void played_end(PageRenderer::State& s) {
+  for (size_t i = s.played_count; i < kPlayed; ++i) s.m.played[i] = Playing();
+}
+
 uint32_t motion_key(const PageRenderer::State& s) {
   const int32_t values[] = {
       cursor_at(s),
@@ -249,7 +281,9 @@ uint32_t motion_key(const PageRenderer::State& s) {
       static_cast<int32_t>(busy_dots(s)),
       static_cast<int32_t>(s.moving && s.m.from_set),
       static_cast<int32_t>(s.moving ? s.m.art_frame : 0)};
-  uint32_t h = hash_text(hash_value(kSeed, values), toast_text(s));
+  int32_t played[kPlayed];
+  played_frames(s.m, s.moving, played);
+  uint32_t h = hash_text(hash_value(hash_value(kSeed, values), played), toast_text(s));
   if (s.moving && s.m.cursor < 256) h = hash_value(hash_value(h, s.m.from), s.m.from_space);
   return h;
 }
@@ -284,5 +318,27 @@ void cursor_gone(PageRenderer::State& s) {
 }
 
 }  // namespace page
+
+int draw::play(const DrawContext& where, const Art& art, int32_t x, int32_t y) {
+  PageRenderer::State* s = static_cast<PageRenderer::State*>(where.kit);
+  unsigned frame = art.rest;
+  if (s && s->played_count < page::kPlayed) {
+    const size_t i = s->played_count++;
+    page::Playing& playing = s->m.played[i];
+    if (s->moving) {
+      if (playing.art != &art) {  // another one here: from its start
+        playing.art = &art;
+        playing.ms = s->m.now;
+        playing.frame = 0;
+      }
+      frame = playing.frame;
+    }
+    page::Region& part = s->next.played[i];
+    part.area = page::area(x, y, px(art.size), px(art.size));
+    part.key = page::hash_value(page::hash_value(page::kSeed, &art), frame);
+  }
+  return picture(where.colors, where.screen, x, y, art, frame);
+}
+
 }  // namespace ui
 }  // namespace nbt

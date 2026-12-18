@@ -156,8 +156,12 @@ they follow the theme.
   under the lines (a success). Else it sits where the list would be
   (`kEmpty` for a list without items) or in the room under a few rows; not
   with a grid's tiles or a `custom`.
-- In a `Custom` or on a `Surface`: `draw::picture(colors, parent, x, y, art,
-  draw::art_frame(art, ms))`, at most four on a screen.
+- In a `Custom`, as a widget: `draw::play(where, art, x, y)`. It begins when
+  it is placed and plays by itself: `animate()` and `due_ms()` cover it and
+  only its own part is drawn again. At most four in a Custom, told apart by
+  their order; the Custom's `key` changes when another picture takes a place.
+- On a `Surface`, by hand: `draw::picture(colors, parent, x, y, art,
+  draw::art_frame(art, ms))`. At most four pictures on a screen in all.
 - Each is a Lottie file, `ui/art/<name>.json`, on a 96 x 96 canvas: white is
   shown in the foreground, pure red in the accent, opacity as drawn. The head
   unit plays no Lottie: `make ui-art` draws every frame ahead, at density 1

@@ -62,7 +62,7 @@ inline int card(void* context, const DrawContext& where) {
 struct Gallery {
   ItemList<12> menu, tiles, choices, nothing;
   Numbered long_list;
-  Dialog quit;
+  Dialog quit, failed;
   Custom gauges;
   QrCode qr;
 
@@ -188,6 +188,18 @@ struct Gallery {
       p.art = &art::kEmpty;
       p.header.gear = true;
       p.focus = p.gear_slot();
+    } else if (!strcmp(name, "failed")) {
+      p.items = &menu;
+      p.focus = 1;
+      failed.title = kit::word(kit::K_ERROR);
+      failed.text = "The game could not be read from the files folder.";
+      failed.lines = 3;
+      failed.items[0] = kit::word(kit::K_RETRY);
+      failed.items[1] = kit::word(kit::K_QUIT);
+      failed.item_count = 2;
+      failed.focus = 0;
+      failed.art = &art::kFailure;
+      p.dialog = &failed;
     } else if (!strcmp(name, "custom")) {
       p.title = "Gauges";
       p.custom = &gauges;
@@ -205,7 +217,7 @@ struct Gallery {
 
 static const char* const kPages[] = {"list",   "list-long", "grid", "grid-tabs", "wait",   "progress",
                                      "dialog", "notice",    "code", "qr",        "custom", "overlay",
-                                     "pairing", "done",     "empty"};
+                                     "pairing", "done",     "empty",     "failed"};
 static const size_t kPageCount = sizeof(kPages) / sizeof(kPages[0]);
 
 }  // namespace test

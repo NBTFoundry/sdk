@@ -151,8 +151,14 @@ int32_t bars(PageRenderer::State& s, lv_obj_t* screen, int32_t right, int32_t y)
   int32_t bar_bottom = bar_top + px(draw::kBarHeight);
   y += px(draw::kBarHeight) + px(6);
   const int32_t step_y = y + px(6);
-  if (draw::bar_to(s.colors, screen, margin, bar_top, right - margin,
-                   page::permille(s, s.m.progress, p.progress)) ||
+  // The bar, and how far it is at its right end.
+  const int32_t at = page::permille(s, s.m.progress, p.progress);
+  const int32_t room = draw::percent_room(s.fonts.line);
+  const int32_t over = (lv_font_get_line_height(s.fonts.line) - px(draw::kBarHeight) + 1) / 2;
+  if (draw::progress_bar(s.colors, screen, margin, bar_top, right - margin - room, at,
+                         page::sheen_at(s, at)) ||
+      !draw::percent(s.colors, screen, s.fonts.line, right - room, bar_top, room,
+                     px(draw::kBarHeight), at) ||
       (p.step_label && (!label(screen, p.step_label, s.fonts.line, s.colors.muted, margin, step_y,
                                right - margin) ||
                         draw::bar_to(s.colors, screen, margin, step_y + line_h, right - margin,
@@ -163,7 +169,8 @@ int32_t bars(PageRenderer::State& s, lv_obj_t* screen, int32_t right, int32_t y)
     bar_bottom = step_y + line_h + px(draw::kBarHeight);
     y = bar_bottom + px(6);
   }
-  s.next.bar.area = area(margin, bar_top, right - margin, bar_bottom - bar_top);
+  const int32_t area_top = bar_top - (over > 0 ? over : 0);  // the percentage is higher than the bar
+  s.next.bar.area = area(margin, area_top, right - margin, bar_bottom + (over > 0 ? over : 0) - area_top);
   return y;
 }
 
@@ -238,14 +245,17 @@ int over(PageRenderer::State& s, lv_obj_t* screen, int32_t width, int32_t height
   const Page& p = *s.p;
   const Palette& c = s.colors;
   if (p.dialog) {
-    lv_area_t panel = none(), bar = none(), items[kDialogItems];
+    lv_area_t panel = none(), bar = none(), art = none(), items[kDialogItems];
     for (size_t i = 0; i < kDialogItems; ++i) items[i] = none();
-    if (draw::dialog(c, screen, *p.dialog, s.fonts.title, s.fonts.line, s.fonts.item, width, height,
-                     &panel, items, &bar,
-                     page::permille(s, s.m.dialog_progress, p.dialog->progress),
-                     page::rise_at(s))) {
+    const Dialog& d = *p.dialog;
+    if (draw::dialog(c, screen, d, s.fonts.title, s.fonts.line, s.fonts.item, width, height, &panel,
+                     items, &bar, page::permille(s, s.m.dialog_progress, d.progress),
+                     page::rise_at(s), page::answer_at(s),
+                     d.art ? static_cast<int>(page::dialog_art_frame(s, *d.art)) : -1, &art,
+                     page::sheen_at(s, page::permille(s, s.m.dialog_progress, d.progress)))) {
       return -1;
     }
+    if (d.art) s.next.dialog_art.area = art;
     s.target_count = 0;
     for (size_t i = 0; i < p.dialog->item_count && i < kDialogItems; ++i) {
       s.target(items[i], Hit::kDialogItem, i);
@@ -361,16 +371,26 @@ bool PageRenderer::render(const Page& p, Frame& frame, Area* changed) {
   next = page::Drawn();
   next.valid = true;
   next.layout = page::layout_key(p, frame, s.fonts, theme, qr_scale);
-  next.header.key = page::hash_value(page::header_key(p), page::busy_dots(s));
+  size_t tab_from = 0;
+  const int32_t tab_at = page::tab_slide(s, &tab_from);
+  next.header.key = page::hash_value(page::hash_value(page::header_key(p), page::busy_dots(s)), tab_at);
   next.lines.key = page::lines_key(p);
   const int32_t bars_at[] = {page::permille(s, s.m.progress, p.progress),
-                             page::permille(s, s.m.step, p.step_progress)};
+                             page::permille(s, s.m.step, p.step_progress),
+                             page::sheen_at(s, page::permille(s, s.m.progress, p.progress))};
   next.bar.key = page::hash_value(page::bar_key(p), bars_at);
   next.hint.key = page::hash_text(page::kSeed, p.hint);
-  next.dialog.key = page::hash_value(page::dialog_key(p), page::rise_at(s));
+  next.dialog.key = page::hash_value(page::hash_value(page::dialog_key(p), page::rise_at(s)),
+                                     page::answer_at(s));
+  next.dialog_art.key =
+      p.dialog && p.dialog->art
+          ? page::hash_value(page::kSeed, page::dialog_art_frame(s, *p.dialog->art))
+          : page::kSeed;
   next.dialog_bar.key =
-      p.dialog ? page::hash_value(page::kSeed,
-                                  page::permille(s, s.m.dialog_progress, p.dialog->progress))
+      p.dialog ? page::hash_value(
+                     page::hash_value(page::kSeed,
+                                      page::permille(s, s.m.dialog_progress, p.dialog->progress)),
+                     page::sheen_at(s, page::permille(s, s.m.dialog_progress, p.dialog->progress)))
                : page::kSeed;
   next.toast.key =
       page::hash_value(page::hash_text(page::kSeed, page::toast_text(s)), page::toast_at(s));
@@ -392,12 +412,12 @@ bool PageRenderer::render(const Page& p, Frame& frame, Area* changed) {
   if (!s.forget && !rebound && s.last.valid && s.last.page == next.page) return true;
   next.header.area = next.lines.area = next.bar.area = next.hint.area = none();
   next.dialog.area = next.toast.area = next.badge.area = next.custom.area = none();
-  next.dialog_bar.area = next.cursor.area = next.art.area = none();
+  next.dialog_bar.area = next.dialog_art.area = next.cursor.area = next.art.area = none();
   for (size_t i = 0; i < page::kPlayed; ++i) {
-    next.played[i].area = none();
-    next.played[i].key = page::kSeed;
+    next.played[i].area = next.live[i].area = none();
+    next.played[i].key = next.live[i].key = page::kSeed;
   }
-  s.played_count = 0;
+  s.played_count = s.bar_count = 0;
   next.cursor.key = page::kSeed;
   next.list = none();
   s.target_count = 0;

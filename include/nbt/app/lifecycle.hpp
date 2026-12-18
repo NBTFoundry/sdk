@@ -58,6 +58,9 @@ class Lifecycle {
   /* The look NBT Manager shows (NBT_THEME, 0.5.0+): bmw, mini or supra; bmw
    * when absent or unknown (nbt/ui/theme.hpp). */
   const char* theme() const;
+  /* Whether screens move by themselves: false with NBT_MOTION=off, NBT
+   * Manager's Animations setting (nbt/ui/motion.hpp). */
+  bool motion() const;
 
   int surface_id() const { return surface_id_; }
   int status_fd() const { return status_fd_; }

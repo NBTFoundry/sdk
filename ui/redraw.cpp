@@ -119,6 +119,7 @@ uint32_t dialog_key(const Page& p) {
   h = hash_value(h, d.spinner ? d.spin_angle : 0);
   h = hash_value(h, d.item_count);
   h = hash_value(h, d.focus);
+  h = hash_value(h, d.art);  // which one: its frame is its own part
   for (size_t i = 0; i < d.item_count && i < kDialogItems; ++i) h = hash_text(h, d.items[i]);
   return h;
 }
@@ -148,9 +149,13 @@ void invalidate(lv_obj_t* screen, const Drawn& last, const Drawn& next, bool who
   redraw_region(screen, last.custom, next.custom);
   redraw_region(screen, last.dialog, next.dialog);
   redraw_region(screen, last.dialog_bar, next.dialog_bar);
+  redraw_region(screen, last.dialog_art, next.dialog_art);
   redraw_region(screen, last.cursor, next.cursor);
   redraw_region(screen, last.art, next.art);
-  for (size_t i = 0; i < kPlayed; ++i) redraw_region(screen, last.played[i], next.played[i]);
+  for (size_t i = 0; i < kPlayed; ++i) {
+    redraw_region(screen, last.played[i], next.played[i]);
+    redraw_region(screen, last.live[i], next.live[i]);
+  }
   redraw_region(screen, last.toast, next.toast);
   redraw_region(screen, last.badge, next.badge);
   if (last.rows != next.rows || last.first != next.first || last.scroll != next.scroll ||

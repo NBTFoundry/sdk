@@ -37,9 +37,11 @@ struct Drawn {
   uint32_t layout;  // what moves things or reaches across the frame
   Region header, lines, bar, hint, dialog, toast, badge, custom;
   Region dialog_bar;  // the dialog's bar alone: it fills without the dialog drawn again
+  Region dialog_art;  // and its picture
   Region cursor;      // the list's or the grid's cursor, where it is on its way
   Region art;         // the page's picture: its frame
   Region played[kPlayed];  // a Custom's pictures (draw::play)
+  Region live[kPlayed];    // and its bars (draw::live_bar)
   lv_area_t list;     // the list's box: its rows and scroll bar, or the grid
   int32_t scroll;
   size_t first, rows;  // items first .. first + rows - 1 are in sight
@@ -84,6 +86,13 @@ struct Playing {
   unsigned frame;
 };
 
+/* A bar a Custom placed: on its way to `target` (0-100). */
+struct LiveBar {
+  bool set;
+  int target;
+  Glide glide;
+};
+
 /* What moves by itself (ui/motion.cpp): animate() sets it for the page that
  * render() draws next. Fractions are 0..256. */
 struct Motion {
@@ -112,6 +121,22 @@ struct Motion {
   unsigned art_frame;
   uint64_t now;             // the last animate()
   Playing played[kPlayed];  // a Custom's pictures, in the order placed
+  // The dialog shown (its title and answer count): the cursor on its way
+  // between its answers, 256 times the answer it is at; its picture.
+  uint32_t dialog_id;
+  size_t dialog_focus;
+  bool answer_moving;
+  uint64_t answer_ms;
+  int32_t answer_from, answer;
+  Playing dialog_art;
+  // The header's tabs: the current one's box on its way from tab `tab_from`.
+  uint32_t tabs_id;
+  size_t tab, tab_from;
+  bool tab_moving;
+  uint64_t tab_ms;
+  int32_t tab_at;  // 0..256
+  LiveBar bars[kPlayed];  // a Custom's bars, in the order placed
+  int32_t sheen;          // the light along a bar at work: 0..1000, -1 between two runs
 };
 
 /* A touch target of the last frame. */
@@ -158,6 +183,7 @@ struct PageRenderer::State {
   void* custom_context;
   lv_area_t custom_area;
   size_t played_count;  // pictures it placed in this frame
+  size_t bar_count;     // and bars
 
   void target(const lv_area_t& a, Hit::Kind kind, size_t index);
 };
@@ -185,6 +211,13 @@ int32_t permille(const PageRenderer::State& s, const Glide& g, int progress);
 const char* toast_text(const PageRenderer::State& s);  // NULL: none
 int32_t toast_at(const PageRenderer::State& s);        // 0..256 of it shows
 unsigned busy_dots(const PageRenderer::State& s);      // 0: not busy
+/* The dialog's cursor among its answers, 256 times the answer; its picture's
+ * frame. The current tab's box: 0..256 of its way from tab `*from`. */
+int32_t answer_at(const PageRenderer::State& s);
+unsigned dialog_art_frame(const PageRenderer::State& s, const Art& art);
+int32_t tab_slide(const PageRenderer::State& s, size_t* from);
+/* The light along a bar that shows `permille`: 0..1000, or -1 (none now, the bar full). */
+int32_t sheen_at(const PageRenderer::State& s, int32_t permille);
 /* The picture the page shows: its own or a wait's mark; or NULL. */
 const Art* art_of(const Page& p);
 unsigned art_frame(const PageRenderer::State& s, const Art& art);  // its rest frame when not moving

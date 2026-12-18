@@ -72,7 +72,7 @@ application's state each frame:
 | `art` | a moving picture ("Pictures") |
 | `items`, `focus`, `list` | rows (`kListRows`) or tiles (`kListGrid`); only the rows in sight are made |
 | `header` | tabs and a gear after the items, as focus slots; right of them `link`, how a phone reaches the car (`kLinkNone`, `kLinkWifi`, `kLinkUsb`; `kLinkHidden` by default) |
-| `dialog` | a question, message or wait over the dimmed page |
+| `dialog` | a question, message or wait over the dimmed page; its `art` a picture left of the text, its `progress` a bar |
 | `toast`, `badge` | a notice, a frame rate |
 | `custom`, `qr` | the application's own drawing, a QR code (`qr.hpp`) |
 | `backdrop` | `kBackdropPage`, or over the application's picture: `kBackdropDim`, `kBackdropNone` |
@@ -114,6 +114,8 @@ released, BACK held long still quits.
 Theme setting (or the car's make, "auto") and passes `NBT_THEME`;
 `Lifecycle::theme()` reads it and `Window` shows it, so every application
 looks like the manager. `palette()` gives a theme's colours and shapes.
+With the manager's Animations setting off it passes `NBT_MOTION=off`:
+`Lifecycle::motion()` is false and `Window` keeps its pages still.
 
 ## Motion
 
@@ -124,8 +126,10 @@ rest.
 | Moves | How |
 | --- | --- |
 | The cursor | slides to the next row or tile in sight (140 ms); a jump further off fades in |
-| `progress`, `step_progress`, a dialog's | fills towards the value; a new bar or a lower value is shown at once |
+| `progress`, `step_progress`, a dialog's | fills towards the value; a new bar or a lower value is shown at once. While below 100 a band of light runs along the filled part every 2.6 s |
 | A dialog | rises as the page dims in one step (160 ms); it answers touches at its place from the first frame |
+| A dialog's answers | the cursor slides from one to the next |
+| The header's tabs | the current tab's box slides to the tab chosen |
 | `toast` | comes up, then fades once the application clears it |
 | `busy` | one to three dots, in turn |
 | A focused tile's long name | scrolls to and fro |
@@ -135,6 +139,11 @@ rest.
   title row.
 - At rest a page is the very picture of one that never moved: a health check
   and the gallery run with `set_motion(false)`, the same digests at any time.
+- A bar shows quarter marks, a lit head and, for `progress` and a dialog's,
+  its percentage at the right end. In a `Custom`: `draw::live_bar(where, x,
+  y, width, progress, parts)` is the same bar as a widget (it fills and
+  shines by itself, `parts` marks; at most four), `draw::progress_bar()` the
+  still one and `draw::percent()` its figure.
 - A caller without `Window` (NBT Manager): `PageRenderer::animate(page, now)`
   before `render()`, then `due_ms(now)` says when to draw again (0: it
   rests) and `motion_key()` whether anything moved.
@@ -156,6 +165,8 @@ they follow the theme.
   under the lines (a success). Else it sits where the list would be
   (`kEmpty` for a list without items) or in the room under a few rows; not
   with a grid's tiles or a `custom`.
+- In a dialog: `dialog.art`, left of its title and text (`kFailure` for an
+  error); it plays from when the dialog comes.
 - In a `Custom`, as a widget: `draw::play(where, art, x, y)`. It begins when
   it is placed and plays by itself: `animate()` and `due_ms()` cover it and
   only its own part is drawn again. At most four in a Custom, told apart by

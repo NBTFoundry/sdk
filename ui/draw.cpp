@@ -3,6 +3,10 @@
  * is drawn with them too. */
 #include "nbt/ui/draw.hpp"
 
+#include <stdio.h>
+
+#include "nbt/ui/art.hpp"
+
 namespace nbt {
 namespace ui {
 namespace draw {
@@ -142,6 +146,53 @@ int bar_to(const Palette& c, lv_obj_t* parent, int32_t x, int32_t y, int32_t wid
   return 0;
 }
 
+int progress_bar(const Palette& c, lv_obj_t* parent, int32_t x, int32_t y, int32_t width,
+                 int32_t permille, int32_t sheen, int parts) {
+  parts = parts < 1 ? 1 : parts > 16 ? 16 : parts;
+  permille = permille < 0 ? 0 : permille > 1000 ? 1000 : permille;
+  const int32_t height = px(kBarHeight), filled = width * permille / 1000, r = corner(c, height);
+  lv_obj_t* track = box(parent, x, y, width, height, c.track, LV_OPA_COVER, r);
+  if (!track) return -1;
+  lv_obj_set_scrollable(track, false);
+  for (int32_t q = 1; q < parts; ++q) {  // the marks between its parts
+    if (!box(track, width * q / parts, 0, px(1), height, 0xffffff, LV_OPA_20, 0)) return -1;
+  }
+  if (filled <= 0) return 0;
+  const lv_color_t accent = lv_color_hex(c.accent);
+  lv_obj_t* fill = box(track, 0, 0, filled, height, c.accent, LV_OPA_COVER, r);
+  if (!fill) return -1;
+  lv_obj_set_scrollable(fill, false);
+  if (r > 0) lv_obj_set_style_clip_corner(fill, true, 0);
+  lv_obj_set_style_bg_color(fill, lv_color_mix(accent, lv_color_black(), 165), 0);
+  lv_obj_set_style_bg_grad_color(fill, accent, 0);
+  lv_obj_set_style_bg_grad_dir(fill, LV_GRAD_DIR_HOR, 0);
+  lv_obj_set_style_bg_grad_stop(fill, 140, 0);
+  const int32_t cap = px(2);
+  for (int32_t q = 1; q < parts; ++q) {  // the marks it passed: notches
+    if (width * q / parts < filled - 4 * cap &&
+        !box(fill, width * q / parts, 0, px(1), height, 0x000000, LV_OPA_40, 0)) {
+      return -1;
+    }
+  }
+  if (sheen >= 0 && permille < 1000) {  // a band of light, brightest in its middle
+    static const lv_opa_t kLight[6] = {18, 38, 64, 64, 38, 18};
+    const int32_t part = px(8), band = 6 * part;
+    const int32_t at = (filled + band) * (sheen > 1000 ? 1000 : sheen) / 1000 - band;
+    for (int32_t i = 0; i < 6; ++i) {
+      if (!box(fill, at + i * part, 0, part, height, 0xffffff, kLight[i], 0)) return -1;
+    }
+  }
+  if (filled >= 5 * cap) {  // its head: lit, a short glow behind it
+    static const uint8_t kGlow[3] = {40, 85, 150};
+    for (int32_t i = 0; i < 3; ++i) {
+      lv_obj_t* part = box(track, filled - (3 - i) * cap, 0, cap, height, 0, LV_OPA_COVER, 0);
+      if (!part) return -1;
+      lv_obj_set_style_bg_color(part, lv_color_mix(lv_color_white(), accent, kGlow[i]), 0);
+    }
+  }
+  return 0;
+}
+
 lv_obj_t* row(const Palette& c, lv_obj_t* parent, int32_t x, int32_t y, int32_t w, int32_t h,
               bool focus, bool action) {
   const bool tiles = c.look == kLookTiles;
@@ -212,30 +263,48 @@ bool soft_edge(lv_obj_t* parent, int32_t x, int32_t y, int32_t w, int32_t h, int
 
 }  // namespace
 
+int32_t percent_room(const lv_font_t* font) {
+  return text_width("100%", font) + px(8);
+}
+
+lv_obj_t* percent(const Palette& c, lv_obj_t* parent, const lv_font_t* font, int32_t x, int32_t y,
+                  int32_t width, int32_t bar_h, int32_t permille) {
+  char text[8];
+  const int32_t shown = permille < 0 ? 0 : permille > 1000 ? 100 : permille / 10;
+  snprintf(text, sizeof(text), "%d%%", static_cast<int>(shown));
+  lv_obj_t* l = label(parent, text, font, c.muted, x, y + (bar_h - lv_font_get_line_height(font)) / 2,
+                      width);
+  if (l) lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_RIGHT, 0);
+  return l;
+}
+
 int dialog(const Palette& c, lv_obj_t* screen, const Dialog& d, const lv_font_t* title_font,
            const lv_font_t* line_font, const lv_font_t* item_font, int32_t width, int32_t height,
            lv_area_t* panel_area, lv_area_t* item_areas, lv_area_t* bar_area, int32_t permille,
-           int32_t rise) {
+           int32_t rise, int32_t cursor, int art_frame, lv_area_t* art_area, int32_t sheen) {
   const int32_t margin = px(kMargin), bar_h = px(kBarHeight);
   const int32_t box_w = width - 2 * margin > px(kDialogWidth) ? px(kDialogWidth) : width - 2 * margin;
   const int32_t row_h = lv_font_get_line_height(item_font) + px(8);
   const int32_t title_h = lv_font_get_line_height(title_font);
   const int32_t line_h = lv_font_get_line_height(line_font);
   const size_t count = d.item_count < kDialogItems ? d.item_count : kDialogItems;
+  if (art_area) *art_area = rect(0, 0, 0, 0);
   if (!box(screen, 0, 0, width, height, 0x000000, LV_OPA_70, 0)) return -1;
   if (box_w < 4 * margin) return 0;
+  // A picture stands left of the title and the text.
+  const int32_t pic = d.art ? px(d.art->size) : 0, shift = pic ? pic + px(12) : 0;
+  const int32_t text_w = box_w - 2 * margin - shift;
   // As many lines as the text takes, of those it may.
   int lines = d.lines > 1 ? d.lines : 1;
   if (lines > 1) {
     lv_point_t size;
-    lv_text_get_size(&size, d.text ? d.text : "", line_font, 0, 0, box_w - 2 * margin,
-                     LV_TEXT_FLAG_NONE);
+    lv_text_get_size(&size, d.text ? d.text : "", line_font, 0, 0, text_w, LV_TEXT_FLAG_NONE);
     const int needed = static_cast<int>((size.y + line_h - 1) / line_h);
     lines = needed < 1 ? 1 : needed < lines ? needed : lines;
   }
   const int32_t head = title_h + (c.ruled ? px(14) : px(6));  // a rule: room on both its sides
-  const int32_t box_h = margin + head + lines * line_h + margin +
-                        (d.progress >= 0 ? bar_h + margin : 0) +
+  const int32_t text_h = head + lines * line_h, body_h = pic > text_h ? pic : text_h;
+  const int32_t box_h = margin + body_h + margin + (d.progress >= 0 ? bar_h + margin : 0) +
                         static_cast<int32_t>(count) * row_h + (count ? margin : 0);
   const int32_t box_x = (width - box_w) / 2, rest_y = height > box_h ? (height - box_h) / 2 : 0;
   const int32_t box_y = rest_y + (256 - (rise < 0     ? 0
@@ -254,35 +323,56 @@ int dialog(const Palette& c, lv_obj_t* screen, const Dialog& d, const lv_font_t*
   if (c.look != kLookGlow && !box(panel, 0, 0, box_w, px(3), c.accent, LV_OPA_COVER, 0)) {
     return -1;
   }
-  int32_t y = margin;
+  int32_t y = margin + (body_h - text_h) / 2;
+  if (d.art) {
+    const int32_t pic_y = margin + (body_h - pic) / 2;
+    const unsigned frame = art_frame >= 0 ? static_cast<unsigned>(art_frame) : d.art->rest;
+    if (picture(c, panel, margin, pic_y, *d.art, frame)) return -1;
+    if (art_area) *art_area = rect(box_x + px(1) + margin, box_y + px(1) + pic_y, pic, pic);
+  }
   const int32_t spin = d.spinner ? title_h : 0;
-  label(panel, d.title, title_font, c.foreground, margin, y,
-        box_w - 2 * margin - (spin ? spin + px(8) : 0));
+  label(panel, d.title, title_font, c.foreground, margin + shift, y,
+        text_w - (spin ? spin + px(8) : 0));
   if (spin && spinner(c, panel, box_w - margin - spin / 2, y + spin / 2, spin, d.spin_angle)) {
     return -1;
   }
-  if (rule(c, panel, margin, y + title_h + px(6), box_w - 2 * margin, false)) return -1;
+  if (rule(c, panel, margin + shift, y + title_h + px(6), text_w, false)) return -1;
   y += head;
-  paragraph(panel, d.text, line_font, c.muted, margin, y, box_w - 2 * margin, lines);
-  y += lines * line_h + margin;
+  paragraph(panel, d.text, line_font, c.muted, margin + shift, y, text_w, lines);
+  y = margin + body_h + margin;
   if (bar_area) *bar_area = rect(0, 0, 0, 0);
   if (d.progress >= 0) {
-    if (bar_to(c, panel, margin, y, box_w - 2 * margin,
-               permille >= 0 ? permille : d.progress * 10)) {
+    // The bar, and how far it is at its right end.
+    const int32_t at = permille >= 0 ? permille : d.progress * 10;
+    const int32_t room = percent_room(line_font), over = (line_h - bar_h + 1) / 2;
+    if (progress_bar(c, panel, margin, y, box_w - 2 * margin - room, at, sheen) ||
+        !percent(c, panel, line_font, box_w - margin - room, y, room, bar_h, at)) {
       return -1;
     }
-    if (bar_area)
-      *bar_area = rect(box_x + px(1) + margin, box_y + px(1) + y, box_w - 2 * margin, bar_h);
+    if (bar_area) {
+      *bar_area = rect(box_x + px(1) + margin, box_y + px(1) + y - (over > 0 ? over : 0),
+                       box_w - 2 * margin, bar_h + (over > 0 ? 2 * over : 0));
+    }
     y += bar_h + margin;
   }
+  // The answers: their bodies, the cursor where it is on its way, their texts.
+  const int32_t row_w = box_w - margin, body = row_h - px(2);
+  for (size_t i = 0; i < count; ++i) {
+    if (!row(c, panel, margin / 2, y + static_cast<int32_t>(i) * row_h, row_w, body, false, false)) {
+      return -1;
+    }
+  }
+  if (d.focus < count) {
+    const int32_t rest = static_cast<int32_t>(d.focus) * 256;
+    const int32_t at = cursor >= 0 && cursor <= static_cast<int32_t>(count - 1) * 256 ? cursor : rest;
+    if (!row(c, panel, margin / 2, y + at * row_h / 256, row_w, body, true, false)) return -1;
+  }
   for (size_t i = 0; i < count; ++i, y += row_h) {
-    lv_obj_t* item = row(c, panel, margin / 2, y, box_w - margin, row_h - px(2), i == d.focus, false);
-    if (!item) return -1;
-    label(item, d.items[i], item_font, c.foreground, inset(c), px(3), box_w - margin - 2 * inset(c));
+    label(panel, d.items[i], item_font, c.foreground, margin / 2 + inset(c), y + px(3),
+          row_w - 2 * inset(c));
     if (item_areas) {
       // In screen pixels: the panel's border moves its children by its width.
-      item_areas[i] =
-          rect(box_x + px(1) + margin / 2, rest_y + px(1) + y, box_w - margin, row_h - px(2));
+      item_areas[i] = rect(box_x + px(1) + margin / 2, rest_y + px(1) + y, row_w, body);
     }
   }
   return 0;

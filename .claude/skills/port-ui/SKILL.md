@@ -24,7 +24,9 @@ Conventions:
 - **Pictures** come from the kit (`nbt/ui/art.hpp`, docs/ui.md "Pictures"):
   `page.art = &art::kEmpty` for a list with nothing in it, `kSuccess` or
   `kFailure` with `spinner` for an end, the wait's mark by itself; in a
-  `Custom`, `draw::play(where, art, x, y)` places one that plays by itself.
+  `Custom`, `draw::play(where, art, x, y)` places one that plays by itself
+  and `draw::live_bar()` a bar that fills by itself; `dialog.art =
+  &art::kFailure` puts one in an error's dialog.
   They take the theme's colours: never ship an application's own copies of
   them.
 - **Errors are dialogs**: what went wrong in the driver's words, Retry when

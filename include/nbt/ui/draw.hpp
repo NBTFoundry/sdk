@@ -15,6 +15,8 @@
 
 namespace nbt {
 namespace ui {
+struct DrawContext;  // nbt/ui/renderer.hpp
+
 namespace draw {
 
 /* The pixel density: 2 on a car's panel, where pages are drawn at the
@@ -54,6 +56,18 @@ int32_t inset(const Palette& c);
  * to `permille` (0-1000: a bar on its way); the fill deepens towards its
  * start and ends on a light cap. */
 int bar(const Palette& c, lv_obj_t* parent, int32_t x, int32_t y, int32_t width, int progress);
+/* A page's progress bar: as bar_to(), with marks that part it in `parts`
+ * (quarters; 1: none), a lit head and, with `sheen` 0..1000, a band of light
+ * that far along what is filled (-1: none; it runs while the bar is at
+ * work). */
+int progress_bar(const Palette& c, lv_obj_t* parent, int32_t x, int32_t y, int32_t width,
+                 int32_t permille, int32_t sheen = -1, int parts = 4);
+/* A progress bar in a Custom (page.hpp) that moves by itself: it fills
+ * towards `progress` (0-100) and its sheen runs until it is full; only its
+ * own part is drawn again. At most four in a Custom, told apart by their
+ * order. 0, or -1 when LVGL has no memory. */
+int live_bar(const DrawContext& where, int32_t x, int32_t y, int32_t width, int progress,
+             int parts = 4);
 int bar_to(const Palette& c, lv_obj_t* parent, int32_t x, int32_t y, int32_t width,
            int32_t permille);
 /* A row's body, w x h at (x, y): a dark tile or nothing, or with `focus` the
@@ -90,11 +104,21 @@ int spinner(const Palette& c, lv_obj_t* parent, int32_t cx, int32_t cy, int32_t 
  * (kDialogItems of them; may be NULL) receive where the box and its answers
  * are, for touches; `bar` where its bar is. `permille` >= 0 fills the bar
  * instead of `d.progress`; `rise` (0..256) is how far the box is on its way
- * up into place. */
+ * up into place. A bar has its percentage at its right end. `cursor` >= 0 is
+ * where the cursor is among the answers, 256 times the answer's number (on
+ * its way from one to the next); `art_frame` >= 0 the frame of `d.art` (its
+ * rest frame else), and `art` receives where the picture is; `sheen` is the
+ * bar's (progress_bar()). */
 int dialog(const Palette& c, lv_obj_t* screen, const Dialog& d, const lv_font_t* title_font,
            const lv_font_t* line_font, const lv_font_t* item_font, int32_t width, int32_t height,
            lv_area_t* panel = NULL, lv_area_t* items = NULL, lv_area_t* bar = NULL,
-           int32_t permille = -1, int32_t rise = 256);
+           int32_t permille = -1, int32_t rise = 256, int32_t cursor = -1, int art_frame = -1,
+           lv_area_t* art = NULL, int32_t sheen = -1);
+/* "42%" right-aligned in `width` at (x, y), centred on a bar `bar_h` high
+ * there; NULL when LVGL has no memory. Its room beside a bar: percent_room(). */
+lv_obj_t* percent(const Palette& c, lv_obj_t* parent, const lv_font_t* font, int32_t x, int32_t y,
+                  int32_t width, int32_t bar_h, int32_t permille);
+int32_t percent_room(const lv_font_t* font);
 /* A notice near the bottom of the screen, over everything; `shown` (0..256)
  * of it: it comes up into place and fades. `area` receives all it may cover
  * on its way. */

@@ -71,6 +71,11 @@ const char* Lifecycle::language() const {
   return "en";
 }
 
+bool Lifecycle::motion() const {
+  const char* value = getenv("NBT_MOTION");
+  return !value || strcmp(value, "off") != 0;
+}
+
 const char* Lifecycle::theme() const {
   const char* value = getenv("NBT_THEME");
   static const char* const codes[] = {"bmw", "mini", "supra"};

@@ -18,6 +18,9 @@ namespace {
 const uint64_t kCursorMs = 140, kRiseMs = 160, kBarMs = 260, kToastInMs = 160, kToastOutMs = 220;
 const uint64_t kDotMs = 400, kNameStepMs = 60;
 const unsigned kFrameMs = 16, kNameMs = 60;
+/* A bar at work: a band of light runs along it, then it waits. */
+const uint64_t kSheenRunMs = 1100, kSheenEveryMs = 2600;
+const unsigned kSheenFrameMs = 33;
 
 bool enabled = true;
 
@@ -59,6 +62,11 @@ void glide(page::Glide& g, int target, bool fresh, uint64_t now) {
 
 bool gliding(const page::Glide& g) {
   return g.set && g.at != g.to;
+}
+
+/* A bar shown and not full: its sheen runs. */
+bool working(const page::Glide& g) {
+  return g.set && g.at < 1000;
 }
 
 /* A grid's focused tile with a name too long for it: the name scrolls to
@@ -158,6 +166,54 @@ void PageRenderer::animate(Page& p, uint64_t now) {
   glide(m.progress, p.progress, !same, now);
   glide(m.step, p.step_label ? p.step_progress : -1, !same, now);
   glide(m.dialog_progress, p.dialog ? p.dialog->progress : -1, !m.dialog, now);
+  if (p.dialog) {  // the same dialog: its cursor slides to another answer; its picture plays
+    const Dialog& d = *p.dialog;
+    const uint32_t shown = page::hash_value(page::hash_text(page::kSeed, d.title), d.item_count);
+    const int32_t to = static_cast<int32_t>(d.focus) * 256;
+    const bool came = !m.dialog || shown != m.dialog_id;
+    if (came) {
+      m.answer_moving = false;
+    } else if (d.focus != m.dialog_focus) {
+      m.answer_from = m.answer;
+      m.answer_moving = true;
+      m.answer_ms = now;
+    }
+    const int32_t way = m.answer_moving ? ease(since(now, m.answer_ms), kCursorMs) : 256;
+    if (way >= 256) m.answer_moving = false;
+    m.answer = m.answer_moving ? mix(m.answer_from, to, way) : to;
+    m.dialog_id = shown;
+    m.dialog_focus = d.focus;
+    if (came || d.art != m.dialog_art.art) {
+      m.dialog_art.art = d.art;
+      m.dialog_art.ms = now;
+    }
+    m.dialog_art.frame = d.art ? draw::art_frame(*d.art, since(now, m.dialog_art.ms)) : 0;
+  } else {
+    m.answer_moving = false;
+    m.dialog_art = page::Playing();
+  }
+  bool at_work = working(m.progress) || working(m.dialog_progress);
+  for (size_t i = 0; i < page::kPlayed; ++i) {
+    page::LiveBar& bar = m.bars[i];
+    if (!bar.set) continue;
+    glide(bar.glide, bar.target, false, now);
+    at_work = at_work || working(bar.glide);
+  }
+  m.sheen = at_work && now % kSheenEveryMs < kSheenRunMs
+                ? static_cast<int32_t>(now % kSheenEveryMs * 1000u / kSheenRunMs)
+                : -1;
+  const uint32_t tabs = page::hash_value(page::hash_text(page::kSeed, p.title), p.header.tab_count);
+  if (!m.seen || tabs != m.tabs_id || !p.header.tab_count) {
+    m.tab_moving = false;
+  } else if (p.header.tab != m.tab) {
+    m.tab_from = m.tab;
+    m.tab_moving = true;
+    m.tab_ms = now;
+  }
+  m.tab_at = m.tab_moving ? ease(since(now, m.tab_ms), kCursorMs) : 256;
+  if (m.tab_at >= 256) m.tab_moving = false;
+  m.tabs_id = tabs;
+  m.tab = p.header.tab;
   if (p.dialog && !m.dialog) {  // over a page already shown: it rises into place
     m.dialog_ms = now;
     m.rising = m.seen;
@@ -194,7 +250,8 @@ unsigned PageRenderer::due_ms(uint64_t now) const {
   const State& s = *s_;
   const page::Motion& m = s.m;
   if (m.seen &&
-      (m.cursor_moving || m.rising || gliding(m.progress) || gliding(m.step) ||
+      (m.cursor_moving || m.rising || m.answer_moving || m.tab_moving || gliding(m.progress) ||
+       gliding(m.step) ||
        gliding(m.dialog_progress) || (m.toast[0] && (m.toast_leaving || m.toast_at < 256)))) {
     return kFrameMs;
   }
@@ -205,6 +262,21 @@ unsigned PageRenderer::due_ms(uint64_t now) const {
   for (size_t i = 0; m.seen && i < page::kPlayed; ++i) {
     const page::Playing& playing = m.played[i];
     if (playing.art) next_frame(*playing.art, playing.frame, playing.ms, now, &due);
+  }
+  if (m.seen && m.dialog_art.art) {
+    next_frame(*m.dialog_art.art, m.dialog_art.frame, m.dialog_art.ms, now, &due);
+  }
+  bool at_work = m.seen && (working(m.progress) || working(m.dialog_progress));
+  for (size_t i = 0; m.seen && i < page::kPlayed; ++i) {
+    const page::LiveBar& bar = m.bars[i];
+    if (!bar.set) continue;
+    if (gliding(bar.glide) || bar.target * 10 != bar.glide.to) return kFrameMs;
+    at_work = at_work || working(bar.glide);
+  }
+  if (at_work) {  // the sheen's next step, or its next run
+    const uint64_t t = now % kSheenEveryMs;
+    const unsigned left = t < kSheenRunMs ? kSheenFrameMs : static_cast<unsigned>(kSheenEveryMs - t);
+    if (!due || left < due) due = left;
   }
   return due;
 }
@@ -222,10 +294,16 @@ uint32_t PageRenderer::motion_key() const {
                             m.dialog_progress.at,
                             m.toast_at,
                             static_cast<int32_t>(m.dots),
-                            static_cast<int32_t>(m.art_frame)};
-  int32_t played[page::kPlayed];
+                            static_cast<int32_t>(m.art_frame),
+                            m.dialog ? m.answer : 0,
+                            m.tab_at,
+                            static_cast<int32_t>(m.dialog_art.art ? m.dialog_art.frame : 0),
+                            m.sheen};
+  int32_t played[page::kPlayed], bars[page::kPlayed];
   played_frames(m, true, played);
-  return page::hash_text(page::hash_value(page::hash_value(page::kSeed, values), played), m.toast);
+  for (size_t i = 0; i < page::kPlayed; ++i) bars[i] = m.bars[i].set ? m.bars[i].glide.at : -1;
+  uint32_t h = page::hash_value(page::hash_value(page::kSeed, values), played);
+  return page::hash_text(page::hash_value(h, bars), m.toast);
 }
 
 namespace page {
@@ -256,6 +334,20 @@ unsigned busy_dots(const PageRenderer::State& s) {
   return !s.p->busy ? 0 : s.moving && s.m.dots ? s.m.dots : 3;
 }
 
+int32_t answer_at(const PageRenderer::State& s) {
+  if (!s.p->dialog) return 0;
+  return s.moving && s.m.dialog ? s.m.answer : static_cast<int32_t>(s.p->dialog->focus) * 256;
+}
+
+unsigned dialog_art_frame(const PageRenderer::State& s, const Art& art) {
+  return s.moving && s.m.dialog_art.art == &art ? s.m.dialog_art.frame : art.rest;
+}
+
+int32_t tab_slide(const PageRenderer::State& s, size_t* from) {
+  *from = s.m.tab_from;
+  return s.moving && s.m.tab_moving ? s.m.tab_at : 256;
+}
+
 const Art* art_of(const Page& p) {
   if (p.spinner) return p.art ? p.art : &art::kLoading;
   if (!p.art || p.custom) return NULL;
@@ -268,6 +360,11 @@ unsigned art_frame(const PageRenderer::State& s, const Art& art) {
 
 void played_end(PageRenderer::State& s) {
   for (size_t i = s.played_count; i < kPlayed; ++i) s.m.played[i] = Playing();
+  for (size_t i = s.bar_count; i < kPlayed; ++i) s.m.bars[i] = LiveBar();
+}
+
+int32_t sheen_at(const PageRenderer::State& s, int32_t permille) {
+  return s.moving && permille < 1000 ? s.m.sheen : -1;
 }
 
 uint32_t motion_key(const PageRenderer::State& s) {
@@ -280,10 +377,16 @@ uint32_t motion_key(const PageRenderer::State& s) {
       toast_at(s),
       static_cast<int32_t>(busy_dots(s)),
       static_cast<int32_t>(s.moving && s.m.from_set),
-      static_cast<int32_t>(s.moving ? s.m.art_frame : 0)};
-  int32_t played[kPlayed];
+      static_cast<int32_t>(s.moving ? s.m.art_frame : 0),
+      s.p->dialog ? answer_at(s) : 0,
+      s.moving ? s.m.tab_at : 256,
+      static_cast<int32_t>(s.moving && s.m.dialog_art.art ? s.m.dialog_art.frame : 0),
+      s.moving ? s.m.sheen : -1};
+  int32_t played[kPlayed], bars[kPlayed];
   played_frames(s.m, s.moving, played);
-  uint32_t h = hash_text(hash_value(hash_value(kSeed, values), played), toast_text(s));
+  for (size_t i = 0; i < kPlayed; ++i) bars[i] = s.moving && s.m.bars[i].set ? s.m.bars[i].glide.at : -1;
+  uint32_t h = hash_value(hash_value(hash_value(kSeed, values), played), bars);
+  h = hash_text(h, toast_text(s));
   if (s.moving && s.m.cursor < 256) h = hash_value(hash_value(h, s.m.from), s.m.from_space);
   return h;
 }
@@ -338,6 +441,31 @@ int draw::play(const DrawContext& where, const Art& art, int32_t x, int32_t y) {
     part.key = page::hash_value(page::hash_value(page::kSeed, &art), frame);
   }
   return picture(where.colors, where.screen, x, y, art, frame);
+}
+
+int draw::live_bar(const DrawContext& where, int32_t x, int32_t y, int32_t width, int progress,
+                   int parts) {
+  PageRenderer::State* s = static_cast<PageRenderer::State*>(where.kit);
+  progress = progress < 0 ? 0 : progress > 100 ? 100 : progress;
+  int32_t at = progress * 10, sheen = -1;
+  if (s && s->bar_count < page::kPlayed) {
+    const size_t i = s->bar_count++;
+    page::LiveBar& bar = s->m.bars[i];
+    if (s->moving) {
+      if (!bar.set) {  // new here: where it is, at once
+        bar.set = true;
+        bar.glide.set = false;
+        glide(bar.glide, progress, true, s->m.now);
+      }
+      bar.target = progress;
+      at = bar.glide.at;
+      sheen = page::sheen_at(*s, at);
+    }
+    page::Region& part = s->next.live[i];
+    part.area = page::area(x, y, width, px(kBarHeight));
+    part.key = page::hash_value(page::hash_value(page::kSeed, at), sheen);
+  }
+  return progress_bar(where.colors, where.screen, x, y, width, at, sheen, parts);
 }
 
 }  // namespace ui

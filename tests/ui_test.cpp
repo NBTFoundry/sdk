@@ -395,9 +395,133 @@ void test_art() {
 
 // What moves by itself: on its way while animate() says so, drawn part by
 // part, and at the end the very picture of a page that never moved.
+// A Custom with a bar that fills by itself.
+int level_card(void* context, const DrawContext& where) {
+  return draw::live_bar(where, where.left, where.top, draw::px(300), *static_cast<const int*>(context));
+}
+
+// A dialog's picture plays and its cursor slides between its answers; the
+// header's current tab slides; a bar has its percentage at its end.
+void test_dialog_motion() {
+  set_language(kEnglish);
+  set_motion(true);
+  TestFrame frame(1440, 540);
+  PageRenderer r;
+  Area changed;
+  uint64_t now = 50000;
+  Dialog d;
+  d.title = "Failed";
+  d.text = "It could not be read.";
+  d.items[0] = "Retry";
+  d.items[1] = "Quit";
+  d.item_count = 2;
+  d.art = &art::kFailure;
+  Page p;
+  p.title = "Test";
+  r.animate(p, now);
+  CHECK(r.render(p, frame, &changed));
+  p.dialog = &d;
+  r.animate(p, now += 16);
+  CHECK(r.render(p, frame, &changed) && r.animating());
+  r.animate(p, now += 400);  // risen: its picture plays on
+  CHECK(r.render(p, frame, &changed) && r.animating());
+  r.animate(p, now += 100);
+  CHECK(r.render(p, frame, &changed) && !changed.empty());
+  CHECK(changed.width <= 2u * art::kFailure.size && changed.height <= 2u * art::kFailure.size);
+  r.animate(p, now += 3000);  // played once
+  CHECK(r.render(p, frame, &changed) && !r.animating() && frame.digest() == at_rest(p, 1440, 540));
+  d.focus = 1;
+  r.animate(p, now += 16);
+  CHECK(r.render(p, frame, &changed) && r.animating() && r.due_ms(now) <= 16);
+  r.animate(p, now += 48);
+  CHECK(r.render(p, frame, &changed) && !changed.empty() && changed.width < 1000);
+  CHECK(frame.digest() != at_rest(p, 1440, 540));  // between the two answers
+  r.animate(p, now += 400);
+  CHECK(r.render(p, frame, &changed) && !r.animating() && frame.digest() == at_rest(p, 1440, 540));
+  // Another dialog has its cursor in place at once, and the picture from its start.
+  Dialog other = d;
+  other.title = "Again";
+  other.focus = 0;
+  p.dialog = &other;
+  r.animate(p, now += 16);
+  CHECK(r.render(p, frame, &changed) && r.animating());
+  r.animate(p, now += 3000);
+  CHECK(r.render(p, frame, &changed) && !r.animating() && frame.digest() == at_rest(p, 1440, 540));
+  p.dialog = NULL;
+  p.header.tabs[0] = "Icons";
+  p.header.tabs[1] = "List";
+  p.header.tab_count = 2;
+  r.animate(p, now += 16);
+  CHECK(r.render(p, frame, &changed));
+  r.animate(p, now += 400);
+  CHECK(r.render(p, frame, &changed) && !r.animating());
+  p.header.tab = 1;
+  r.animate(p, now += 16);
+  CHECK(r.render(p, frame, &changed) && r.animating());
+  r.animate(p, now += 48);
+  CHECK(r.render(p, frame, &changed) && !changed.empty() && changed.y < 60 && changed.height < 80);
+  CHECK(frame.digest() != at_rest(p, 1440, 540));  // the box between the tabs
+  r.animate(p, now += 400);
+  CHECK(r.render(p, frame, &changed) && !r.animating() && frame.digest() == at_rest(p, 1440, 540));
+  // A bar's percentage counts with it, at the bar's right end.
+  Page b;
+  b.title = "Copy";
+  b.progress = 40;
+  r.animate(b, now += 16);
+  CHECK(r.render(b, frame, &changed));
+  b.progress = 60;
+  r.animate(b, now += 16);
+  r.animate(b, now += 100);
+  CHECK(r.render(b, frame, &changed) && r.animating() && !changed.empty());
+  CHECK(changed.height > 2u * static_cast<unsigned>(draw::kBarHeight));  // higher than the bar
+  CHECK(changed.x + changed.width > 1440 - 80);
+  // At work, a band of light runs along it now and then; between two runs
+  // it is the picture of a bar at rest. Full, it rests.
+  now = (now / 2600 + 2) * 2600 + 1500;
+  r.animate(b, now);
+  CHECK(r.render(b, frame, &changed) && r.animating() && frame.digest() == at_rest(b, 1440, 540));
+  CHECK(r.due_ms(now) > 33 && r.due_ms(now) <= 1100);
+  r.animate(b, now += 1100 + 500);
+  CHECK(r.render(b, frame, &changed) && !changed.empty() && r.due_ms(now) <= 33);
+  CHECK(frame.digest() != at_rest(b, 1440, 540) && changed.height <= 40);
+  b.progress = 100;
+  r.animate(b, now += 16);
+  r.animate(b, now += 600);
+  CHECK(r.render(b, frame, &changed) && !r.animating() && frame.digest() == at_rest(b, 1440, 540));
+  // A Custom's own bar (draw::live_bar) does the same by itself.
+  int level = 30;
+  Custom card = {&level_card, NULL, &level, 1};
+  Page c;
+  c.title = "Card";
+  c.custom = &card;
+  now = (now / 2600 + 2) * 2600 + 1500;
+  r.animate(c, now);
+  CHECK(r.render(c, frame, &changed) && r.animating() && frame.digest() == at_rest(c, 1440, 540));
+  level = 80;
+  card.key = 2;
+  r.animate(c, now += 16);
+  CHECK(r.render(c, frame, &changed) && r.due_ms(now) <= 16);
+  r.animate(c, now += 16);  // it sets off for the value the last frame gave
+  r.animate(c, now += 100);
+  CHECK(r.render(c, frame, &changed) && !changed.empty() && changed.height <= 16);  // the bar alone
+  CHECK(frame.digest() != at_rest(c, 1440, 540));  // on its way to 80
+  now = (now / 2600 + 2) * 2600 + 1500;
+  r.animate(c, now);
+  CHECK(r.render(c, frame, &changed) && frame.digest() == at_rest(c, 1440, 540));
+  level = 100;
+  card.key = 3;
+  r.animate(c, now += 16);
+  CHECK(r.render(c, frame, &changed));
+  r.animate(c, now += 16);
+  r.animate(c, now += 600);
+  CHECK(r.render(c, frame, &changed) && !r.animating() && frame.digest() == at_rest(c, 1440, 540));
+  set_motion(false);
+}
+
 void test_motion() {
   test_bar_on_alpha();
   test_art();
+  test_dialog_motion();
   set_language(kEnglish);
   set_motion(true);
   TestFrame frame(1440, 540);
@@ -459,19 +583,21 @@ void test_motion() {
   p.focus = 0;
   r.animate(p, now += 16);
   CHECK(r.render(p, frame, &changed));
-  // A bar fills on: its strip only; back or new, at once.
+  // A bar fills on: its strip only; back or new, at once. Here between two
+  // runs of its sheen (test_dialog_motion), where it is a bar at rest.
+  now = (now / 2600 + 1) * 2600 + 1200;
   p.progress = 10;
   r.animate(p, now += 16);
-  CHECK(r.render(p, frame, &changed) && !r.animating());
+  CHECK(r.render(p, frame, &changed) && frame.digest() == at_rest(p, 1440, 540));
   p.progress = 60;
   r.animate(p, now += 16);
-  CHECK(r.render(p, frame, &changed) && r.animating());
+  CHECK(r.render(p, frame, &changed) && r.due_ms(now) <= 16);
   CHECK(!changed.empty() && changed.height < 40 && frame.digest() != at_rest(p, 1440, 540));
   r.animate(p, now += 600);
-  CHECK(r.render(p, frame, &changed) && !r.animating() && frame.digest() == at_rest(p, 1440, 540));
+  CHECK(r.render(p, frame, &changed) && frame.digest() == at_rest(p, 1440, 540));
   p.progress = 20;
   r.animate(p, now += 16);
-  CHECK(r.render(p, frame, &changed) && !r.animating() && frame.digest() == at_rest(p, 1440, 540));
+  CHECK(r.render(p, frame, &changed) && frame.digest() == at_rest(p, 1440, 540));
   p.progress = -1;
   r.animate(p, now += 16);
   CHECK(r.render(p, frame, &changed));

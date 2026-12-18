@@ -116,7 +116,9 @@ bool Window::open(app::Lifecycle& lifecycle, const WindowConfig& config) {
   int width = config.width > 0 ? config.width : kPanelWidth;
   int height = config.height > 0 ? config.height : kPanelHeight;
   window_ = lifecycle.is_user_mode() && !lifecycle.is_check_mode();
-  if (!window_) set_motion(false);  // a health check: pages at rest, the same digests at any time
+  // A health check: pages at rest, the same digests at any time. The
+  // driver's choice: NBT Manager's Animations setting.
+  set_motion(window_ && lifecycle.motion());
   if (window_) {
     const app::VideoConfig video = {config.title ? config.title : "NBT App", width, height};
     if (!video_.init(lifecycle.surface_id(), &video)) {

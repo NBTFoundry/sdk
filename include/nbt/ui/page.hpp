@@ -105,9 +105,12 @@ class ItemList : public Items {
   size_t count_;
 };
 
+struct Art;  // nbt/ui/art.hpp
+
 /* A box over the page, the page dimmed under it: a question with its
  * answers, a message, a wait (a bar, or a spinner while nothing tells how
- * far it is). */
+ * far it is). `art` is a picture left of its title and text (a failure, a
+ * success): it plays from when the dialog comes. */
 struct Dialog {
   const char* title;
   const char* text;
@@ -118,10 +121,11 @@ struct Dialog {
   const char* items[kDialogItems];
   size_t item_count;
   size_t focus;
+  const Art* art;  // NULL (the default): none
 
   Dialog()
       : title(""), text(""), lines(1), progress(-1), spinner(false), spin_angle(0),
-        item_count(0), focus(0) {
+        item_count(0), focus(0), art(NULL) {
     memset(items, 0, sizeof(items));
   }
 };
@@ -156,7 +160,6 @@ enum Backdrop {
 };
 
 struct DrawContext;  // nbt/ui/renderer.hpp
-struct Art;          // nbt/ui/art.hpp
 
 /* Drawn where the list would be, by the application, with the kit's pieces
  * (nbt/ui/draw.hpp): a card, a gauge. `key` digests what it shows: when it

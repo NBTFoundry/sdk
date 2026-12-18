@@ -132,26 +132,36 @@ int32_t header_controls(PageRenderer::State& s, lv_obj_t* screen, int32_t right,
   const size_t tabs = hd.tab_count < kHeaderTabs ? hd.tab_count : kHeaderTabs;
   const size_t lit = tabs ? (hd.tab + 1) % tabs : 0;
   const int32_t tabs_right = x;
+  int32_t tab_x[kHeaderTabs], tab_w[kHeaderTabs];
   for (size_t n = tabs; n-- > 0;) {
+    tab_w[n] = draw::text_width(hd.tabs[n] ? hd.tabs[n] : "", font) + px(16);
+    tab_x[n] = x -= tab_w[n];
+  }
+  if (hd.tab < tabs) {  // the current one's box, on its way from the tab it left
+    size_t from = 0;
+    const int32_t at = tab_slide(s, &from);
+    int32_t box_x = tab_x[hd.tab], box_w = tab_w[hd.tab];
+    if (at < 256 && from < tabs) {
+      box_x = tab_x[from] + (box_x - tab_x[from]) * at / 256;
+      box_w = tab_w[from] + (box_w - tab_w[from]) * at / 256;
+    }
+    lv_obj_t* raised = box(screen, box_x, y, box_w, height, c.track, LV_OPA_COVER, 0);
+    if (!raised) return -1;
+    lv_obj_set_scrollable(raised, false);
+    lv_obj_set_style_bg_color(raised, lv_color_mix(lv_color_white(), lv_color_hex(c.track), 26), 0);
+    if (!box(raised, 0, height - px(2), box_w, px(2), c.accent, LV_OPA_COVER, 0)) return -1;
+  }
+  for (size_t n = 0; n < tabs; ++n) {
     const bool current = n == hd.tab, cursor = !current && n == lit && p.focus == p.tabs_slot();
     const char* name = hd.tabs[n] ? hd.tabs[n] : "";
-    const int32_t width = draw::text_width(name, font) + px(16);
-    x -= width;
-    lv_obj_t* part = cursor ? draw::row(c, screen, x, y, width, height, true, false)
-                            : box(screen, x, y, width, height, c.track,
-                                  current ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+    lv_obj_t* part = cursor ? draw::row(c, screen, tab_x[n], y, tab_w[n], height, true, false)
+                            : box(screen, tab_x[n], y, tab_w[n], height, 0, LV_OPA_TRANSP, 0);
     if (!part) return -1;
     lv_obj_set_scrollable(part, false);
-    if (current) {
-      lv_obj_set_style_bg_color(part, lv_color_mix(lv_color_white(), lv_color_hex(c.track), 26), 0);
-    }
     lv_obj_t* caption = label(part, name, font, current || cursor ? c.foreground : c.muted, px(8),
-                              px(3), width - px(14));
-    if ((!caption && name[0]) ||
-        (current && !box(part, 0, height - px(2), width, px(2), c.accent, LV_OPA_COVER, 0))) {
-      return -1;
-    }
-    if (!current) s.target(area(x, y, width, height), Hit::kTab, n);
+                              px(3), tab_w[n] - px(14));
+    if (!caption && name[0]) return -1;
+    if (!current) s.target(area(tab_x[n], y, tab_w[n], height), Hit::kTab, n);
   }
   if (tabs) {
     lv_obj_t* frame = box(screen, x, y, tabs_right - x, height, 0, LV_OPA_TRANSP, 0);

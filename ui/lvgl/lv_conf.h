@@ -30,13 +30,15 @@
 #define LV_BUILD_DEMOS 0
 
 /* Software rendering: rounded corners, arcs, anti-aliased lines; into
- * XRGB8888 and ARGB8888, from those, A8 masks and 1-bit images. */
+ * XRGB8888 and ARGB8888, from those, A8 masks and 1-bit images. RGB888 is
+ * what LVGL draws a gradient from: without it a bar's fill is missing on a
+ * transparent surface. */
 #define LV_USE_DRAW_SW 1
 #define LV_DRAW_SW_COMPLEX 1
 #define LV_DRAW_SW_SUPPORT_RGB565 0
 #define LV_DRAW_SW_SUPPORT_RGB565_SWAPPED 0
 #define LV_DRAW_SW_SUPPORT_RGB565A8 0
-#define LV_DRAW_SW_SUPPORT_RGB888 0
+#define LV_DRAW_SW_SUPPORT_RGB888 1
 #define LV_DRAW_SW_SUPPORT_XRGB8888 1
 #define LV_DRAW_SW_SUPPORT_ARGB8888 1
 #define LV_DRAW_SW_SUPPORT_ARGB8888_PREMULTIPLIED 0

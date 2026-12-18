@@ -36,7 +36,8 @@ enum ItemFlag {
 };
 
 /* A row of a list or a tile of a grid. A tile shows `icon` (an
- * lv_image_dsc_t, ARGB8888) or the text's first letter, and the text under
+ * lv_image_dsc_t, ARGB8888, best at 48 pixels times the density: any size
+ * is centred in that square) or the text's first letter, and the text under
  * it; a row shows the text, `detail` at the page's detail column and `value`
  * at its right end. */
 struct Item {

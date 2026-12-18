@@ -31,6 +31,8 @@ inline int32_t px(int32_t units) {
 Palette scaled(const Palette& palette);
 
 static const int32_t kMargin = 16, kBarHeight = 8;
+/* A dialog comes up kDialogRise into place, inside a dark frame kSoftEdge wide. */
+static const int32_t kDialogRise = 12, kSoftEdge = 4;
 
 /* An object without LVGL's styles: `color` at `opa` (nothing when
  * LV_OPA_TRANSP), corners of `radius`. */
@@ -48,12 +50,21 @@ int32_t text_width(const char* text, const lv_font_t* font);
 int32_t corner(const Palette& c, int32_t height);
 /* Where a row's text starts: past the cursor's edge, or a pill's round end. */
 int32_t inset(const Palette& c);
-/* A progress bar `width` wide: the track, filled to `progress` (0-100). */
+/* A progress bar `width` wide: the track, filled to `progress` (0-100), or
+ * to `permille` (0-1000: a bar on its way); the fill deepens towards its
+ * start and ends on a light cap. */
 int bar(const Palette& c, lv_obj_t* parent, int32_t x, int32_t y, int32_t width, int progress);
+int bar_to(const Palette& c, lv_obj_t* parent, int32_t x, int32_t y, int32_t width,
+           int32_t permille);
 /* A row's body, w x h at (x, y): a dark tile or nothing, or with `focus` the
  * theme's cursor (its fill fading, its bright edge and underline). */
 lv_obj_t* row(const Palette& c, lv_obj_t* parent, int32_t x, int32_t y, int32_t w, int32_t h,
               bool focus, bool action);
+/* Room kept at a row's right end for the focused row's mark, so that a
+ * value there does not move when the row takes the focus. */
+int32_t mark_room(const Palette& c);
+/* A running application's sign, `w` x `h`: light on the cursor, else green. */
+lv_obj_t* live_mark(lv_obj_t* parent, int32_t x, int32_t y, int32_t w, int32_t h, bool focus);
 /* A running application's body (green), or one being moved (orange). */
 lv_obj_t* active_row(const Palette& c, lv_obj_t* parent, int32_t x, int32_t y, int32_t w,
                      int32_t h, bool focus, bool moving);
@@ -74,15 +85,21 @@ int mark(const Palette& c, lv_obj_t* line, lv_obj_t* body, int32_t w, int32_t h)
 /* A spinner `size` wide centred on (cx, cy): a ring in the track's colour
  * with an arc of the accent's turned to `angle` degrees. */
 int spinner(const Palette& c, lv_obj_t* parent, int32_t cx, int32_t cy, int32_t size, int angle);
-/* A dialog over a `width` x `height` screen, the screen dimmed under it.
- * `panel` and `items` (kDialogItems of them; may be NULL) receive where the
- * box and its answers are, for touches. */
+/* A dialog over a `width` x `height` screen, the screen dimmed under it: as
+ * high as its text needs, at most `d.lines` lines. `panel` and `items`
+ * (kDialogItems of them; may be NULL) receive where the box and its answers
+ * are, for touches; `bar` where its bar is. `permille` >= 0 fills the bar
+ * instead of `d.progress`; `rise` (0..256) is how far the box is on its way
+ * up into place. */
 int dialog(const Palette& c, lv_obj_t* screen, const Dialog& d, const lv_font_t* title_font,
            const lv_font_t* line_font, const lv_font_t* item_font, int32_t width, int32_t height,
-           lv_area_t* panel = NULL, lv_area_t* items = NULL);
-/* A notice near the bottom of the screen, over everything. */
+           lv_area_t* panel = NULL, lv_area_t* items = NULL, lv_area_t* bar = NULL,
+           int32_t permille = -1, int32_t rise = 256);
+/* A notice near the bottom of the screen, over everything; `shown` (0..256)
+ * of it: it comes up into place and fades. `area` receives all it may cover
+ * on its way. */
 int toast(const Palette& c, lv_obj_t* screen, const char* text, const lv_font_t* font,
-          int32_t width, int32_t height);
+          int32_t width, int32_t height, int32_t shown = 256, lv_area_t* area = NULL);
 /* A small box at the top right: a frame rate. */
 int badge(const Palette& c, lv_obj_t* screen, const char* text, const lv_font_t* font,
           int32_t width);

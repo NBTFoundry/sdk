@@ -114,7 +114,7 @@ uint32_t dialog_key(const Page& p) {
   const Dialog& d = *p.dialog;
   uint32_t h = hash_text(hash_text(kSeed, d.title), d.text);
   h = hash_value(h, d.lines);
-  h = hash_value(h, d.progress);
+  h = hash_value(h, static_cast<unsigned char>(d.progress >= 0));  // how far: the bar's own part
   h = hash_value(h, d.spinner);
   h = hash_value(h, d.spinner ? d.spin_angle : 0);
   h = hash_value(h, d.item_count);
@@ -147,6 +147,8 @@ void invalidate(lv_obj_t* screen, const Drawn& last, const Drawn& next, bool who
   redraw_region(screen, last.hint, next.hint);
   redraw_region(screen, last.custom, next.custom);
   redraw_region(screen, last.dialog, next.dialog);
+  redraw_region(screen, last.dialog_bar, next.dialog_bar);
+  redraw_region(screen, last.cursor, next.cursor);
   redraw_region(screen, last.toast, next.toast);
   redraw_region(screen, last.badge, next.badge);
   if (last.rows != next.rows || last.first != next.first || last.scroll != next.scroll ||

@@ -33,7 +33,9 @@ struct Drawn {
   uint32_t page;    // all that the page shows: the same, nothing is built again
   uint32_t layout;  // what moves things or reaches across the frame
   Region header, lines, bar, hint, dialog, toast, badge, custom;
-  lv_area_t list;  // the list's box: its rows and scroll bar, or the grid
+  Region dialog_bar;  // the dialog's bar alone: it fills without the dialog drawn again
+  Region cursor;      // the list's or the grid's cursor, where it is on its way
+  lv_area_t list;     // the list's box: its rows and scroll bar, or the grid
   int32_t scroll;
   size_t first, rows;  // items first .. first + rows - 1 are in sight
   Region row[kSightMax];
@@ -62,6 +64,38 @@ uint32_t item_key(const Page& p, const Item& item, size_t index);
 /* Invalidates on `screen` what differs from `last` to `next`: all of it when
  * `whole`, `last` is not valid or the layout changed. */
 void invalidate(lv_obj_t* screen, const Drawn& last, const Drawn& next, bool whole);
+
+/* A number on its way to another (a bar filling): `at` is where it is. */
+struct Glide {
+  bool set;
+  int32_t from, to, at;
+  uint64_t start;
+};
+
+/* What moves by itself (ui/motion.cpp): animate() sets it for the page that
+ * render() draws next. Fractions are 0..256. */
+struct Motion {
+  bool live;      // animate() ran since the last render()
+  bool seen;      // `page` and `focus` are those of the last animate()
+  uint32_t page;  // the page: its title, kind of list and item count
+  size_t focus;
+  bool cursor_moving;
+  uint64_t cursor_ms;  // when the focus moved
+  int32_t cursor;      // how far the cursor is on its way to the focus
+  bool from_set;       // where it was drawn when the focus moved, and in which list
+  lv_area_t from;
+  uint32_t from_space;
+  Glide progress, step, dialog_progress;  // per mille
+  bool dialog;                            // a dialog was shown
+  bool rising;                            // ...and is on its way up, since `dialog_ms`
+  uint64_t dialog_ms;
+  int32_t rise;              // how far
+  char toast[kTextMax + 1];  // the notice shown: kept while it leaves
+  bool toast_leaving;
+  uint64_t toast_ms;  // when it came, or began to leave
+  int32_t toast_at;   // how much of it shows
+  unsigned dots;      // after a busy title: 1 to 3
+};
 
 /* A touch target of the last frame. */
 struct Target {
@@ -95,6 +129,13 @@ struct PageRenderer::State {
   size_t target_count;
   lv_area_t dialog_panel;
   bool dialog_shown;
+  // What moves, and whether this frame shows it on its way (else: arrived).
+  page::Motion m;
+  bool moving;
+  // Where the cursor was drawn last, in its list's own coordinates (`space`).
+  lv_area_t cursor_drawn;
+  uint32_t cursor_space;
+  bool cursor_valid;
   // A Custom's own touches, in its box.
   int (*custom_hit)(void* context, int x, int y);
   void* custom_context;
@@ -117,6 +158,24 @@ int32_t link_width(Link link);
 int link_icon(const Palette& c, lv_obj_t* parent, Link link, int32_t x, int32_t y, int32_t height);
 /* The digest of the items in sight last time, for the page's digest. */
 uint32_t sight_key(const PageRenderer::State& s, uint32_t h);
+
+/* What this frame shows of what moves (ui/motion.cpp): arrived, unless
+ * animate() ran for it. */
+int32_t cursor_at(const PageRenderer::State& s);  // 0..256 of the cursor's way
+int32_t rise_at(const PageRenderer::State& s);    // 0..256 of the dialog's
+int32_t permille(const PageRenderer::State& s, const Glide& g, int progress);
+const char* toast_text(const PageRenderer::State& s);  // NULL: none
+int32_t toast_at(const PageRenderer::State& s);        // 0..256 of it shows
+unsigned busy_dots(const PageRenderer::State& s);      // 0: not busy
+uint32_t motion_key(const PageRenderer::State& s);
+/* The cursor of a list or grid `space`, bound for `to` (the list's own
+ * coordinates): where it is drawn this frame, and how opaque (it slides from
+ * where it was when that is near, else it appears). Notes where for the next
+ * move. */
+lv_area_t cursor_place(PageRenderer::State& s, uint32_t space, const lv_area_t& to, int32_t reach,
+                       lv_opa_t* opa);
+/* No cursor in this frame. */
+void cursor_gone(PageRenderer::State& s);
 
 }  // namespace page
 }  // namespace ui

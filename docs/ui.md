@@ -114,11 +114,34 @@ Theme setting (or the car's make, "auto") and passes `NBT_THEME`;
 `Lifecycle::theme()` reads it and `Window` shows it, so every application
 looks like the manager. `palette()` gives a theme's colours and shapes.
 
+## Motion
+
+What a page does by itself (`motion.hpp`, `ui/motion.cpp`), with no state in
+the application: it still fills its `Page` each frame and `Window` does the
+rest.
+
+| Moves | How |
+| --- | --- |
+| The cursor | slides to the next row or tile in sight (140 ms); a jump further off fades in |
+| `progress`, `step_progress`, a dialog's | fills towards the value; a new bar or a lower value is shown at once |
+| A dialog | rises as the page dims in one step (160 ms); it answers touches at its place from the first frame |
+| `toast` | comes up, then fades once the application clears it |
+| `busy` | one to three dots, in turn |
+| A focused tile's long name | scrolls to and fro |
+
+- Each draws its own small region: the rows the cursor crosses, a bar, the
+  title row.
+- At rest a page is the very picture of one that never moved: a health check
+  and the gallery run with `set_motion(false)`, the same digests at any time.
+- A caller without `Window` (NBT Manager): `PageRenderer::animate(page, now)`
+  before `render()`, then `due_ms(now)` says when to draw again (0: it
+  rests) and `motion_key()` whether anything moved.
+
 ## Drawing
 
 `draw.hpp` holds the pieces pages are made of (boxes, labels, bars, the
 cursor, rules, the backdrop, a spinner, a dialog) for a `Custom` or a screen
-of the application's own. Sizes are at density 1; `px()` scales them (2 on a
+of the application's own, opaque or transparent. Sizes are at density 1; `px()` scales them (2 on a
 car's panel).
 
 A screen that changes every frame (live gauges) keeps its own LVGL objects

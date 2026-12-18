@@ -91,9 +91,15 @@ int title_row(PageRenderer::State& s, lv_obj_t* screen, int32_t right, int32_t t
   }
   label(screen, p.title, title_font, c.foreground, title_x, top,
         title_right - title_x - (p.busy ? px(40) : 0));
-  if (p.busy) label(screen, "...", title_font, c.muted, title_right - px(32), top, px(32));
+  if (p.busy) {  // one after the other while it moves, all three at rest
+    const unsigned dots = page::busy_dots(s);
+    label(screen,
+          dots == 1   ? "."
+          : dots == 2 ? ".."
+                      : "...",
+          title_font, c.muted, title_right - px(32), top, px(32));
+  }
   s.next.header.area = area(title_x, top, right - title_x, lv_font_get_line_height(title_font));
-  s.next.header.key = page::header_key(p);
   return 0;
 }
 
@@ -139,11 +145,12 @@ int32_t bars(PageRenderer::State& s, lv_obj_t* screen, int32_t right, int32_t y)
   int32_t bar_bottom = bar_top + px(draw::kBarHeight);
   y += px(draw::kBarHeight) + px(6);
   const int32_t step_y = y + px(6);
-  if (draw::bar(s.colors, screen, margin, bar_top, right - margin, p.progress) ||
+  if (draw::bar_to(s.colors, screen, margin, bar_top, right - margin,
+                   page::permille(s, s.m.progress, p.progress)) ||
       (p.step_label && (!label(screen, p.step_label, s.fonts.line, s.colors.muted, margin, step_y,
                                right - margin) ||
-                        draw::bar(s.colors, screen, margin, step_y + line_h, right - margin,
-                                  p.step_progress)))) {
+                        draw::bar_to(s.colors, screen, margin, step_y + line_h, right - margin,
+                                     page::permille(s, s.m.step, p.step_progress))))) {
     return -1;
   }
   if (p.step_label) {
@@ -197,16 +204,27 @@ int body(PageRenderer::State& s, lv_obj_t* screen, int32_t width, int32_t height
                              : page::list(s, screen, right, y, list_bottom);
 }
 
+/* `a` and `more` around it, within the frame. */
+lv_area_t grown(const lv_area_t& a, int32_t more, int32_t below, int32_t width, int32_t height) {
+  lv_area_t g = a;
+  g.x1 = a.x1 > more ? a.x1 - more : 0;
+  g.y1 = a.y1 > more ? a.y1 - more : 0;
+  g.x2 = a.x2 + more < width ? a.x2 + more : width - 1;
+  g.y2 = a.y2 + more + below < height ? a.y2 + more + below : height - 1;
+  return g;
+}
+
 /* Over the page: the dialog, its answers the only touch targets. */
 int over(PageRenderer::State& s, lv_obj_t* screen, int32_t width, int32_t height) {
   const Page& p = *s.p;
   const Palette& c = s.colors;
-  const int32_t margin = px(draw::kMargin);
   if (p.dialog) {
-    lv_area_t panel = none(), items[kDialogItems];
+    lv_area_t panel = none(), bar = none(), items[kDialogItems];
     for (size_t i = 0; i < kDialogItems; ++i) items[i] = none();
     if (draw::dialog(c, screen, *p.dialog, s.fonts.title, s.fonts.line, s.fonts.item, width, height,
-                     &panel, items)) {
+                     &panel, items, &bar,
+                     page::permille(s, s.m.dialog_progress, p.dialog->progress),
+                     page::rise_at(s))) {
       return -1;
     }
     s.target_count = 0;
@@ -215,12 +233,15 @@ int over(PageRenderer::State& s, lv_obj_t* screen, int32_t width, int32_t height
     }
     s.dialog_shown = true;
     s.dialog_panel = panel;
-    s.next.dialog.area = panel;
+    // With its dark frame, and its way up into place.
+    s.next.dialog.area = grown(panel, px(draw::kSoftEdge), px(draw::kDialogRise), width, height);
+    s.next.dialog_bar.area = bar;
   }
-  if (p.toast && p.toast[0]) {
-    if (draw::toast(c, screen, p.toast, s.fonts.line, width, height)) return -1;
-    const int32_t h = lv_font_get_line_height(s.fonts.line) + px(12);
-    s.next.toast.area = area(margin, height - h - margin, width - 2 * margin, h);
+  if (page::toast_text(s)) {
+    if (draw::toast(c, screen, page::toast_text(s), s.fonts.line, width, height, page::toast_at(s),
+                    &s.next.toast.area)) {
+      return -1;
+    }
   }
   if (p.badge && p.badge[0]) {
     if (draw::badge(c, screen, p.badge, s.fonts.line, width)) return -1;
@@ -298,36 +319,12 @@ size_t PageRenderer::floating(Area* out) const {
   return n;
 }
 
-bool PageRenderer::animating() const {
-  return s_->name_overflows && s_->focus_name != 0;
-}
-
-void PageRenderer::animate(Page& p, uint64_t now) {
-  State& s = *s_;
-  if (p.list != kListGrid || p.focus >= p.item_count() || p.dialog) {
-    s.focus_name = 0;
-    p.name_tick = 0;
-    return;
-  }
-  Item item = Item();
-  p.items->get(p.focus, item);
-  const uint32_t name = page::hash_value(page::hash_text(page::kSeed, item.text), p.focus);
-  if (name != s.focus_name) {
-    s.focus_name = name;
-    s.focus_ms = now;
-    p.name_tick = 0;
-  } else if (s.name_overflows && now >= s.focus_ms) {
-    const unsigned step = static_cast<unsigned>(((now - s.focus_ms) / 60) % 100);
-    p.name_tick = step <= 14 || step >= 95 ? 0
-                  : step <= 54             ? step - 14
-                  : step <= 74             ? 40
-                                           : (95 - step) * 40 / 21;
-  }
-}
-
 bool PageRenderer::render(const Page& p, Frame& frame, Area* changed) {
   State& s = *s_;
   if (changed) *changed = Area();
+  // On its way only when animate() ran for this page; else everything arrived.
+  s.moving = s.m.live;
+  s.m.live = false;
   if (!frame.valid() || frame.width > kMaxSide || frame.height > kMaxSide) return false;
   bool rebound = false;
   lv_display_t* display = surface_.bind(frame, p.backdrop != kBackdropPage, &rebound);
@@ -345,12 +342,19 @@ bool PageRenderer::render(const Page& p, Frame& frame, Area* changed) {
   next = page::Drawn();
   next.valid = true;
   next.layout = page::layout_key(p, frame, s.fonts, theme, qr_scale);
-  next.header.key = page::header_key(p);
+  next.header.key = page::hash_value(page::header_key(p), page::busy_dots(s));
   next.lines.key = page::lines_key(p);
-  next.bar.key = page::bar_key(p);
+  const int32_t bars_at[] = {page::permille(s, s.m.progress, p.progress),
+                             page::permille(s, s.m.step, p.step_progress)};
+  next.bar.key = page::hash_value(page::bar_key(p), bars_at);
   next.hint.key = page::hash_text(page::kSeed, p.hint);
-  next.dialog.key = page::dialog_key(p);
-  next.toast.key = page::hash_text(page::kSeed, p.toast);
+  next.dialog.key = page::hash_value(page::dialog_key(p), page::rise_at(s));
+  next.dialog_bar.key =
+      p.dialog ? page::hash_value(page::kSeed,
+                                  page::permille(s, s.m.dialog_progress, p.dialog->progress))
+               : page::kSeed;
+  next.toast.key =
+      page::hash_value(page::hash_text(page::kSeed, page::toast_text(s)), page::toast_at(s));
   next.badge.key = page::hash_text(page::kSeed, p.badge);
   next.custom.key = p.custom ? p.custom->key : page::kSeed;
   const uint32_t keys[] = {next.header.key, next.lines.key,  next.bar.key,
@@ -359,10 +363,14 @@ bool PageRenderer::render(const Page& p, Frame& frame, Area* changed) {
   uint32_t digest = page::hash_value(next.layout, p.focus);
   digest = page::hash_value(digest, keys);
   digest = page::hash_value(digest, p.name_tick);
+  digest = page::hash_value(digest, page::motion_key(s));
+  digest = page::hash_value(digest, next.dialog_bar.key);
   next.page = page::sight_key(s, digest);
   if (!s.forget && !rebound && s.last.valid && s.last.page == next.page) return true;
   next.header.area = next.lines.area = next.bar.area = next.hint.area = none();
   next.dialog.area = next.toast.area = next.badge.area = next.custom.area = none();
+  next.dialog_bar.area = next.cursor.area = none();
+  next.cursor.key = page::kSeed;
   next.list = none();
   s.target_count = 0;
   s.dialog_shown = false;
@@ -372,6 +380,7 @@ bool PageRenderer::render(const Page& p, Frame& frame, Area* changed) {
   s.custom_area = none();
   s.name_overflows = false;
   s.rows_in_sight = 0;
+  page::cursor_gone(s);
   lv_obj_t* screen = lv_display_get_screen_active(display);
   const Palette& c = s.colors;
   const int32_t width = static_cast<int32_t>(frame.width);

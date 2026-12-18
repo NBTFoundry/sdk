@@ -9,6 +9,7 @@
 
 #include "nbt/app/log.hpp"
 #include "nbt/ui/fonts.hpp"
+#include "nbt/ui/motion.hpp"
 #include "nbt/ui/theme.hpp"
 
 namespace nbt {
@@ -17,7 +18,7 @@ namespace {
 
 const int kPanelWidth = 1280, kPanelHeight = 480;
 const uint64_t kReportUs = 10000000u;
-const unsigned kSpinnerMs = 33, kNameMs = 60;
+const unsigned kSpinnerMs = 33;
 
 uint64_t now_us() {
   timespec ts;
@@ -115,6 +116,7 @@ bool Window::open(app::Lifecycle& lifecycle, const WindowConfig& config) {
   int width = config.width > 0 ? config.width : kPanelWidth;
   int height = config.height > 0 ? config.height : kPanelHeight;
   window_ = lifecycle.is_user_mode() && !lifecycle.is_check_mode();
+  if (!window_) set_motion(false);  // a health check: pages at rest, the same digests at any time
   if (window_) {
     const app::VideoConfig video = {config.title ? config.title : "NBT App", width, height};
     if (!video_.init(lifecycle.surface_id(), &video)) {
@@ -257,7 +259,8 @@ void Window::wait(unsigned timeout_ms) {
   unsigned timeout = timeout_ms < 1000u ? timeout_ms : 1000u;
   const unsigned due = nav_.due_ms();
   if (due && due < timeout) timeout = due;
-  if (renderer_.animating() && kNameMs < timeout) timeout = kNameMs;
+  const unsigned moving = renderer_.due_ms(now_);
+  if (moving && moving < timeout) timeout = moving;
   if (spinning_ && kSpinnerMs < timeout) timeout = kSpinnerMs;
   if (lifecycle_ && lifecycle_->stopping()) timeout = 0;
   pollfd fds[4];

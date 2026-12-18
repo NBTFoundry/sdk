@@ -15,6 +15,7 @@
 #include "nbt/app/video.hpp"
 #include "nbt/ui/draw.hpp"
 #include "nbt/ui/kit_text.hpp"
+#include "nbt/ui/motion.hpp"
 #include "nbt/ui/nav.hpp"
 #include "nbt/ui/phone.hpp"
 #include "nbt/ui/qr.hpp"
@@ -163,7 +164,15 @@ void test_redraw() {
   CHECK(changed.width == 1440);  // a dialog dims everything
   d.focus = 1;
   CHECK(r.render(p, frame, &changed));
-  CHECK(!changed.empty() && changed.width < 1000 && changed.height < 300);
+  CHECK(!changed.empty() && changed.width < 1000 && changed.height < 360);  // with its frame
+  // Its bar filling: the bar only.
+  d.progress = 10;
+  CHECK(r.render(p, frame, &changed));
+  d.progress = 60;
+  CHECK(r.render(p, frame, &changed));
+  CHECK(!changed.empty() && changed.width < 900 && changed.height < 40);
+  d.progress = -1;
+  CHECK(r.render(p, frame, &changed));
   // The status text: the title row only.
   p.dialog = NULL;
   CHECK(r.render(p, frame, &changed));
@@ -190,6 +199,178 @@ void test_redraw() {
   p.theme = kThemeMini;
   CHECK(r.render(p, frame, &changed));
   CHECK(changed.width == 1440 && changed.height == 540);
+  ++g_suites;
+}
+
+/* The page at rest: what a renderer that never moved anything draws. */
+uint32_t at_rest(const Page& p, size_t width, size_t height) {
+  TestFrame frame(width, height);
+  PageRenderer r;
+  CHECK(r.render(p, frame, NULL));
+  return frame.digest();
+}
+
+// A bar on a transparent surface (an overlay page, NBT Manager's volume bar)
+// has its fill as on an opaque one: LVGL draws the gradient from RGB888.
+void test_bar_on_alpha() {
+  TestFrame frame(200, 20);
+  Surface surface;
+  bool rebound = false;
+  CHECK(surface.bind(frame, true, &rebound));
+  const Palette& c = palette(kThemeBmw);
+  CHECK(draw::bar_to(c, surface.screen(), 0, 4, 200, 800) == 0);
+  lv_obj_invalidate(surface.screen());
+  surface.refresh(NULL);
+  size_t accent = 0;
+  for (size_t y = 0; y < frame.height; ++y) {
+    for (size_t x = 0; x < frame.width; ++x) {
+      uint32_t pixel;
+      memcpy(&pixel, frame.pixels + y * frame.stride + x * 4, 4);
+      accent += pixel == (0xff000000u | c.accent);
+    }
+  }
+  CHECK(accent > 100);
+  surface.release();
+}
+
+// What moves by itself: on its way while animate() says so, drawn part by
+// part, and at the end the very picture of a page that never moved.
+void test_motion() {
+  test_bar_on_alpha();
+  set_language(kEnglish);
+  set_motion(true);
+  TestFrame frame(1440, 540);
+  PageRenderer r;
+  ItemList<8> menu;
+  for (int i = 0; i < 6; ++i) {
+    char name[16];
+    snprintf(name, sizeof(name), "Row %d", i);
+    menu.add(name, kItemEntry, "1");
+  }
+  Page p;
+  p.title = "Test";
+  p.items = &menu;
+  Area changed;
+  uint64_t now = 5000;
+  r.animate(p, now);
+  CHECK(r.render(p, frame, &changed) && !r.animating());
+  CHECK(frame.digest() == at_rest(p, 1440, 540));  // a first page: nothing on its way
+  const uint32_t still = r.motion_key();
+  // The cursor slides a row down: a few rows drawn per frame, then at rest.
+  p.focus = 1;
+  r.animate(p, now += 16);
+  CHECK(r.animating() && r.due_ms(now) > 0 && r.due_ms(now) <= 33 && r.motion_key() != still);
+  CHECK(r.render(p, frame, &changed));
+  CHECK(!changed.empty() && changed.y > 60 &&
+        changed.height <= static_cast<size_t>(3 * r.row_height()));
+  const uint32_t rested = at_rest(p, 1440, 540);
+  CHECK(frame.digest() != rested);
+  r.animate(p, now += 48);
+  CHECK(r.render(p, frame, &changed) && !changed.empty());
+  CHECK(changed.height <= static_cast<size_t>(3 * r.row_height()));
+  // Turned on before it arrived: on from where it is, no trace left behind.
+  p.focus = 2;
+  r.animate(p, now += 16);
+  CHECK(r.render(p, frame, &changed) && r.animating());
+  r.animate(p, now += 400);
+  CHECK(r.render(p, frame, &changed) && !r.animating());
+  CHECK(frame.digest() == at_rest(p, 1440, 540));
+  r.animate(p, now += 16);
+  CHECK(r.render(p, frame, &changed) && changed.empty());
+  // Far (the last row): it appears there instead, and ends the same.
+  p.focus = 5;
+  r.animate(p, now += 16);
+  CHECK(r.render(p, frame, &changed) && r.animating());
+  r.animate(p, now += 400);
+  CHECK(r.render(p, frame, &changed) && frame.digest() == at_rest(p, 1440, 540));
+  // A grid: from tile to tile.
+  p.list = kListGrid;
+  p.focus = 0;
+  r.animate(p, now += 16);
+  CHECK(r.render(p, frame, &changed) && !r.animating());  // another page: at once
+  p.focus = 1;
+  r.animate(p, now += 16);
+  CHECK(r.render(p, frame, &changed) && r.animating() && frame.digest() != at_rest(p, 1440, 540));
+  CHECK(changed.width < 1440 && changed.y > 60);
+  r.animate(p, now += 400);
+  CHECK(r.render(p, frame, &changed) && frame.digest() == at_rest(p, 1440, 540));
+  p.list = kListRows;
+  p.focus = 0;
+  r.animate(p, now += 16);
+  CHECK(r.render(p, frame, &changed));
+  // A bar fills on: its strip only; back or new, at once.
+  p.progress = 10;
+  r.animate(p, now += 16);
+  CHECK(r.render(p, frame, &changed) && !r.animating());
+  p.progress = 60;
+  r.animate(p, now += 16);
+  CHECK(r.render(p, frame, &changed) && r.animating());
+  CHECK(!changed.empty() && changed.height < 40 && frame.digest() != at_rest(p, 1440, 540));
+  r.animate(p, now += 600);
+  CHECK(r.render(p, frame, &changed) && !r.animating() && frame.digest() == at_rest(p, 1440, 540));
+  p.progress = 20;
+  r.animate(p, now += 16);
+  CHECK(r.render(p, frame, &changed) && !r.animating() && frame.digest() == at_rest(p, 1440, 540));
+  p.progress = -1;
+  r.animate(p, now += 16);
+  CHECK(r.render(p, frame, &changed));
+  // A dialog rises into place; its answers are where it ends up from the start.
+  Dialog d;
+  d.title = "Quit?";
+  d.items[0] = "Yes";
+  d.item_count = 1;
+  p.dialog = &d;
+  r.animate(p, now += 16);
+  CHECK(r.render(p, frame, &changed) && r.animating());
+  CHECK(frame.digest() != at_rest(p, 1440, 540));
+  const int answer = find_y(r, 720, 540, Hit::kDialogItem, 0);
+  CHECK(answer > 0);
+  r.animate(p, now += 16);
+  CHECK(r.render(p, frame, &changed) && !changed.empty() && changed.width < 1000);
+  r.animate(p, now += 400);
+  CHECK(r.render(p, frame, &changed) && !r.animating() && frame.digest() == at_rest(p, 1440, 540));
+  CHECK(find_y(r, 720, 540, Hit::kDialogItem, 0) == answer);
+  p.dialog = NULL;
+  r.animate(p, now += 16);
+  CHECK(r.render(p, frame, &changed) && frame.digest() == at_rest(p, 1440, 540));
+  // A notice comes, stays, and fades after the page dropped it.
+  p.toast = "Saved";
+  r.animate(p, now += 16);
+  CHECK(r.render(p, frame, &changed) && r.animating());
+  CHECK(!changed.empty() && changed.width < 700 && changed.y > 270);
+  r.animate(p, now += 400);
+  CHECK(r.render(p, frame, &changed) && !r.animating() && frame.digest() == at_rest(p, 1440, 540));
+  const uint32_t with_notice = frame.digest();
+  p.toast = NULL;
+  r.animate(p, now += 16);
+  CHECK(r.render(p, frame, &changed) && r.animating());
+  r.animate(p, now += 48);
+  CHECK(r.render(p, frame, &changed) && r.animating() && !changed.empty());
+  CHECK(frame.digest() != with_notice && frame.digest() != at_rest(p, 1440, 540));  // fading
+  r.animate(p, now += 400);
+  CHECK(r.render(p, frame, &changed) && !r.animating() && frame.digest() == at_rest(p, 1440, 540));
+  // A busy title's dots run: the title row only, a few times a second.
+  p.busy = true;
+  now = 8400;  // the first dot
+  r.animate(p, now);
+  CHECK(r.render(p, frame, &changed));
+  CHECK(r.due_ms(now) > 33 && r.due_ms(now) <= 400);
+  const uint32_t one_dot = frame.digest();
+  r.animate(p, now += 400);
+  CHECK(r.render(p, frame, &changed) && !changed.empty() && changed.y < 60 && changed.height < 80);
+  CHECK(frame.digest() != one_dot);
+  r.animate(p, now += 400);
+  CHECK(r.render(p, frame, &changed) && frame.digest() == at_rest(p, 1440, 540));  // all three
+  p.busy = false;
+  // Off: everything where it ends up, at once.
+  set_motion(false);
+  p.focus = 3;
+  p.toast = "Saved";
+  r.animate(p, now += 16);
+  CHECK(r.render(p, frame, &changed) && !r.animating() && frame.digest() == at_rest(p, 1440, 540));
+  set_motion(true);
+  // Every pixel opaque on a page of its own: the car reads the fourth byte.
+  for (size_t i = 3; i < frame.stride * frame.height; i += 4) CHECK(frame.pixels[i] == 0xff);
   ++g_suites;
 }
 
@@ -796,6 +977,7 @@ int main() {
   test_text();
   test_theme();
   test_redraw();
+  test_motion();
   test_floating();
   test_sight();
   test_hits();

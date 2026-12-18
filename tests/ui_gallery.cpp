@@ -12,6 +12,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "nbt/ui/motion.hpp"
 #include "ui_pages.hpp"
 
 using namespace nbt::ui;
@@ -70,6 +71,7 @@ int main(int argc, char** argv) {
   }
   Gallery g;
   int failures = 0;
+  set_motion(false);  // every picture at rest
   const Size all_sizes[] = {{800, 480}, {1280, 480}, {1440, 540}};
   for (size_t si = 0; si < sizeof(all_sizes) / sizeof(all_sizes[0]); ++si) {
     const Size size = all_sizes[si];

@@ -64,12 +64,20 @@ class PageRenderer {
    * (for page-wise moves and a touch drag's step). */
   int row_height() const;
   size_t rows_in_sight() const;
-  /* A grid's focused tile with a name too long for it scrolls the name to
-   * and fro: sets `page.name_tick` for `now_ms`. Call before render(). */
+  /* What the page does by itself at `now_ms` (nbt/ui/motion.hpp: the cursor
+   * on its way, a bar filling, a dialog rising, a notice coming and going,
+   * a busy title's dots; a grid's focused tile with a name too long for it
+   * scrolls the name: sets `page.name_tick`). Call before render(); a page
+   * drawn without it shows everything arrived. */
   void animate(Page& page, uint64_t now_ms);
-  /* Whether the last page moves by itself (a long name scrolling): drawn
-   * again in a while without input. */
+  /* Whether the last page moves by itself: drawn again without input, in
+   * due_ms() milliseconds (0: it rests). */
   bool animating() const;
+  unsigned due_ms(uint64_t now_ms) const;
+  /* A digest of how far everything that moves is: changes when the page
+   * animate() saw must be drawn again (for a caller that compares what it
+   * shows before drawing: NBT Manager). */
+  uint32_t motion_key() const;
   /* What the last frame shows over a page without backdrop (kBackdropNone):
    * the dialog's, the notice's and the badge's areas, at most 3 in `out`;
    * their count. */

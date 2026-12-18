@@ -69,12 +69,16 @@ application's state each frame:
 | `title`, `status`, `busy` | the title row |
 | `lines`, `aside`, `code`, `hint` | text; large digits (a pairing code); a muted bottom line |
 | `progress`, `step_label`/`step_progress`, `spinner` | bars, a wait |
+| `picture` | a still image over a wait's lines (an application's icon while it starts) |
+| `countdown` | a thin bar under the lines that drains: 0-100 of the time left before the page closes |
+| `hold_ms` | the focused item is held and acts once held that long: a line fills along its cursor |
+| `depth` | how deep in the menus the page is: it slides in from the right when deeper than the one before, from the left when less deep |
 | `art` | a moving picture ("Pictures") |
-| `items`, `focus`, `list` | rows (`kListRows`) or tiles (`kListGrid`); only the rows in sight are made |
+| `items`, `focus`, `list` | rows (`kListRows`) or tiles (`kListGrid`): a row's `value` at its right end, a grid's last row only as many tiles as it has; only the rows in sight are made |
 | `header` | tabs and a gear after the items, as focus slots; right of them `link`, how a phone reaches the car (`kLinkNone`, `kLinkWifi`, `kLinkUsb`; `kLinkHidden` by default) |
 | `dialog` | a question, message or wait over the dimmed page; its `art` a picture left of the text, its `progress` a bar |
 | `toast`, `badge` | a notice, a frame rate |
-| `custom`, `qr` | the application's own drawing, a QR code (`qr.hpp`) |
+| `custom`, `qr` | the application's own drawing; a QR code (`qr.hpp`) in a frame at the right |
 | `backdrop` | `kBackdropPage`, or over the application's picture: `kBackdropDim`, `kBackdropNone` |
 
 `Items` is any list (`count()`, `get()`); `ItemList<N>` keeps a short one.
@@ -134,6 +138,9 @@ rest.
 | `busy` | one to three dots, in turn |
 | A focused tile's long name | scrolls to and fro |
 | A picture (`spinner`, `art`) | plays its frames: round and round, or once |
+| A page of another `depth` | what is under the title comes in from the side (170 ms): from the right when deeper, from the left when less deep; pages of one depth change at once, as a page with a QR code does |
+| `hold_ms` | a line fills along the focused item's cursor over that time, from the frame it is set; gone when cleared |
+| `countdown` | drains to each new value over a second, so a value set once a second glides; a new or higher one shows at once |
 
 - Each draws its own small region: the rows the cursor crosses, a bar, the
   title row.

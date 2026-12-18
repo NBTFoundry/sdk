@@ -16,8 +16,8 @@ namespace ui {
 namespace {
 
 const uint64_t kCursorMs = 140, kRiseMs = 160, kBarMs = 260, kToastInMs = 160, kToastOutMs = 220;
-const uint64_t kDotMs = 400, kNameStepMs = 60;
-const unsigned kFrameMs = 16, kNameMs = 60;
+const uint64_t kDotMs = 400, kNameStepMs = 60, kEnterMs = 170, kDrainMs = 1000;
+const unsigned kFrameMs = 16, kNameMs = 60, kDrainFrameMs = 50, kHoldFrameMs = 33;
 /* A bar at work: a band of light runs along it, then it waits. */
 const uint64_t kSheenRunMs = 1100, kSheenEveryMs = 2600;
 const unsigned kSheenFrameMs = 33;
@@ -58,6 +58,31 @@ void glide(page::Glide& g, int target, bool fresh, uint64_t now) {
     g.start = now;
   }
   g.at = mix(g.from, g.to, ease(since(now, g.start), kBarMs));
+}
+
+/* A countdown: there at once when new or longer again, else draining evenly
+ * to what is left (told about once a second). */
+void drain(page::Glide& g, int target, bool fresh, uint64_t now) {
+  if (target < 0) {
+    g.set = false;
+    return;
+  }
+  const int32_t to = (target > 100 ? 100 : target) * 10;
+  if (!g.set || fresh || to > g.at) {
+    g.set = true;
+    g.from = g.to = g.at = to;
+    g.start = now;
+    return;
+  }
+  if (to != g.to) {
+    g.from = g.at;
+    g.to = to;
+    g.start = now;
+  }
+  const uint64_t gone = since(now, g.start);
+  g.at = gone >= kDrainMs ? g.to
+                          : g.from + (g.to - g.from) * static_cast<int32_t>(gone) /
+                                         static_cast<int32_t>(kDrainMs);
 }
 
 bool gliding(const page::Glide& g) {
@@ -163,6 +188,25 @@ void PageRenderer::animate(Page& p, uint64_t now) {
   }
   m.cursor = m.cursor_moving ? ease(since(now, m.cursor_ms), kCursorMs) : 256;
   if (m.cursor >= 256) m.cursor_moving = false;
+  if (!same && m.seen && p.depth != m.depth && !p.qr) {  // deeper: from the right
+    m.entering = true;
+    m.enter_side = p.depth > m.depth ? 1 : -1;
+    m.enter_ms = now;
+  } else if (!same) {
+    m.entering = false;
+  }
+  m.depth = p.depth;
+  m.enter = m.entering ? ease(since(now, m.enter_ms), kEnterMs) : 256;
+  if (m.enter >= 256) m.entering = false;
+  drain(m.countdown, p.countdown, !same, now);
+  if (p.hold_ms && (!m.holding || !same || p.focus != m.focus)) {
+    m.holding = true;
+    m.hold_ms = now;
+  } else if (!p.hold_ms) {
+    m.holding = false;
+  }
+  const uint64_t held = m.holding ? since(now, m.hold_ms) : 0;
+  m.hold = !m.holding ? 0 : held >= p.hold_ms ? 256 : static_cast<int32_t>(held * 256u / p.hold_ms);
   glide(m.progress, p.progress, !same, now);
   glide(m.step, p.step_label ? p.step_progress : -1, !same, now);
   glide(m.dialog_progress, p.dialog ? p.dialog->progress : -1, !m.dialog, now);
@@ -250,14 +294,20 @@ unsigned PageRenderer::due_ms(uint64_t now) const {
   const State& s = *s_;
   const page::Motion& m = s.m;
   if (m.seen &&
-      (m.cursor_moving || m.rising || m.answer_moving || m.tab_moving || gliding(m.progress) ||
+      (m.cursor_moving || m.rising || m.answer_moving || m.tab_moving || m.entering ||
+       gliding(m.progress) ||
        gliding(m.step) ||
        gliding(m.dialog_progress) || (m.toast[0] && (m.toast_leaving || m.toast_at < 256)))) {
     return kFrameMs;
   }
   unsigned due = 0;
-  if (m.seen && m.dots) due = static_cast<unsigned>(kDotMs - now % kDotMs);
-  if (s.name_overflows && s.focus_name != 0) due = kNameMs;
+  if (m.seen && m.holding && m.hold < 256) return kHoldFrameMs;
+  if (m.seen && gliding(m.countdown)) due = kDrainFrameMs;
+  if (m.seen && m.dots) {
+    const unsigned left = static_cast<unsigned>(kDotMs - now % kDotMs);
+    if (!due || left < due) due = left;
+  }
+  if (s.name_overflows && s.focus_name != 0 && (!due || kNameMs < due)) due = kNameMs;
   if (m.seen && m.art) next_frame(*m.art, m.art_frame, m.art_ms, now, &due);
   for (size_t i = 0; m.seen && i < page::kPlayed; ++i) {
     const page::Playing& playing = m.played[i];
@@ -298,7 +348,10 @@ uint32_t PageRenderer::motion_key() const {
                             m.dialog ? m.answer : 0,
                             m.tab_at,
                             static_cast<int32_t>(m.dialog_art.art ? m.dialog_art.frame : 0),
-                            m.sheen};
+                            m.sheen,
+                            m.entering ? m.enter : 256,
+                            m.countdown.set ? m.countdown.at : -1,
+                            m.hold};
   int32_t played[page::kPlayed], bars[page::kPlayed];
   played_frames(m, true, played);
   for (size_t i = 0; i < page::kPlayed; ++i) bars[i] = m.bars[i].set ? m.bars[i].glide.at : -1;
@@ -363,6 +416,22 @@ void played_end(PageRenderer::State& s) {
   for (size_t i = s.bar_count; i < kPlayed; ++i) s.m.bars[i] = LiveBar();
 }
 
+int32_t enter_at(const PageRenderer::State& s, int* side) {
+  *side = s.m.enter_side;
+  return s.moving && s.m.entering ? s.m.enter : 256;
+}
+
+int32_t countdown_at(const PageRenderer::State& s) {
+  if (s.moving && s.m.countdown.set) return s.m.countdown.at;
+  const int left = s.p->countdown;
+  return (left < 0 ? 0 : left > 100 ? 100 : left) * 10;
+}
+
+int32_t hold_at(const PageRenderer::State& s) {
+  if (!s.p->hold_ms) return 0;
+  return s.moving && s.m.holding ? s.m.hold : 256;
+}
+
 int32_t sheen_at(const PageRenderer::State& s, int32_t permille) {
   return s.moving && permille < 1000 ? s.m.sheen : -1;
 }
@@ -381,7 +450,10 @@ uint32_t motion_key(const PageRenderer::State& s) {
       s.p->dialog ? answer_at(s) : 0,
       s.moving ? s.m.tab_at : 256,
       static_cast<int32_t>(s.moving && s.m.dialog_art.art ? s.m.dialog_art.frame : 0),
-      s.moving ? s.m.sheen : -1};
+      s.moving ? s.m.sheen : -1,
+      s.moving && s.m.entering ? s.m.enter : 256,
+      s.p->countdown >= 0 ? countdown_at(s) : -1,
+      hold_at(s)};
   int32_t played[kPlayed], bars[kPlayed];
   played_frames(s.m, s.moving, played);
   for (size_t i = 0; i < kPlayed; ++i) bars[i] = s.moving && s.m.bars[i].set ? s.m.bars[i].glide.at : -1;

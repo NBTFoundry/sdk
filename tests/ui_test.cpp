@@ -518,6 +518,96 @@ void test_dialog_motion() {
   set_motion(false);
 }
 
+// A page comes in from the side its depth says, a held item's line fills, a
+// countdown drains: each on its way while animate() says so, then at rest.
+void test_page_motion() {
+  set_language(kEnglish);
+  set_motion(true);
+  TestFrame frame(1440, 540);
+  PageRenderer r;
+  ItemList<4> menu;
+  menu.add("One", kItemEntry, NULL);
+  menu.add("Two", kItemEntry, NULL);
+  Page top;
+  top.title = "Top";
+  top.items = &menu;
+  Page deep = top;
+  deep.title = "Deep";
+  deep.depth = 1;
+  Area changed;
+  uint64_t now = 9000;
+  r.animate(top, now);
+  CHECK(r.render(top, frame, &changed) && !r.animating());
+  // One deeper: on its way in from the right, drawn whole; then as if shown at once.
+  r.animate(deep, now += 16);
+  CHECK(r.animating() && r.due_ms(now) > 0 && r.due_ms(now) <= 16);
+  CHECK(r.render(deep, frame, &changed) && changed.width == 1440);
+  CHECK(frame.digest() != at_rest(deep, 1440, 540));
+  r.animate(deep, now += 400);
+  CHECK(r.render(deep, frame, &changed) && !r.animating());
+  CHECK(frame.digest() == at_rest(deep, 1440, 540));
+  // Back: from the left, another picture on the way than the way in.
+  r.animate(top, now += 16);
+  CHECK(r.animating() && r.render(top, frame, &changed));
+  CHECK(frame.digest() != at_rest(top, 1440, 540));
+  r.animate(top, now += 400);
+  CHECK(r.render(top, frame, &changed) && frame.digest() == at_rest(top, 1440, 540));
+  // The same depth, or animations off: at once.
+  Page other = top;
+  other.title = "Other";
+  r.animate(other, now += 16);
+  CHECK(!r.animating() && r.render(other, frame, &changed));
+  set_motion(false);
+  r.animate(deep, now += 16);
+  CHECK(!r.animating() && r.render(deep, frame, &changed));
+  CHECK(frame.digest() == at_rest(deep, 1440, 540));
+  set_motion(true);
+  // Held: a line fills along the cursor, its row alone drawn again.
+  const uint32_t unheld = frame.digest();
+  deep.hold_ms = 1000;
+  r.animate(deep, now += 16);
+  const uint32_t started = r.motion_key();
+  CHECK(r.due_ms(now) > 0 && r.due_ms(now) <= 33);
+  r.animate(deep, now += 500);
+  CHECK(r.motion_key() != started && r.render(deep, frame, &changed) && !changed.empty());
+  CHECK(changed.height <= static_cast<size_t>(2 * r.row_height()));
+  const uint32_t half = frame.digest();
+  CHECK(half != unheld);
+  r.animate(deep, now += 600);
+  CHECK(r.render(deep, frame, &changed) && frame.digest() != half);
+  deep.hold_ms = 0;  // let go: gone
+  r.animate(deep, now += 16);
+  CHECK(r.render(deep, frame, &changed) && frame.digest() == unheld);
+  // A countdown shows at once what it starts with, then glides down to the next.
+  deep.countdown = 100;
+  r.animate(deep, now += 16);
+  CHECK(r.render(deep, frame, &changed) && frame.digest() == at_rest(deep, 1440, 540));
+  deep.countdown = 50;
+  r.animate(deep, now += 16);
+  CHECK(r.animating() && r.due_ms(now) > 0 && r.due_ms(now) <= 50);
+  r.animate(deep, now += 500);
+  CHECK(r.render(deep, frame, &changed) && !changed.empty() && changed.height < 20);
+  CHECK(frame.digest() != at_rest(deep, 1440, 540));
+  r.animate(deep, now += 2000);
+  CHECK(r.render(deep, frame, &changed) && !r.animating());
+  CHECK(frame.digest() == at_rest(deep, 1440, 540));
+  // A grid draws its applications only: no tile where there is none.
+  ItemList<8> six;
+  for (int i = 0; i < 6; ++i) six.add("App", kItemEntry, NULL);
+  Page grid;
+  grid.title = "Grid";
+  grid.items = &six;
+  grid.list = kListGrid;
+  PageRenderer g;
+  CHECK(g.render(grid, frame, NULL));
+  const int row = find_y(g, 100, 540, Hit::kSlot, 5);  // the second row's one tile
+  CHECK(row > 0 && g.hit(1300, row + 20).kind != Hit::kSlot);
+  const unsigned char* beside = frame.pixels + (row + 20) * frame.stride + 1300 * 4;
+  const unsigned char* margin = frame.pixels + (row + 20) * frame.stride + 4 * 4;
+  CHECK(!memcmp(beside, margin, 3));  // the backdrop, right of it
+  ++g_suites;
+}
+
 void test_motion() {
   test_bar_on_alpha();
   test_art();
@@ -1265,6 +1355,7 @@ int main() {
   test_theme();
   test_redraw();
   test_motion();
+  test_page_motion();
   test_floating();
   test_sight();
   test_hits();

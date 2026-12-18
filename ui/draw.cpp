@@ -219,6 +219,12 @@ int32_t mark_room(const Palette& c) {
   return c.look == kLookTiles ? px(10) : 0;  // the chevron
 }
 
+int hold_line(const Palette&, lv_obj_t* body, int32_t w, int32_t h, int32_t at) {
+  const int32_t thick = px(4), length = w * (at > 256 ? 256 : at) / 256;
+  if (at <= 0 || length <= 0) return 0;
+  return box(body, 0, h - thick, length, thick, 0xffffff, LV_OPA_COVER, 0) ? 0 : -1;
+}
+
 lv_obj_t* live_mark(lv_obj_t* parent, int32_t x, int32_t y, int32_t w, int32_t h, bool focus) {
   return box(parent, x, y, w, h, focus ? 0xffffff : kLive, LV_OPA_COVER, h / 2);
 }

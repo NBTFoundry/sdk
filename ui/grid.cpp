@@ -229,10 +229,10 @@ int grid(PageRenderer::State& s, lv_obj_t* screen, int32_t right, int32_t top, i
     if (present) p.items->get(index, item);
     const bool focus = present && index == p.focus;
     const bool moving = focus && (item.flags & kItemPicked), active = item.flags & kItemActive;
-    // An empty place: faint, nothing to choose.
+    if (!present) continue;  // an empty place: nothing there
     lv_obj_t* tile = active || moving ? draw::active_row(c, screen, x, y, w, h, moving, moving)
-                                      : box(screen, x, y, w, h, c.panel,
-                                            present ? LV_OPA_COVER : LV_OPA_40, draw::corner(c, h));
+                                      : box(screen, x, y, w, h, c.panel, LV_OPA_COVER,
+                                            draw::corner(c, h));
     if (!tile) return -1;
     lv_obj_set_scrollable(tile, false);
     if (focus && !moving) {
@@ -247,10 +247,11 @@ int grid(PageRenderer::State& s, lv_obj_t* screen, int32_t right, int32_t top, i
     space = hash_value(space, s.first_row);
     const lv_area_t at = cursor_place(s, space, focused, (w > h ? w : h) + 2 * gap, &opa);
     lv_obj_t* body = draw::row(c, screen, at.x1, at.y1, w, h, true, false);
-    if (!body) return -1;
+    if (!body || draw::hold_line(c, body, w, h, hold_at(s))) return -1;
     lv_obj_set_style_opa(body, opa, 0);
     d.cursor.area = at;
-    d.cursor.key = hash_value(hash_value(hash_value(kSeed, at.x1), at.y1), opa);
+    d.cursor.key =
+        hash_value(hash_value(hash_value(hash_value(kSeed, at.x1), at.y1), opa), hold_at(s));
   } else {
     cursor_gone(s);
   }

@@ -77,6 +77,9 @@ lv_obj_t* row(const Palette& c, lv_obj_t* parent, int32_t x, int32_t y, int32_t 
 /* Room kept at a row's right end for the focused row's mark, so that a
  * value there does not move when the row takes the focus. */
 int32_t mark_room(const Palette& c);
+/* The line that fills along the cursor `body` (w x h) of an item held down:
+ * `at` of 256 of the time it takes; nothing at 0. 0, or -1. */
+int hold_line(const Palette& c, lv_obj_t* body, int32_t w, int32_t h, int32_t at);
 /* A running application's sign, `w` x `h`: light on the cursor, else green. */
 lv_obj_t* live_mark(lv_obj_t* parent, int32_t x, int32_t y, int32_t w, int32_t h, bool focus);
 /* A running application's body (green), or one being moved (orange). */

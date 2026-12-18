@@ -150,13 +150,17 @@ int list(PageRenderer::State& s, lv_obj_t* screen, int32_t right, int32_t y, int
     const lv_area_t at = cursor_place(s, hash_value(title, count), to, kSlideRows * row_h, &opa);
     lv_obj_t* line = box(list, at.x1, at.y1 - scroll, gutter + row_w, row_h, 0, LV_OPA_TRANSP, 0);
     lv_obj_t* body = line ? draw::row(c, line, gutter, 0, row_w, body_h, true, action) : NULL;
-    if (!body || draw::mark(c, line, body, row_w, body_h)) return -1;
+    if (!body || draw::mark(c, line, body, row_w, body_h) ||
+        draw::hold_line(c, body, row_w, body_h, hold_at(s))) {
+      return -1;
+    }
     lv_obj_set_scrollable(line, false);
     lv_obj_set_style_opa(line, opa, 0);
     d.cursor.area = area(0, y + at.y1 - scroll, right, row_h);
     if (d.cursor.area.y1 < d.list.y1) d.cursor.area.y1 = d.list.y1;
     if (d.cursor.area.y2 > d.list.y2) d.cursor.area.y2 = d.list.y2;
-    d.cursor.key = hash_value(hash_value(hash_value(kSeed, at.y1), opa), action);
+    d.cursor.key =
+        hash_value(hash_value(hash_value(hash_value(kSeed, at.y1), opa), action), hold_at(s));
   } else {
     cursor_gone(s);
   }

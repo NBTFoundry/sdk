@@ -70,8 +70,10 @@ uint32_t layout_key(const Page& p, const Frame& frame, const Fonts& fonts, int t
   h = hash_value(h, p.line_count);
   h = hash_text(h, p.code);
   h = hash_value(h, static_cast<unsigned char>(p.progress >= 0));
+  h = hash_value(h, static_cast<unsigned char>(p.countdown >= 0));
   h = hash_value(h, static_cast<unsigned char>(p.step_label != NULL));
   h = hash_value(h, p.spinner);
+  h = hash_value(h, p.picture);
   h = hash_value(h, p.item_count());
   h = hash_value(h, p.list);
   h = hash_value(h, p.detail_x);
@@ -145,6 +147,7 @@ void invalidate(lv_obj_t* screen, const Drawn& last, const Drawn& next, bool who
   redraw_region(screen, last.header, next.header);
   redraw_region(screen, last.lines, next.lines);
   redraw_region(screen, last.bar, next.bar);
+  redraw_region(screen, last.countdown, next.countdown);
   redraw_region(screen, last.hint, next.hint);
   redraw_region(screen, last.custom, next.custom);
   redraw_region(screen, last.dialog, next.dialog);

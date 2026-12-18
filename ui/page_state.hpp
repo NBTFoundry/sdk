@@ -36,6 +36,7 @@ struct Drawn {
   uint32_t page;    // all that the page shows: the same, nothing is built again
   uint32_t layout;  // what moves things or reaches across the frame
   Region header, lines, bar, hint, dialog, toast, badge, custom;
+  Region countdown;   // the draining bar under the lines
   Region dialog_bar;  // the dialog's bar alone: it fills without the dialog drawn again
   Region dialog_art;  // and its picture
   Region cursor;      // the list's or the grid's cursor, where it is on its way
@@ -137,6 +138,16 @@ struct Motion {
   int32_t tab_at;  // 0..256
   LiveBar bars[kPlayed];  // a Custom's bars, in the order placed
   int32_t sheen;          // the light along a bar at work: 0..1000, -1 between two runs
+  // The page coming in from a side (1 the right, -1 the left) since `enter_ms`.
+  int depth;
+  bool entering;
+  int enter_side;
+  uint64_t enter_ms;
+  int32_t enter;    // 0..256 of its way
+  Glide countdown;  // per mille left, draining
+  bool holding;     // the focused item is held, since `hold_ms`
+  uint64_t hold_ms;
+  int32_t hold;  // 0..256 of the time it takes
 };
 
 /* A touch target of the last frame. */
@@ -178,6 +189,7 @@ struct PageRenderer::State {
   lv_area_t cursor_drawn;
   uint32_t cursor_space;
   bool cursor_valid;
+  bool shifted;  // the last frame showed the page on its way in
   // A Custom's own touches, in its box.
   int (*custom_hit)(void* context, int x, int y);
   void* custom_context;
@@ -216,6 +228,11 @@ unsigned busy_dots(const PageRenderer::State& s);      // 0: not busy
 int32_t answer_at(const PageRenderer::State& s);
 unsigned dialog_art_frame(const PageRenderer::State& s, const Art& art);
 int32_t tab_slide(const PageRenderer::State& s, size_t* from);
+/* The page on its way in: 0..256, from `*side` (1 the right, -1 the left).
+ * The countdown's per mille left; the held item's line, 0..256. */
+int32_t enter_at(const PageRenderer::State& s, int* side);
+int32_t countdown_at(const PageRenderer::State& s);
+int32_t hold_at(const PageRenderer::State& s);
 /* The light along a bar that shows `permille`: 0..1000, or -1 (none now, the bar full). */
 int32_t sheen_at(const PageRenderer::State& s, int32_t permille);
 /* The picture the page shows: its own or a wait's mark; or NULL. */

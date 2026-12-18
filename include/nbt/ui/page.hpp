@@ -194,6 +194,9 @@ struct Page {
    * rows (a pairing). Not shown without room, with a grid's tiles or a
    * `custom`. */
   const Art* art;
+  /* A wait's still picture, centred over its lines (an application's icon
+   * while it starts): an image as an Item's `icon`; NULL: none. */
+  const void* picture;
   const Items* items;
   size_t focus;  // an item, or a header slot after them (Header)
   ListKind list;
@@ -206,15 +209,23 @@ struct Page {
   const char* hint;   // a muted line at the page's bottom
   Backdrop backdrop;
   const Custom* custom;
-  const QrCode* qr;  // drawn at the right, the page's text left of it
+  const QrCode* qr;  // drawn at the right in a frame, the page's text left of it
   int theme;         // a Theme; -1 (the default): the one shown (theme())
+  /* The focused item is held down and acts once held this long (ms): a line
+   * fills along its cursor meanwhile. 0 (the default): not held. */
+  unsigned hold_ms;
+  int countdown;  // a thin bar under the lines that drains: 0-100 of the time left; -1 none
+  /* How deep in the menus the page is: one deeper than the page before comes
+   * in from the right, one less deep from the left (nbt/ui/motion.hpp); the
+   * same depth (0, the default, everywhere): at once. */
+  int depth;
 
   Page()
       : title(""), status(NULL), busy(false), line_count(0), aside(NULL), code(NULL),
         progress(-1), step_label(NULL), step_progress(0), spinner(false), spin_angle(0),
-        art(NULL), items(NULL), focus(0), list(kListRows), detail_x(150), name_tick(0), dialog(NULL),
+        art(NULL), picture(NULL), items(NULL), focus(0), list(kListRows), detail_x(150), name_tick(0), dialog(NULL),
         toast(NULL), badge(NULL), hint(NULL), backdrop(kBackdropPage), custom(NULL), qr(NULL),
-        theme(-1) {
+        theme(-1), hold_ms(0), countdown(-1), depth(0) {
     memset(lines, 0, sizeof(lines));
   }
   /* Appends a line; false when kPageLines are there. */

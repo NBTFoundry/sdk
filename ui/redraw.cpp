@@ -105,7 +105,7 @@ uint32_t lines_key(const Page& p) {
 }
 
 uint32_t bar_key(const Page& p) {
-  const uint32_t h = hash_value(hash_value(kSeed, p.progress), p.spin_angle);
+  const uint32_t h = hash_value(kSeed, p.progress);
   return p.step_label ? hash_text(hash_value(h, p.step_progress), p.step_label) : h;
 }
 
@@ -149,6 +149,7 @@ void invalidate(lv_obj_t* screen, const Drawn& last, const Drawn& next, bool who
   redraw_region(screen, last.dialog, next.dialog);
   redraw_region(screen, last.dialog_bar, next.dialog_bar);
   redraw_region(screen, last.cursor, next.cursor);
+  redraw_region(screen, last.art, next.art);
   redraw_region(screen, last.toast, next.toast);
   redraw_region(screen, last.badge, next.badge);
   if (last.rows != next.rows || last.first != next.first || last.scroll != next.scroll ||

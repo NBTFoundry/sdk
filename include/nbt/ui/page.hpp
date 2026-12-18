@@ -156,6 +156,7 @@ enum Backdrop {
 };
 
 struct DrawContext;  // nbt/ui/renderer.hpp
+struct Art;          // nbt/ui/art.hpp
 
 /* Drawn where the list would be, by the application, with the kit's pieces
  * (nbt/ui/draw.hpp): a card, a gauge. `key` digests what it shows: when it
@@ -182,8 +183,14 @@ struct Page {
   int progress;       // a bar under the lines, 0-100; -1 none
   const char* step_label;  // a second bar under it, named: the step under way
   int step_progress;
-  bool spinner;  // a wait: the lines centred in the title's font, a spinner under them
-  int spin_angle;
+  bool spinner;    // a wait: the lines centred in the title's font, a moving mark under them
+  int spin_angle;  // no longer read: the mark moves by itself
+  /* A moving picture (nbt/ui/art.hpp): on a wait in place of its mark (a
+   * success: centred under the lines); else where the list would be
+   * (art::kEmpty for a list without items), or in the room left under a few
+   * rows (a pairing). Not shown without room, with a grid's tiles or a
+   * `custom`. */
+  const Art* art;
   const Items* items;
   size_t focus;  // an item, or a header slot after them (Header)
   ListKind list;
@@ -202,7 +209,7 @@ struct Page {
   Page()
       : title(""), status(NULL), busy(false), line_count(0), aside(NULL), code(NULL),
         progress(-1), step_label(NULL), step_progress(0), spinner(false), spin_angle(0),
-        items(NULL), focus(0), list(kListRows), detail_x(150), name_tick(0), dialog(NULL),
+        art(NULL), items(NULL), focus(0), list(kListRows), detail_x(150), name_tick(0), dialog(NULL),
         toast(NULL), badge(NULL), hint(NULL), backdrop(kBackdropPage), custom(NULL), qr(NULL),
         theme(-1) {
     memset(lines, 0, sizeof(lines));

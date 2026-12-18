@@ -10,6 +10,7 @@
 #include <stdint.h>
 
 #include "lvgl.h"
+#include "nbt/ui/art.hpp"
 #include "nbt/ui/fonts.hpp"
 #include "nbt/ui/page.hpp"
 #include "nbt/ui/renderer.hpp"
@@ -35,6 +36,7 @@ struct Drawn {
   Region header, lines, bar, hint, dialog, toast, badge, custom;
   Region dialog_bar;  // the dialog's bar alone: it fills without the dialog drawn again
   Region cursor;      // the list's or the grid's cursor, where it is on its way
+  Region art;         // the page's picture: its frame
   lv_area_t list;     // the list's box: its rows and scroll bar, or the grid
   int32_t scroll;
   size_t first, rows;  // items first .. first + rows - 1 are in sight
@@ -95,6 +97,9 @@ struct Motion {
   uint64_t toast_ms;  // when it came, or began to leave
   int32_t toast_at;   // how much of it shows
   unsigned dots;      // after a busy title: 1 to 3
+  const Art* art;     // the page's picture, begun at `art_ms`, at `art_frame`
+  uint64_t art_ms;
+  unsigned art_frame;
 };
 
 /* A touch target of the last frame. */
@@ -167,6 +172,9 @@ int32_t permille(const PageRenderer::State& s, const Glide& g, int progress);
 const char* toast_text(const PageRenderer::State& s);  // NULL: none
 int32_t toast_at(const PageRenderer::State& s);        // 0..256 of it shows
 unsigned busy_dots(const PageRenderer::State& s);      // 0: not busy
+/* The picture the page shows: its own or a wait's mark; or NULL. */
+const Art* art_of(const Page& p);
+unsigned art_frame(const PageRenderer::State& s, const Art& art);  // its rest frame when not moving
 uint32_t motion_key(const PageRenderer::State& s);
 /* The cursor of a list or grid `space`, bound for `to` (the list's own
  * coordinates): where it is drawn this frame, and how opaque (it slides from

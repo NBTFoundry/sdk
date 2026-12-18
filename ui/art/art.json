@@ -1,0 +1,13 @@
+{
+  "art": [
+    {"name": "loading", "size": 64, "loop": true, "rest": 8},
+    {"name": "success", "size": 48, "loop": false, "rest": 27},
+    {"name": "failure", "size": 48, "loop": false, "rest": 27},
+    {"name": "empty", "size": 80, "loop": true, "rest": 0},
+    {"name": "pairing", "size": 80, "loop": true, "rest": 21},
+    {"name": "download", "size": 40, "loop": true, "rest": 12},
+    {"name": "unpack", "size": 40, "loop": true, "rest": 17},
+    {"name": "install", "size": 40, "loop": true, "rest": 20},
+    {"name": "check", "size": 40, "loop": true, "rest": 21}
+  ]
+}

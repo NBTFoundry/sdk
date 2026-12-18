@@ -69,6 +69,7 @@ application's state each frame:
 | `title`, `status`, `busy` | the title row |
 | `lines`, `aside`, `code`, `hint` | text; large digits (a pairing code); a muted bottom line |
 | `progress`, `step_label`/`step_progress`, `spinner` | bars, a wait |
+| `art` | a moving picture ("Pictures") |
 | `items`, `focus`, `list` | rows (`kListRows`) or tiles (`kListGrid`); only the rows in sight are made |
 | `header` | tabs and a gear after the items, as focus slots; right of them `link`, how a phone reaches the car (`kLinkNone`, `kLinkWifi`, `kLinkUsb`; `kLinkHidden` by default) |
 | `dialog` | a question, message or wait over the dimmed page |
@@ -128,6 +129,7 @@ rest.
 | `toast` | comes up, then fades once the application clears it |
 | `busy` | one to three dots, in turn |
 | A focused tile's long name | scrolls to and fro |
+| A picture (`spinner`, `art`) | plays its frames: round and round, or once |
 
 - Each draws its own small region: the rows the cursor crosses, a bar, the
   title row.
@@ -136,6 +138,34 @@ rest.
 - A caller without `Window` (NBT Manager): `PageRenderer::animate(page, now)`
   before `render()`, then `due_ms(now)` says when to draw again (0: it
   rests) and `motion_key()` whether anything moved.
+
+## Pictures
+
+`art.hpp`: small animations, drawn in the theme's foreground and accent, so
+they follow the theme.
+
+| `art::` | Shows | Units |
+| --- | --- | --- |
+| `kLoading` | a wait (what `spinner` shows) | 64 |
+| `kSuccess`, `kFailure` | done, failed: once, then still | 48 |
+| `kEmpty` | nothing here: an open box | 80 |
+| `kPairing` | a phone reaching the car | 80 |
+| `kDownload`, `kUnpack`, `kInstall`, `kCheck` | an install's steps | 40 |
+
+- On a page: `page.art`. With `spinner` it takes the mark's place, centred
+  under the lines (a success). Else it sits where the list would be
+  (`kEmpty` for a list without items) or in the room under a few rows; not
+  with a grid's tiles or a `custom`.
+- In a `Custom` or on a `Surface`: `draw::picture(colors, parent, x, y, art,
+  draw::art_frame(art, ms))`, at most four on a screen.
+- Each is a Lottie file, `ui/art/<name>.json`, on a 96 x 96 canvas: white is
+  shown in the foreground, pure red in the accent, opacity as drawn. The head
+  unit plays no Lottie: `make ui-art` draws every frame ahead, at density 1
+  and 2, into `ui/art_<name>.cpp` (two masks a frame, run-length coded; about
+  400 KB for the nine, and an application links only those it names).
+- Another one: the file, a line in `ui/art/art.json` (side in units, `loop`,
+  the `rest` frame shown when nothing moves), its name in `art.hpp`, then
+  `make ui-art` (`ui/art/README.md`).
 
 ## Drawing
 

@@ -86,6 +86,15 @@ RETRO_TEXT_ARGS := --catalog retro/text --header retro/retro_text.hpp --source r
 retro-text:
 	$(PYTHON) tools/ui_text.py $(RETRO_TEXT_ARGS)
 
+.PHONY: ui-art ui-art-check
+# The kit's pictures (ui/art/*.json, Lottie) into frames (ui/art_*.cpp), after
+# a change to one or to ui/art/art.json (needs rlottie-python and numpy:
+# tools/make_ui_art.py); the check only compares what the files record.
+ui-art:
+	$(PYTHON) tools/make_ui_art.py
+ui-art-check:
+	$(PYTHON) tools/make_ui_art.py --check
+
 .PHONY: ui-fonts
 # The kit's fonts (ui/fonts/): its texts' characters and the libretro host's
 # (retro/text), after a change to a Chinese or Japanese text:

@@ -21,6 +21,10 @@ Conventions:
 - **Every wait shows.** Anything over ~300 ms (loading a game, a scan, a
   network call) is a page with `spinner`, or `progress` when the app knows
   how far it is; with a step, `step_label`. The heartbeat keeps ticking.
+- **Pictures** come from the kit (`nbt/ui/art.hpp`, docs/ui.md "Pictures"):
+  `page.art = &art::kEmpty` for a list with nothing in it, `kSuccess` or
+  `kFailure` with `spinner` for an end, the wait's mark by itself. They take
+  the theme's colours: never ship an application's own copies of them.
 - **Errors are dialogs**: what went wrong in the driver's words, Retry when
   retrying can help, else OK; one that stops the app says so, then quits.
 - **Texts in seven languages** (en, fr, de, it, es, zh, ja): the kit's words

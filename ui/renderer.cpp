@@ -50,13 +50,20 @@ size_t qr_place(const QrCode* qr, const Frame& frame, size_t* qx, size_t* qy) {
   return scale;
 }
 
-/* A wait's lines, centred in the title's font, and the spinner under them,
+/* The page's picture at its frame, its top left corner at (x, y). */
+int picture(PageRenderer::State& s, lv_obj_t* screen, const Art& art, int32_t x, int32_t y) {
+  s.next.art.area = area(x, y, px(art.size), px(art.size));
+  return draw::picture(s.colors, screen, x, y, art, page::art_frame(s, art));
+}
+
+/* A wait's lines, centred in the title's font, and its mark under them,
  * below the header (top `y`): where the page goes on, or -1. */
 int32_t wait_lines(PageRenderer::State& s, lv_obj_t* screen, int32_t right, int32_t y, int32_t height) {
   const Page& p = *s.p;
   const lv_font_t* font = s.fonts.title;
   const int32_t margin = px(draw::kMargin), line_h = lv_font_get_line_height(font) + px(4);
-  const int32_t size = px(56), gap = px(20);
+  const Art& mark = *page::art_of(p);
+  const int32_t size = px(mark.size), gap = px(20);
   const int32_t lines_h = static_cast<int32_t>(p.line_count) * line_h;
   const int32_t room = height - y - lines_h - gap - size;
   int32_t top = y + (room > 0 ? room / 2 : 0);
@@ -66,8 +73,7 @@ int32_t wait_lines(PageRenderer::State& s, lv_obj_t* screen, int32_t right, int3
     if (line) lv_obj_set_style_text_align(line, LV_TEXT_ALIGN_CENTER, 0);
   }
   const int32_t cx = (margin + right) / 2, cy = top + gap + size / 2;
-  if (draw::spinner(s.colors, screen, cx, cy, size, p.spin_angle)) return -1;
-  s.next.bar.area = area(cx - size / 2, cy - size / 2, size, size);
+  if (picture(s, screen, mark, cx - size / 2, cy - size / 2)) return -1;
   return cy + size / 2 + px(6);
 }
 
@@ -199,9 +205,22 @@ int body(PageRenderer::State& s, lv_obj_t* screen, int32_t width, int32_t height
     s.custom_area = s.next.custom.area;
     return p.custom->draw(p.custom->context, where);
   }
-  if (!p.items) return 0;
-  return p.list == kListGrid ? page::grid(s, screen, right, y, bottom)
-                             : page::list(s, screen, right, y, list_bottom);
+  if (p.items && (p.list == kListGrid ? page::grid(s, screen, right, y, bottom)
+                                     : page::list(s, screen, right, y, list_bottom))) {
+    return -1;
+  }
+  // The page's picture: where the list would be, or in the room under its rows.
+  const Art* art = p.spinner ? NULL : page::art_of(p);
+  if (art) {
+    const int32_t size = px(art->size);
+    const int32_t rows = static_cast<int32_t>(p.item_count());
+    const int32_t top = y + (rows ? rows * (lv_font_get_line_height(s.fonts.item) + px(8)) + px(6) : 0);
+    if (bottom - top >= size && right - margin >= size &&
+        picture(s, screen, *art, (margin + right - size) / 2, (top + bottom - size) / 2)) {
+      return -1;
+    }
+  }
+  return 0;
 }
 
 /* `a` and `more` around it, within the frame. */
@@ -357,9 +376,13 @@ bool PageRenderer::render(const Page& p, Frame& frame, Area* changed) {
       page::hash_value(page::hash_text(page::kSeed, page::toast_text(s)), page::toast_at(s));
   next.badge.key = page::hash_text(page::kSeed, p.badge);
   next.custom.key = p.custom ? p.custom->key : page::kSeed;
+  const Art* art = page::art_of(p);
+  next.art.key = art ? page::hash_value(page::hash_value(page::kSeed, art), page::art_frame(s, *art))
+                     : page::kSeed;
   const uint32_t keys[] = {next.header.key, next.lines.key,  next.bar.key,
                            next.hint.key,   next.dialog.key, next.toast.key,
-                           next.badge.key,  next.custom.key, qr_scale ? p.qr->key() : 0u};
+                           next.badge.key,  next.custom.key, qr_scale ? p.qr->key() : 0u,
+                           next.art.key};
   uint32_t digest = page::hash_value(next.layout, p.focus);
   digest = page::hash_value(digest, keys);
   digest = page::hash_value(digest, p.name_tick);
@@ -369,7 +392,7 @@ bool PageRenderer::render(const Page& p, Frame& frame, Area* changed) {
   if (!s.forget && !rebound && s.last.valid && s.last.page == next.page) return true;
   next.header.area = next.lines.area = next.bar.area = next.hint.area = none();
   next.dialog.area = next.toast.area = next.badge.area = next.custom.area = none();
-  next.dialog_bar.area = next.cursor.area = none();
+  next.dialog_bar.area = next.cursor.area = next.art.area = none();
   next.cursor.key = page::kSeed;
   next.list = none();
   s.target_count = 0;

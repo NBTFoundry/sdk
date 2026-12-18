@@ -7,6 +7,7 @@
 
 #include <string.h>
 
+#include "nbt/ui/art.hpp"
 #include "nbt/ui/draw.hpp"
 #include "page_state.hpp"
 
@@ -151,6 +152,12 @@ void PageRenderer::animate(Page& p, uint64_t now) {
   if (m.rise >= 256) m.rising = false;
   notice(m, p.toast, now);
   m.dots = p.busy ? 1 + static_cast<unsigned>(now / kDotMs % 3) : 0;
+  const Art* art = page::art_of(p);
+  if (art != m.art || (!same && art && !art->loop)) {  // another one, or once more on another page
+    m.art = art;
+    m.art_ms = now;
+  }
+  m.art_frame = art ? draw::art_frame(*art, since(now, m.art_ms)) : 0;
   m.page = id;
   m.focus = p.focus;
   m.seen = true;
@@ -165,9 +172,15 @@ unsigned PageRenderer::due_ms(uint64_t now) const {
        gliding(m.dialog_progress) || (m.toast[0] && (m.toast_leaving || m.toast_at < 256)))) {
     return kFrameMs;
   }
-  if (s.name_overflows && s.focus_name != 0) return kNameMs;
-  if (m.seen && m.dots) return static_cast<unsigned>(kDotMs - now % kDotMs);
-  return 0;
+  unsigned due = 0;
+  if (m.seen && m.dots) due = static_cast<unsigned>(kDotMs - now % kDotMs);
+  if (s.name_overflows && s.focus_name != 0) due = kNameMs;
+  if (m.seen && m.art && (m.art->loop || m.art_frame + 1u < m.art->frames)) {  // its next frame
+    const unsigned step = draw::art_frame_ms(*m.art);
+    const unsigned left = step - static_cast<unsigned>(since(now, m.art_ms) % step);
+    if (!due || left < due) due = left;
+  }
+  return due;
 }
 
 bool PageRenderer::animating() const {
@@ -182,7 +195,8 @@ uint32_t PageRenderer::motion_key() const {
                             m.step.at,
                             m.dialog_progress.at,
                             m.toast_at,
-                            static_cast<int32_t>(m.dots)};
+                            static_cast<int32_t>(m.dots),
+                            static_cast<int32_t>(m.art_frame)};
   return page::hash_text(page::hash_value(page::kSeed, values), m.toast);
 }
 
@@ -214,6 +228,16 @@ unsigned busy_dots(const PageRenderer::State& s) {
   return !s.p->busy ? 0 : s.moving && s.m.dots ? s.m.dots : 3;
 }
 
+const Art* art_of(const Page& p) {
+  if (p.spinner) return p.art ? p.art : &art::kLoading;
+  if (!p.art || p.custom) return NULL;
+  return p.item_count() && p.list != kListRows ? NULL : p.art;  // a grid's tiles take the page
+}
+
+unsigned art_frame(const PageRenderer::State& s, const Art& art) {
+  return s.moving && s.m.art == &art ? s.m.art_frame : art.rest;
+}
+
 uint32_t motion_key(const PageRenderer::State& s) {
   const int32_t values[] = {
       cursor_at(s),
@@ -223,7 +247,8 @@ uint32_t motion_key(const PageRenderer::State& s) {
       permille(s, s.m.dialog_progress, s.p->dialog ? s.p->dialog->progress : 0),
       toast_at(s),
       static_cast<int32_t>(busy_dots(s)),
-      static_cast<int32_t>(s.moving && s.m.from_set)};
+      static_cast<int32_t>(s.moving && s.m.from_set),
+      static_cast<int32_t>(s.moving ? s.m.art_frame : 0)};
   uint32_t h = hash_text(hash_value(kSeed, values), toast_text(s));
   if (s.moving && s.m.cursor < 256) h = hash_value(hash_value(h, s.m.from), s.m.from_space);
   return h;

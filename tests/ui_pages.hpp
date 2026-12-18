@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "nbt/ui/art.hpp"
 #include "nbt/ui/draw.hpp"
 #include "nbt/ui/kit_text.hpp"
 #include "nbt/ui/qr.hpp"
@@ -59,7 +60,7 @@ inline int card(void* context, const DrawContext& where) {
 }
 
 struct Gallery {
-  ItemList<12> menu, tiles, choices;
+  ItemList<12> menu, tiles, choices, nothing;
   Numbered long_list;
   Dialog quit;
   Custom gauges;
@@ -85,6 +86,8 @@ struct Gallery {
     for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); ++i) {
       tiles.add(names[i], kItemEntry, NULL, i == 3 ? kItemActive : 0);
     }
+    choices.clear();
+    choices.add(kit::word(kit::K_CANCEL));
     quit = Dialog();
     quit.title = kit::word(kit::K_QUIT);
     quit.text = kit::word(kit::K_CLOSE_HINT);
@@ -166,6 +169,25 @@ struct Gallery {
       p.add_line("Scan with the phone");
       p.add_line("or enter the code");
       p.qr = &qr;
+    } else if (!strcmp(name, "pairing")) {
+      p.title = "Pairing";
+      p.add_line("Scan with the phone");
+      p.add_line("or enter the code");
+      p.qr = &qr;
+      p.items = &choices;
+      p.art = &art::kPairing;
+    } else if (!strcmp(name, "done")) {
+      p.title = "Gauges";
+      p.add_line("Installed");
+      p.spinner = true;  // centred, as a wait
+      p.art = &art::kSuccess;
+    } else if (!strcmp(name, "empty")) {
+      p.title = "Files";
+      p.add_line("No files yet");
+      p.items = &nothing;
+      p.art = &art::kEmpty;
+      p.header.gear = true;
+      p.focus = p.gear_slot();
     } else if (!strcmp(name, "custom")) {
       p.title = "Gauges";
       p.custom = &gauges;
@@ -182,7 +204,8 @@ struct Gallery {
 };
 
 static const char* const kPages[] = {"list",   "list-long", "grid", "grid-tabs", "wait",   "progress",
-                                     "dialog", "notice",    "code", "qr",        "custom", "overlay"};
+                                     "dialog", "notice",    "code", "qr",        "custom", "overlay",
+                                     "pairing", "done",     "empty"};
 static const size_t kPageCount = sizeof(kPages) / sizeof(kPages[0]);
 
 }  // namespace test

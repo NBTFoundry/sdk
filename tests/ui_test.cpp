@@ -13,6 +13,7 @@
 
 #include "nbt/app/lifecycle.hpp"
 #include "nbt/app/video.hpp"
+#include "nbt/ui/art.hpp"
 #include "nbt/ui/draw.hpp"
 #include "nbt/ui/kit_text.hpp"
 #include "nbt/ui/motion.hpp"
@@ -233,10 +234,111 @@ void test_bar_on_alpha() {
   surface.release();
 }
 
+size_t count_color(const Frame& frame, uint32_t color) {
+  size_t n = 0;
+  for (size_t y = 0; y < frame.height; ++y) {
+    for (size_t x = 0; x < frame.width; ++x) {
+      uint32_t pixel;
+      memcpy(&pixel, frame.pixels + y * frame.stride + x * 4, 4);
+      n += (pixel & 0xffffffu) == color;
+    }
+  }
+  return n;
+}
+
+// The kit's pictures: every frame reads at both densities, in the theme's two
+// colours; a page's picture moves by itself, its own part only.
+void test_art() {
+  set_language(kEnglish);
+  const Art* all[] = {&art::kLoading, &art::kSuccess, &art::kFailure, &art::kEmpty,   &art::kPairing,
+                      &art::kDownload, &art::kUnpack, &art::kInstall, &art::kCheck};
+  for (int density = 1; density <= 2; ++density) {
+    TestFrame frame(160, 160);
+    Surface surface;
+    bool rebound = false;
+    CHECK(surface.bind(frame, false, &rebound));
+    draw::set_density(density);
+    const Palette c = draw::scaled(palette(kThemeMini));
+    size_t ink = 0;
+    for (size_t i = 0; i < sizeof(all) / sizeof(all[0]); ++i) {
+      const Art& a = *all[i];
+      CHECK(a.frames > 1 && a.rest < a.frames && a.size * 2u <= 160);
+      CHECK(draw::art_frame(a, 0) == 0 && draw::art_frame(a, 1000000) < a.frames);
+      CHECK(draw::art_frame(a, 3600000) == (a.loop ? draw::art_frame(a, 0) : a.frames - 1u));
+      size_t accent = 0;
+      for (unsigned f = 0; f < a.frames; ++f) {
+        lv_obj_clean(surface.screen());
+        CHECK(draw::picture(c, surface.screen(), 0, 0, a, f) == 0);
+        lv_obj_invalidate(surface.screen());
+        surface.refresh(NULL);
+        ink += count_color(frame, c.foreground);
+        accent += count_color(frame, c.accent);
+      }
+      CHECK(accent > 50);  // the theme's accent, whatever the picture
+    }
+    CHECK(ink > 500);  // and its foreground (some pictures have theirs fainter)
+    surface.release();
+  }
+  set_motion(true);
+  TestFrame frame(1440, 540);
+  PageRenderer r;
+  Page p;
+  p.title = "Wait";
+  p.add_line("Starting");
+  p.spinner = true;
+  Area changed;
+  uint64_t now = 3000;
+  r.animate(p, now);
+  CHECK(r.render(p, frame, &changed) && r.animating());
+  CHECK(r.due_ms(now) > 0 && r.due_ms(now) <= 50);
+  const uint32_t first = frame.digest();
+  r.animate(p, now += 100);
+  CHECK(r.render(p, frame, &changed) && frame.digest() != first);
+  CHECK(!changed.empty() && changed.width <= 136 && changed.height <= 136);  // the mark alone
+  p.spin_angle = 77;  // no longer drawn: nothing to do
+  r.animate(p, now);
+  CHECK(r.render(p, frame, &changed) && changed.empty());
+  r.animate(p, now += 1200 - 100);  // once round
+  CHECK(r.render(p, frame, &changed) && frame.digest() == first);
+  // Shown once: it runs, then stays on its last frame and the page rests.
+  p.art = &art::kSuccess;
+  r.animate(p, now += 16);
+  CHECK(r.render(p, frame, &changed) && r.animating());
+  CHECK(frame.digest() != at_rest(p, 1440, 540));
+  r.animate(p, now += 2000);
+  CHECK(r.render(p, frame, &changed) && !r.animating() && frame.digest() == at_rest(p, 1440, 540));
+  // A list without items shows the picture given, and a short list has it
+  // under its rows; a grid's tiles leave it no place.
+  const uint32_t accent = draw::scaled(palette(theme())).accent;
+  ItemList<4> few;
+  Page e;
+  e.title = "Files";
+  e.items = &few;
+  r.invalidate();
+  r.animate(e, now += 16);
+  CHECK(r.render(e, frame, &changed) && !r.animating());
+  const size_t bare = count_color(frame, accent);
+  e.art = &art::kEmpty;
+  r.animate(e, now += 16);
+  CHECK(r.render(e, frame, &changed) && r.animating());
+  CHECK(count_color(frame, accent) > bare + 100);
+  CHECK(changed.y > 60 && changed.height <= 160 && changed.width <= 160);
+  few.add("One");
+  e.focus = 0;
+  r.animate(e, now += 16);
+  CHECK(r.render(e, frame, &changed) && r.animating());
+  CHECK(changed.y + changed.height > 300);  // lower: under the row
+  e.list = kListGrid;
+  r.animate(e, now += 16);
+  CHECK(r.render(e, frame, &changed) && !r.animating());
+  set_motion(false);
+}
+
 // What moves by itself: on its way while animate() says so, drawn part by
 // part, and at the end the very picture of a page that never moved.
 void test_motion() {
   test_bar_on_alpha();
+  test_art();
   set_language(kEnglish);
   set_motion(true);
   TestFrame frame(1440, 540);

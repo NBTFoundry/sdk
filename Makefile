@@ -314,6 +314,7 @@ test: host
 	$(GL_LOOPBACK)
 	$(UI_TEST)
 	$(UI_GALLERY) > /dev/null
+	@$(MAKE) --no-print-directory ui-art-check
 	NBT_SDK_BUILD_DIR=$(BUILD_DIR) $(PYTHON) -m unittest discover -s tests -v
 	@$(MAKE) --no-print-directory check-generic
 

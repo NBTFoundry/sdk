@@ -9,9 +9,6 @@ namespace draw {
 namespace {
 
 const int32_t kKnob = 10, kDot = 6, kSquare = 5, kRail = 6;
-// lv_line keeps the points: one array per density.
-const lv_point_precise_t kChevron[] = {{0, 0}, {5, 6}, {0, 12}};
-const lv_point_precise_t kChevron2[] = {{0, 0}, {10, 12}, {0, 24}};
 
 /* A circle's outline, centred on (cx, cy). */
 lv_obj_t* ring(lv_obj_t* parent, int32_t cx, int32_t cy, int32_t r, uint32_t color, lv_opa_t opa,
@@ -111,14 +108,6 @@ int mark(const Palette& c, lv_obj_t* line, lv_obj_t* body, int32_t w, int32_t h)
     lv_obj_set_style_bg_grad_dir(glow, LV_GRAD_DIR_HOR, 0);
     return 0;
   }
-  lv_obj_t* chevron = lv_line_create(body);
-  if (!chevron) return -1;
-  lv_line_set_points(chevron, density() >= 2 ? kChevron2 : kChevron,
-                     sizeof(kChevron) / sizeof(kChevron[0]));
-  lv_obj_set_pos(chevron, w - px(kMargin), (h - px(12)) / 2);
-  lv_obj_set_style_line_width(chevron, px(2), 0);
-  lv_obj_set_style_line_color(chevron, lv_color_hex(c.foreground), 0);
-  lv_obj_set_style_line_rounded(chevron, true, 0);
   return 0;
 }
 

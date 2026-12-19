@@ -1198,6 +1198,102 @@ void test_qr() {
   const size_t scale = 400 / side;
   CHECK(frame.pixels[(kQrQuiet * scale) * frame.stride + kQrQuiet * scale * 4] == 0);
   CHECK(frame.pixels[0] == 0xff);
+  // On a Page, the QR card stays strictly below the header rule.
+  TestFrame wide(1440, 540);
+  Page page;
+  page.title = "Pair a phone";
+  page.qr = &qr;
+  PageRenderer r;
+  CHECK(r.render(page, wide, NULL));
+  const int32_t header_bottom = draw::px(10) + lv_font_get_line_height(fonts(language(), draw::density()).title) + draw::px(2);
+  const uint32_t accent = palette(kThemeBmw).accent;
+  bool accent_in_header = false;
+  for (int32_t y = 0; y < header_bottom; ++y) {
+    for (int32_t x = 900; x < 1440; ++x) {
+      uint32_t p = 0;
+      memcpy(&p, wide.pixels + static_cast<size_t>(y) * wide.stride + static_cast<size_t>(x) * 4, 4);
+      if ((p & 0xffffffu) == accent) accent_in_header = true;
+    }
+  }
+  CHECK(!accent_in_header);
+  // Busy dots draw immediately after a short title, not at the far right edge.
+  Page busy_page;
+  busy_page.title = "Go";
+  busy_page.busy = true;
+  CHECK(r.render(busy_page, wide, NULL));
+  const uint32_t muted = palette(kThemeBmw).muted;
+  bool dot_near_title = false, dot_far_right = false;
+  for (int32_t y = 0; y < header_bottom; ++y) {
+    for (int32_t x = 80; x < 1440; ++x) {
+      uint32_t p = 0;
+      memcpy(&p, wide.pixels + static_cast<size_t>(y) * wide.stride + static_cast<size_t>(x) * 4, 4);
+      if ((p & 0xffffffu) == muted) {
+        if (x < 300) dot_near_title = true;
+        if (x > 1200) dot_far_right = true;
+      }
+    }
+  }
+  CHECK(dot_near_title && !dot_far_right);
+  // Density 2 at 800x480; 1 below.
+  CHECK(draw::density_for(800, 480) == 2 && draw::density_for(720, 270) == 1 &&
+        draw::density_for(640, 240) == 1);
+  // kItemNav draws a chevron on both focused and unfocused nav rows; plain rows do not.
+  ItemList<4> nav_items;
+  nav_items.add("Submenu", kItemEntry, NULL, kItemNav);
+  nav_items.add("Submenu 2", kItemEntry, NULL, kItemNav);
+  nav_items.add("Plain", kItemEntry, NULL, 0);
+  Page nav_page;
+  nav_page.title = "Settings";
+  nav_page.items = &nav_items;
+  PageRenderer nr;
+  CHECK(nr.render(nav_page, wide, NULL));
+  const int r0 = find_y(nr, 200, 540, Hit::kSlot, 0);
+  const int r1 = find_y(nr, 200, 540, Hit::kSlot, 1);
+  const int r2 = find_y(nr, 200, 540, Hit::kSlot, 2);
+  CHECK(r0 > 0 && r1 > r0 && r2 > r1);
+  auto has_right_ink = [&](int y0, uint32_t col) {
+    for (int y = y0; y < y0 + nr.row_height(); ++y) {
+      for (int x = 1360; x < 1420; ++x) {
+        uint32_t p = 0;
+        memcpy(&p, wide.pixels + static_cast<size_t>(y) * wide.stride + static_cast<size_t>(x) * 4, 4);
+        if ((p & 0xffffffu) == col) return true;
+      }
+    }
+    return false;
+  };
+  CHECK(has_right_ink(r0, palette(kThemeBmw).foreground));
+  CHECK(has_right_ink(r1, palette(kThemeBmw).muted));
+  CHECK(!has_right_ink(r2, palette(kThemeBmw).muted) &&
+        !has_right_ink(r2, palette(kThemeBmw).foreground));
+  // Small-count grid (1 tile) caps width and height instead of filling the canvas.
+  ItemList<2> one;
+  one.add("Only", kItemEntry, NULL);
+  Page small_grid;
+  small_grid.title = "Apps";
+  small_grid.items = &one;
+  small_grid.list = kListGrid;
+  CHECK(nr.render(small_grid, wide, NULL));
+  CHECK(nr.hit(10, 260).kind != Hit::kSlot && nr.hit(1430, 260).kind != Hit::kSlot);
+  CHECK(nr.hit(720, 260).kind == Hit::kSlot && nr.hit(720, 260).index == 0);
+  // kItemPicked in grid glides smoothly instead of jumping instantaneously.
+  set_motion(true);
+  ItemList<4> pair;
+  pair.add("First", kItemEntry, NULL, kItemPicked);
+  pair.add("Second", kItemEntry, NULL);
+  Page picked_page;
+  picked_page.title = "Move";
+  picked_page.items = &pair;
+  picked_page.list = kListGrid;
+  PageRenderer mr;
+  mr.animate(picked_page, 1000);
+  CHECK(mr.render(picked_page, wide, NULL));
+  pair.clear();
+  pair.add("First", kItemEntry, NULL);
+  pair.add("Second", kItemEntry, NULL, kItemPicked);
+  picked_page.focus = 1;
+  mr.animate(picked_page, 1016);
+  CHECK(mr.animating() && mr.render(picked_page, wide, NULL));
+  set_motion(false);
   ++g_suites;
 }
 

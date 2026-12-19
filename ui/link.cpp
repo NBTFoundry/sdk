@@ -98,23 +98,24 @@ int link_icon(const Palette& c, lv_obj_t* parent, Link link, int32_t x, int32_t 
   }
   if (!phone(icon, top, c.foreground)) return -1;
   const int32_t gx = px(kPhoneW + kGap);
+  const uint32_t color = draw::kLive;
   if (link == kLinkWifi) {
     const int32_t cx = gx + px(kWifiW / 2), cy = mid + px(5);
-    return arc(icon, cx, cy, px(12), c.accent) && arc(icon, cx, cy, px(7), c.accent) &&
-                   box(icon, cx - px(2), cy - px(2), px(4), px(4), c.accent, LV_OPA_COVER,
+    return arc(icon, cx, cy, px(12), color) && arc(icon, cx, cy, px(7), color) &&
+                   box(icon, cx - px(2), cy - px(2), px(4), px(4), color, LV_OPA_COVER,
                        LV_RADIUS_CIRCLE)
                ? 0
                : -1;
   }
   const int32_t gy = mid - px(10);
-  return line(icon, kStem, kStem2, 2, gx, gy, c.accent) &&
-                 line(icon, kHead, kHead2, 3, gx, gy, c.accent) &&
-                 line(icon, kLeft, kLeft2, 3, gx, gy, c.accent) &&
-                 line(icon, kRight, kRight2, 3, gx, gy, c.accent) &&
-                 box(icon, gx + px(1), gy + px(8), px(4), px(4), c.accent, LV_OPA_COVER,
+  return line(icon, kStem, kStem2, 2, gx, gy, color) &&
+                 line(icon, kHead, kHead2, 3, gx, gy, color) &&
+                 line(icon, kLeft, kLeft2, 3, gx, gy, color) &&
+                 line(icon, kRight, kRight2, 3, gx, gy, color) &&
+                 box(icon, gx + px(1), gy + px(8), px(4), px(4), color, LV_OPA_COVER,
                      LV_RADIUS_CIRCLE) &&
-                 box(icon, gx + px(11), gy + px(7), px(4), px(4), c.accent, LV_OPA_COVER, 0) &&
-                 box(icon, gx + px(6), gy + px(16), px(4), px(4), c.accent, LV_OPA_COVER,
+                 box(icon, gx + px(11), gy + px(7), px(4), px(4), color, LV_OPA_COVER, 0) &&
+                 box(icon, gx + px(6), gy + px(16), px(4), px(4), color, LV_OPA_COVER,
                      LV_RADIUS_CIRCLE)
              ? 0
              : -1;

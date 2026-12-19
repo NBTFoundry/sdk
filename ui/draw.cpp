@@ -13,8 +13,27 @@ namespace draw {
 namespace {
 
 const int32_t kDialogWidth = 440, kToastRise = 10;
-const uint32_t kActive = 0x203a36, kMoving = 0x55391d, kMoveEdge = 0xe7ac68, kLive = 0x4fd6a0;
+const uint32_t kMoving = 0x55391d, kMoveEdge = 0xe7ac68;
+// lv_line keeps the points: one array per density and direction.
+const lv_point_precise_t kChevronR[] = {{0, 0}, {5, 6}, {0, 12}};
+const lv_point_precise_t kChevronR2[] = {{0, 0}, {10, 12}, {0, 24}};
+const lv_point_precise_t kChevronL[] = {{5, 0}, {0, 6}, {5, 12}};
+const lv_point_precise_t kChevronL2[] = {{10, 0}, {0, 12}, {10, 24}};
 int32_t current = 1;
+
+uint32_t active_color(const Palette& c) {
+  return c.look == kLookBars ? 0x0d333c : c.look == kLookGlow ? 0x1a3028 : 0x16332c;
+}
+
+uint32_t fallback_color(const char* name) {
+  static const uint32_t kPalette[] = {0x2b3e50, 0x3b354a, 0x26413c,
+                                      0x4a382c, 0x2d3a4b, 0x3c3c44};
+  uint32_t h = 2166136261u;
+  for (const char* p = name ? name : ""; *p; ++p) {
+    h = (h ^ static_cast<unsigned char>(*p)) * 16777619u;
+  }
+  return kPalette[h % (sizeof(kPalette) / sizeof(kPalette[0]))];
+}
 
 lv_area_t rect(int32_t x, int32_t y, int32_t w, int32_t h) {
   lv_area_t a;
@@ -28,7 +47,7 @@ lv_area_t rect(int32_t x, int32_t y, int32_t w, int32_t h) {
 }  // namespace
 
 int32_t density_for(size_t width, size_t height) {
-  return width >= 1280 && height >= 480 ? 2 : 1;
+  return width >= 800 && height >= 480 ? 2 : 1;
 }
 
 void set_density(int32_t value) {
@@ -212,17 +231,84 @@ lv_obj_t* row(const Palette& c, lv_obj_t* parent, int32_t x, int32_t y, int32_t 
       (c.underline && !box(body, 0, h - c.underline, w, c.underline, c.accent, LV_OPA_COVER, 0))) {
     return NULL;
   }
+  if (c.look == kLookGlow && h > px(40)) {  // define the tile's fading right/top edge
+    lv_obj_set_style_border_color(body, lv_color_hex(c.rule), 0);
+    lv_obj_set_style_border_width(body, px(1), 0);
+    lv_obj_set_style_border_opa(body, LV_OPA_40, 0);
+    lv_obj_set_style_border_side(body, static_cast<lv_border_side_t>(LV_BORDER_SIDE_TOP | LV_BORDER_SIDE_RIGHT), 0);
+  }
   return body;
 }
 
-int32_t mark_room(const Palette& c) {
-  return c.look == kLookTiles ? px(10) : 0;  // the chevron
+int32_t mark_room(const Palette&) {
+  return 0;  // kItemNav reserves its own room in list.cpp
 }
 
-int hold_line(const Palette&, lv_obj_t* body, int32_t w, int32_t h, int32_t at) {
+int hold_line(const Palette& c, lv_obj_t* body, int32_t w, int32_t h, int32_t at, bool warn) {
   const int32_t thick = px(4), length = w * (at > 256 ? 256 : at) / 256;
   if (at <= 0 || length <= 0) return 0;
-  return box(body, 0, h - thick, length, thick, 0xffffff, LV_OPA_COVER, 0) ? 0 : -1;
+  return box(body, 0, h - thick, length, thick, warn ? c.action : 0xffffff, LV_OPA_COVER, 0) ? 0
+                                                                                              : -1;
+}
+
+int chevron(lv_obj_t* parent, int32_t x, int32_t y, uint32_t color, bool left) {
+  lv_obj_t* line = lv_line_create(parent);
+  if (!line) return -1;
+  const lv_point_precise_t* pts =
+      left ? (density() >= 2 ? kChevronL2 : kChevronL) : (density() >= 2 ? kChevronR2 : kChevronR);
+  lv_line_set_points(line, pts, 3);
+  lv_obj_set_pos(line, x, y);
+  lv_obj_set_style_line_width(line, px(2), 0);
+  lv_obj_set_style_line_color(line, lv_color_hex(color), 0);
+  lv_obj_set_style_line_rounded(line, true, 0);
+  return 0;
+}
+
+lv_obj_t* fallback_icon(lv_obj_t* parent, const Palette& c, const lv_font_t* font, int32_t x,
+                        int32_t y, int32_t size, const char* name) {
+  const char first = name ? name[0] : 0;
+  const char upper = first >= 'a' && first <= 'z' ? static_cast<char>(first - 'a' + 'A') : first;
+  const char initial[] = {upper, 0};
+  const int32_t radius = size >= px(40) ? px(7) : px(5);
+  lv_obj_t* tile = box(parent, x, y, size, size, fallback_color(name), LV_OPA_COVER, radius);
+  if (!tile) return NULL;
+  lv_obj_set_scrollable(tile, false);
+  lv_obj_set_style_border_color(tile, lv_color_white(), 0);
+  lv_obj_set_style_border_width(tile, px(1), 0);
+  lv_obj_set_style_border_opa(tile, LV_OPA_20, 0);
+  if (initial[0]) {
+    const int32_t letter_h = lv_font_get_line_height(font);
+    lv_obj_t* mark = label(tile, initial, font, c.foreground, 0, (size - letter_h) / 2, size);
+    if (!mark) return NULL;
+    lv_obj_set_style_text_align(mark, LV_TEXT_ALIGN_CENTER, 0);
+  }
+  return tile;
+}
+
+lv_obj_t* accented_card(lv_obj_t* parent, const Palette& c, int32_t x, int32_t y, int32_t w,
+                        int32_t h, uint32_t fill, int32_t radius, int32_t accent_h,
+                        uint32_t accent_color) {
+  lv_obj_t* panel = box(parent, x, y, w, h, fill, LV_OPA_COVER, radius);
+  if (!panel) return NULL;
+  lv_obj_set_scrollable(panel, false);
+  if (radius > 0) lv_obj_set_style_clip_corner(panel, true, 0);
+  if (accent_h > 0 && !box(panel, 0, 0, w, accent_h, accent_color, LV_OPA_COVER, 0)) {
+    return NULL;
+  }
+  lv_obj_t* border = box(parent, x, y, w, h, 0, LV_OPA_TRANSP, radius);
+  if (!border) return NULL;
+  lv_obj_set_scrollable(border, false);
+  lv_obj_set_style_border_color(border, lv_color_hex(c.rule), 0);
+  lv_obj_set_style_border_width(border, px(1), 0);
+  lv_obj_set_style_border_opa(border, LV_OPA_COVER, 0);
+  if (accent_h > 0) {
+    lv_obj_set_style_border_side(
+        border,
+        static_cast<lv_border_side_t>(LV_BORDER_SIDE_LEFT | LV_BORDER_SIDE_RIGHT |
+                                      LV_BORDER_SIDE_BOTTOM),
+        0);
+  }
+  return panel;
 }
 
 lv_obj_t* live_mark(lv_obj_t* parent, int32_t x, int32_t y, int32_t w, int32_t h, bool focus) {
@@ -231,7 +317,8 @@ lv_obj_t* live_mark(lv_obj_t* parent, int32_t x, int32_t y, int32_t w, int32_t h
 
 lv_obj_t* active_row(const Palette& c, lv_obj_t* parent, int32_t x, int32_t y, int32_t w, int32_t h,
                      bool focus, bool moving) {
-  lv_obj_t* body = box(parent, x, y, w, h, moving ? kMoving : kActive, LV_OPA_COVER, corner(c, h));
+  lv_obj_t* body =
+      box(parent, x, y, w, h, moving ? kMoving : active_color(c), LV_OPA_COVER, corner(c, h));
   if (body && focus) {
     lv_obj_set_style_outline_width(body, px(1), 0);
     lv_obj_set_style_outline_pad(body, -px(1), 0);
@@ -300,15 +387,16 @@ int dialog(const Palette& c, lv_obj_t* screen, const Dialog& d, const lv_font_t*
   // A picture stands left of the title and the text.
   const int32_t pic = d.art ? px(d.art->size) : 0, shift = pic ? pic + px(12) : 0;
   const int32_t text_w = box_w - 2 * margin - shift;
-  // As many lines as the text takes, of those it may.
-  int lines = d.lines > 1 ? d.lines : 1;
+  // As many lines as the text takes, of those it may (0 when empty).
+  const bool has_text = d.text && d.text[0];
+  int lines = !has_text ? 0 : d.lines > 1 ? d.lines : 1;
   if (lines > 1) {
     lv_point_t size;
-    lv_text_get_size(&size, d.text ? d.text : "", line_font, 0, 0, text_w, LV_TEXT_FLAG_NONE);
+    lv_text_get_size(&size, d.text, line_font, 0, 0, text_w, LV_TEXT_FLAG_NONE);
     const int needed = static_cast<int>((size.y + line_h - 1) / line_h);
     lines = needed < 1 ? 1 : needed < lines ? needed : lines;
   }
-  const int32_t head = title_h + (c.ruled ? px(14) : px(6));  // a rule: room on both its sides
+  const int32_t head = title_h + (lines ? (c.ruled ? px(14) : px(6)) : 0);
   const int32_t text_h = head + lines * line_h, body_h = pic > text_h ? pic : text_h;
   const int32_t box_h = margin + body_h + margin + (d.progress >= 0 ? bar_h + margin : 0) +
                         static_cast<int32_t>(count) * row_h + (count ? margin : 0);
@@ -319,22 +407,17 @@ int dialog(const Palette& c, lv_obj_t* screen, const Dialog& d, const lv_font_t*
                                      px(kDialogRise) / 256;
   const int32_t radius = c.radius < 0 ? px(18) : c.radius * 2;
   if (!soft_edge(screen, box_x, box_y, box_w, box_h, radius)) return -1;
-  lv_obj_t* panel = box(screen, box_x, box_y, box_w, box_h, c.dialog, LV_OPA_COVER, radius);
+  lv_obj_t* panel = accented_card(screen, c, box_x, box_y, box_w, box_h, c.dialog, radius,
+                                  c.look != kLookGlow ? px(3) : 0, c.accent);
   if (!panel) return -1;
   // Where it rests: touches, and what its way there covers.
   if (panel_area) *panel_area = rect(box_x, rest_y, box_w, box_h);
-  lv_obj_set_style_border_color(panel, lv_color_hex(c.rule), 0);
-  lv_obj_set_style_border_width(panel, px(1), 0);
-  lv_obj_set_scrollable(panel, false);
-  if (c.look != kLookGlow && !box(panel, 0, 0, box_w, px(3), c.accent, LV_OPA_COVER, 0)) {
-    return -1;
-  }
   int32_t y = margin + (body_h - text_h) / 2;
   if (d.art) {
     const int32_t pic_y = margin + (body_h - pic) / 2;
     const unsigned frame = art_frame >= 0 ? static_cast<unsigned>(art_frame) : d.art->rest;
     if (picture(c, panel, margin, pic_y, *d.art, frame)) return -1;
-    if (art_area) *art_area = rect(box_x + px(1) + margin, box_y + px(1) + pic_y, pic, pic);
+    if (art_area) *art_area = rect(box_x + margin, box_y + pic_y, pic, pic);
   }
   const int32_t spin = d.spinner ? title_h : 0;
   label(panel, d.title, title_font, c.foreground, margin + shift, y,
@@ -342,9 +425,11 @@ int dialog(const Palette& c, lv_obj_t* screen, const Dialog& d, const lv_font_t*
   if (spin && spinner(c, panel, box_w - margin - spin / 2, y + spin / 2, spin, d.spin_angle)) {
     return -1;
   }
-  if (rule(c, panel, margin + shift, y + title_h + px(6), text_w, false)) return -1;
-  y += head;
-  paragraph(panel, d.text, line_font, c.muted, margin + shift, y, text_w, lines);
+  if (lines) {
+    if (rule(c, panel, margin + shift, y + title_h + px(6), text_w, false)) return -1;
+    y += head;
+    paragraph(panel, d.text, line_font, c.muted, margin + shift, y, text_w, lines);
+  }
   y = margin + body_h + margin;
   if (bar_area) *bar_area = rect(0, 0, 0, 0);
   if (d.progress >= 0) {
@@ -356,17 +441,21 @@ int dialog(const Palette& c, lv_obj_t* screen, const Dialog& d, const lv_font_t*
       return -1;
     }
     if (bar_area) {
-      *bar_area = rect(box_x + px(1) + margin, box_y + px(1) + y - (over > 0 ? over : 0),
-                       box_w - 2 * margin, bar_h + (over > 0 ? 2 * over : 0));
+      *bar_area = rect(box_x + margin, box_y + y - (over > 0 ? over : 0), box_w - 2 * margin,
+                       bar_h + (over > 0 ? 2 * over : 0));
     }
     y += bar_h + margin;
   }
-  // The answers: their bodies, the cursor where it is on its way, their texts.
+  // The answers: visible container on all themes, the cursor on its way, their texts.
   const int32_t row_w = box_w - margin, body = row_h - px(2);
   for (size_t i = 0; i < count; ++i) {
-    if (!row(c, panel, margin / 2, y + static_cast<int32_t>(i) * row_h, row_w, body, false, false)) {
-      return -1;
-    }
+    lv_obj_t* btn = box(panel, margin / 2, y + static_cast<int32_t>(i) * row_h, row_w, body,
+                        c.panel, LV_OPA_COVER, corner(c, body));
+    if (!btn) return -1;
+    lv_obj_set_scrollable(btn, false);
+    lv_obj_set_style_border_color(btn, lv_color_hex(c.rule), 0);
+    lv_obj_set_style_border_width(btn, px(1), 0);
+    lv_obj_set_style_border_opa(btn, LV_OPA_COVER, 0);
   }
   if (d.focus < count) {
     const int32_t rest = static_cast<int32_t>(d.focus) * 256;
@@ -377,8 +466,7 @@ int dialog(const Palette& c, lv_obj_t* screen, const Dialog& d, const lv_font_t*
     label(panel, d.items[i], item_font, c.foreground, margin / 2 + inset(c), y + px(3),
           row_w - 2 * inset(c));
     if (item_areas) {
-      // In screen pixels: the panel's border moves its children by its width.
-      item_areas[i] = rect(box_x + px(1) + margin / 2, rest_y + px(1) + y, row_w, body);
+      item_areas[i] = rect(box_x + margin / 2, rest_y + y, row_w, body);
     }
   }
   return 0;

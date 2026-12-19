@@ -40,46 +40,49 @@ struct Building {
 /* The room around the QR code for its frame (density 1 pixels). */
 const int32_t kQrFrame = 6;
 
-/* The QR code's place and scale on a frame: at its right, as large as fits
- * in half its width with its frame around it; scale 0 when too small. */
-size_t qr_place(const QrCode* qr, const Frame& frame, size_t* qx, size_t* qy) {
+/* The QR code's place and scale on a frame: at its right below the header
+ * rule, as large as fits in half its width with its frame around it; scale 0
+ * when too small. */
+size_t qr_place(const QrCode* qr, const Frame& frame, int32_t header_bottom, size_t* qx,
+                size_t* qy) {
   if (!qr || qr->empty()) return 0;
   const size_t side = qr->size() + 2 * kQrQuiet;
-  const size_t around = 2 * static_cast<size_t>(px(kQrFrame));
-  if (frame.height <= around || frame.width / 2 <= around) return 0;
+  const size_t pad = static_cast<size_t>(px(kQrFrame));
+  const size_t around = 2 * pad;
+  const size_t top_edge = static_cast<size_t>(header_bottom > 0 ? header_bottom : 0) +
+                          static_cast<size_t>(px(draw::kMargin) / 2);
+  const size_t bottom_pad = static_cast<size_t>(px(draw::kMargin) / 2);
+  if (frame.height <= top_edge + bottom_pad + around || frame.width / 2 <= around) return 0;
+  const size_t room_h = frame.height - top_edge - bottom_pad;
   const size_t max_scale = (frame.width / 2 - around) / side;
-  const size_t fits = (frame.height - around) / side;
+  const size_t fits = (room_h - around) / side;
   const size_t scale = fits < max_scale ? fits : max_scale;
   if (scale < 2) return 0;
-  *qx = frame.width - side * scale - static_cast<size_t>(px(draw::kMargin) / 2 + px(kQrFrame));
-  *qy = (frame.height - side * scale) / 2;
+  *qx = frame.width - side * scale - static_cast<size_t>(px(draw::kMargin) / 2) - pad;
+  *qy = top_edge + (room_h - side * scale) / 2;
   return scale;
 }
 
 /* The frame the code stands in: a panel under the accent's line, as a card. */
 int qr_frame(const Palette& c, lv_obj_t* screen, int32_t x, int32_t y, int32_t side) {
   const int32_t pad = px(kQrFrame);
-  lv_obj_t* panel = box(screen, x - pad, y - pad, side + 2 * pad, side + 2 * pad, c.panel,
-                        LV_OPA_COVER, 0);
-  if (!panel || !box(panel, 0, 0, side + 2 * pad, px(2), c.accent, LV_OPA_COVER, 0)) return -1;
-  lv_obj_set_scrollable(panel, false);
-  lv_obj_set_style_border_color(panel, lv_color_hex(c.rule), 0);
-  lv_obj_set_style_border_width(panel, px(1), 0);
-  lv_obj_set_style_border_opa(panel, LV_OPA_COVER, 0);
-  return 0;
+  return draw::accented_card(screen, c, x - pad, y - pad, side + 2 * pad, side + 2 * pad, c.panel,
+                             c.radius < 0 ? px(8) : c.radius, px(2), c.accent)
+             ? 0
+             : -1;
 }
 
 /* The thin bar that drains under the lines; where the page goes on, or -1. */
 int32_t countdown(PageRenderer::State& s, lv_obj_t* screen, int32_t right, int32_t y) {
   const Palette& c = s.colors;
-  const int32_t margin = px(draw::kMargin), h = px(3), top = y + px(5), width = right - margin;
+  const int32_t margin = px(draw::kMargin), h = px(3), top = y + px(8), width = right - margin;
   const int32_t left = width * page::countdown_at(s) / 1000;
   if (!box(screen, margin, top, width, h, c.track, LV_OPA_COVER, draw::corner(c, h)) ||
       (left >= h && !box(screen, margin, top, left, h, c.accent, LV_OPA_COVER, draw::corner(c, h)))) {
     return -1;
   }
   s.next.countdown.area = area(margin, top, width, h);
-  return top + h + px(5);
+  return top + h + px(8);
 }
 
 /* The page's picture at its frame, its top left corner at (x, y). */
@@ -136,15 +139,25 @@ int title_row(PageRenderer::State& s, lv_obj_t* screen, int32_t right, int32_t t
     if (status) lv_obj_set_style_text_align(status, LV_TEXT_ALIGN_RIGHT, 0);
     title_right -= width + px(10);
   }
-  label(screen, p.title, title_font, c.foreground, title_x, top,
-        title_right - title_x - (p.busy ? px(40) : 0));
-  if (p.busy) {  // one after the other while it moves, all three at rest
+  const int32_t dots_room = p.busy ? px(36) : 0;
+  const int32_t title_max = title_right - title_x - dots_room;
+  const bool title_fits =
+      !p.title || title_max <= 0 || draw::text_width(p.title, s.fonts.title) <= title_max;
+  const lv_font_t* shown_font = title_fits ? s.fonts.title : s.fonts.item;
+  const int32_t title_y =
+      title_fits
+          ? top
+          : top + (lv_font_get_line_height(s.fonts.title) - lv_font_get_line_height(shown_font)) / 2;
+  label(screen, p.title, shown_font, c.foreground, title_x, title_y, title_max);
+  if (p.busy) {  // right after the title text: one after the other while moving, all three at rest
+    const int32_t measured = p.title ? draw::text_width(p.title, shown_font) : 0;
+    const int32_t shown_w = measured < title_max ? measured : (title_max > 0 ? title_max : 0);
     const unsigned dots = page::busy_dots(s);
     label(screen,
           dots == 1   ? "."
           : dots == 2 ? ".."
                       : "...",
-          title_font, c.muted, title_right - px(32), top, px(32));
+          shown_font, c.muted, title_x + shown_w + px(4), title_y, px(32));
   }
   s.next.header.area = area(title_x, top, right - title_x, lv_font_get_line_height(title_font));
   return 0;
@@ -156,33 +169,49 @@ int32_t text_lines(PageRenderer::State& s, lv_obj_t* screen, int32_t right, int3
   const Palette& c = s.colors;
   const lv_font_t* font = s.fonts.line;
   const int32_t margin = px(draw::kMargin), line_h = lv_font_get_line_height(font) + px(2);
-  s.next.lines.area = area(margin, y, right - margin, static_cast<int32_t>(p.line_count) * line_h);
+  const int32_t start_y = y;
   int32_t text_right = right;
   if (p.aside && p.aside[0]) {
-    const int32_t limit = (right - margin) * 2 / 3;
-    const int32_t measured = draw::text_width(p.aside, font) + px(2);
-    const int32_t width = measured < limit ? measured : limit;
-    text_right -= width + px(10);
-    label(screen, p.aside, font, c.muted, right - width, y, width);
+    const int32_t room = right - margin;
+    const int32_t need_line = p.line_count ? draw::text_width(p.lines[0], font) + px(4) : 0;
+    const int32_t reserved = need_line < room / 2 ? need_line : room / 2;
+    const int32_t limit = room - reserved - px(10);
+    if (limit > px(40)) {
+      const int32_t measured = draw::text_width(p.aside, font) + px(2);
+      const int32_t width = measured < limit ? measured : limit;
+      text_right -= width + px(10);
+      label(screen, p.aside, font, c.muted, right - width, y, width);
+    }
   }
-  for (size_t i = 0; i < p.line_count && i < kPageLines; ++i, y += line_h) {
-    label(screen, p.lines[i], font, p.aside ? c.foreground : c.muted, margin, y, text_right - margin);
+  const bool wrap = p.qr && !p.aside;
+  for (size_t i = 0; i < p.line_count && i < kPageLines; ++i) {
+    lv_obj_t* l = label(screen, p.lines[i], font, p.aside ? c.foreground : c.muted, margin, y,
+                        text_right - margin);
+    if (wrap && l) {
+      lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
+      lv_obj_set_size(l, text_right - margin, LV_SIZE_CONTENT);
+      lv_obj_update_layout(l);
+      y += lv_obj_get_height(l) + px(3);
+    } else {
+      y += line_h;
+    }
   }
+  s.next.lines.area = area(margin, start_y, right - margin, y > start_y ? y - start_y : 0);
   return y;
 }
 
 /* A cell of the code: a panel under the accent's line, as the QR code's
- * frame, `text` in its middle. */
+ * frame, `text` centred below the stripe. */
 bool code_cell(PageRenderer::State& s, lv_obj_t* screen, int32_t x, int32_t y, int32_t w, int32_t h,
                const char* text) {
   const Palette& c = s.colors;
-  lv_obj_t* cell = box(screen, x, y, w, h, c.panel, LV_OPA_COVER, 0);
-  if (!cell || !box(cell, 0, 0, w, px(2), c.accent, LV_OPA_COVER, 0)) return false;
-  lv_obj_set_scrollable(cell, false);
-  lv_obj_set_style_border_color(cell, lv_color_hex(c.rule), 0);
-  lv_obj_set_style_border_width(cell, px(1), 0);
-  lv_obj_set_style_border_opa(cell, LV_OPA_COVER, 0);
-  lv_obj_t* digits = label(cell, text, s.fonts.code, c.foreground, 0, px(7), w);
+  const int32_t stripe = px(2);
+  lv_obj_t* cell = draw::accented_card(screen, c, x, y, w, h, c.panel, c.radius < 0 ? px(6) : c.radius,
+                                       stripe, c.accent);
+  if (!cell) return false;
+  const int32_t font_h = lv_font_get_line_height(s.fonts.code);
+  const int32_t digit_y = stripe + (h - stripe - font_h) / 2;
+  lv_obj_t* digits = label(cell, text, s.fonts.code, c.foreground, 0, digit_y, w);
   if (!digits) return false;
   lv_obj_set_style_text_align(digits, LV_TEXT_ALIGN_CENTER, 0);
   return true;
@@ -255,9 +284,25 @@ int body(PageRenderer::State& s, lv_obj_t* screen, int32_t width, int32_t height
   const Page& p = *s.p;
   const Palette& c = s.colors;
   const int32_t margin = px(draw::kMargin);
+  const Art* inline_art =
+      !p.spinner && p.art && (p.art == &art::kFailure || p.art == &art::kSuccess) ? p.art : NULL;
   if (p.spinner) {
     y = wait_lines(s, screen, right, y, height);
     if (y < 0) return -1;
+  } else if (inline_art) {
+    const int32_t size = px(inline_art->size);
+    const int32_t line_h = lv_font_get_line_height(s.fonts.line) + px(2);
+    const int32_t lines_h = static_cast<int32_t>(p.line_count) * line_h;
+    const int32_t block_h = lines_h > size ? lines_h : size;
+    const int32_t top = y + px(6);
+    if (picture(s, screen, *inline_art, margin, top + (block_h - size) / 2)) return -1;
+    const int32_t shift = size + px(14);
+    int32_t ly = top + (block_h - lines_h) / 2;
+    s.next.lines.area = area(margin + shift, ly, right - margin - shift, lines_h);
+    for (size_t i = 0; i < p.line_count && i < kPageLines; ++i, ly += line_h) {
+      label(screen, p.lines[i], s.fonts.line, c.muted, margin + shift, ly, right - margin - shift);
+    }
+    y = top + block_h + px(6);
   } else {
     y = text_lines(s, screen, right, y);
   }
@@ -265,7 +310,7 @@ int body(PageRenderer::State& s, lv_obj_t* screen, int32_t width, int32_t height
     y = code_panel(s, screen, right, y);
     if (y < 0) return -1;
   }
-  if (p.countdown >= 0 && right > margin) {
+  if (p.countdown >= 0 && !p.custom && right > margin) {
     y = countdown(s, screen, right, y);
     if (y < 0) return -1;
   }
@@ -291,12 +336,35 @@ int body(PageRenderer::State& s, lv_obj_t* screen, int32_t width, int32_t height
     s.custom_area = s.next.custom.area;
     return p.custom->draw(p.custom->context, where);
   }
+  if (p.items && p.list == kListRows && p.code && p.code[0] && p.item_count() <= 2) {
+    const int32_t room = right - margin;
+    const int32_t compact = room > px(360) ? px(360) : room;
+    const int32_t list_x = margin + (room - compact) / 2;
+    lv_obj_t* holder = box(screen, list_x, 0, compact + px(draw::kMargin) / 2, height, 0,
+                           LV_OPA_TRANSP, 0);
+    if (!holder) return -1;
+    lv_obj_set_scrollable(holder, false);
+    if (page::list(s, holder, compact + px(draw::kMargin) / 2, y, list_bottom)) return -1;
+    s.next.list.x1 += list_x;
+    s.next.list.x2 += list_x;
+    s.next.cursor.area.x1 += list_x;
+    s.next.cursor.area.x2 += list_x;
+    for (size_t i = 0; i < s.next.rows && i < page::kSightMax; ++i) {
+      s.next.row[i].area.x1 += list_x;
+      s.next.row[i].area.x2 += list_x;
+    }
+    for (size_t i = 0; i < s.target_count; ++i) {
+      s.targets[i].area.x1 += list_x;
+      s.targets[i].area.x2 += list_x;
+    }
+    return 0;
+  }
   if (p.items && (p.list == kListGrid ? page::grid(s, screen, right, y, bottom)
                                      : page::list(s, screen, right, y, list_bottom))) {
     return -1;
   }
   // The page's picture: where the list would be, or in the room under its rows.
-  const Art* art = p.spinner ? NULL : page::art_of(p);
+  const Art* art = p.spinner || inline_art ? NULL : page::art_of(p);
   if (art) {
     const int32_t size = px(art->size);
     const int32_t rows = static_cast<int32_t>(p.item_count());
@@ -313,20 +381,25 @@ int body(PageRenderer::State& s, lv_obj_t* screen, int32_t width, int32_t height
 const int32_t kEnterShift = 56;
 
 /* The title row, then the page under it: on its way in from a side, what is
- * under the title is drawn that much off its place. */
-int parts(PageRenderer::State& s, lv_obj_t* screen, int32_t width, int32_t height, int32_t right,
-          int32_t top, int32_t y) {
-  if (title_row(s, screen, right, top)) return -1;
+ * under the title slides in clipped clear of the left rail and fades up. */
+int parts(PageRenderer::State& s, lv_obj_t* screen, int32_t width, int32_t height,
+          int32_t title_right, int32_t body_right, int32_t top, int32_t y) {
+  if (title_row(s, screen, title_right, top)) return -1;
   int side = 0;
   const int32_t at = page::enter_at(s, &side);
-  const uint32_t first = lv_obj_get_child_count(screen);
-  if (body(s, screen, width, height, right, y)) return -1;
   s.shifted = at < 256;
-  if (!s.shifted) return 0;
+  if (!s.shifted) return body(s, screen, width, height, body_right, y);
+  const int32_t clip_x = s.colors.look == kLookGlow ? px(8) : 0;
+  lv_obj_t* clip = box(screen, clip_x, y - px(4), width - clip_x, height - (y - px(4)), 0,
+                       LV_OPA_TRANSP, 0);
+  lv_obj_t* inner = clip ? box(clip, -clip_x, -(y - px(4)), width, height, 0, LV_OPA_TRANSP, 0) : NULL;
+  if (!inner) return -1;
+  lv_obj_set_scrollable(clip, false);
+  lv_obj_set_scrollable(inner, false);
+  if (body(s, inner, width, height, body_right, y)) return -1;
   const int32_t off = side * px(kEnterShift) * (256 - at) / 256;
-  for (uint32_t i = first; i < lv_obj_get_child_count(screen); ++i) {
-    lv_obj_set_style_translate_x(lv_obj_get_child(screen, static_cast<int32_t>(i)), off, 0);
-  }
+  lv_obj_set_style_translate_x(inner, off, 0);
+  lv_obj_set_style_opa(inner, static_cast<lv_opa_t>(80 + at * 175 / 256), 0);
   return 0;
 }
 
@@ -464,8 +537,10 @@ bool PageRenderer::render(const Page& p, Frame& frame, Area* changed) {
   s.p = &p;
   s.colors = draw::scaled(palette(static_cast<Theme>(theme)));
   s.fonts = fonts(language(), draw::density());
+  const int32_t top = px(10);
+  const int32_t body_top = top + lv_font_get_line_height(s.fonts.title) + px(6);
   size_t qx = 0, qy = 0;
-  const size_t qr_scale = qr_place(p.qr, frame, &qx, &qy);
+  const size_t qr_scale = qr_place(p.qr, frame, body_top - px(4), &qx, &qy);
   // The page's digest: the same as last time, nothing is built or drawn.
   page::Drawn& next = s.next;
   next = page::Drawn();
@@ -537,31 +612,31 @@ bool PageRenderer::render(const Page& p, Frame& frame, Area* changed) {
   const int32_t width = static_cast<int32_t>(frame.width);
   const int32_t height = static_cast<int32_t>(frame.height);
   const int32_t margin = px(draw::kMargin);
+  const int32_t title_right = width - margin;
   const int32_t right =
-      qr_scale ? static_cast<int32_t>(qx) - px(kQrFrame) - margin / 2 : width - margin;
+      qr_scale ? static_cast<int32_t>(qx) - px(kQrFrame) - margin / 2 : title_right;
   const bool was_shifted = s.shifted;
   s.shifted = false;
   {
     Building building(display);
     lv_obj_clean(screen);
     lv_obj_set_scrollable(screen, false);
-    const int32_t top = px(10);
-    const int32_t y = top + lv_font_get_line_height(s.fonts.title) + px(6);
+    const int32_t y = body_top;
     bool error = false;
     switch (p.backdrop) {
       case kBackdropPage:
         lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, 0);
         error = draw::backdrop(c, screen, width, height, y - px(4)) ||
-                draw::rule(c, screen, margin, y - px(4), right - margin, false) ||
+                draw::rule(c, screen, margin, y - px(4), title_right - margin, false) ||
                 (qr_scale &&
                  qr_frame(c, screen, static_cast<int32_t>(qx), static_cast<int32_t>(qy),
                           static_cast<int32_t>((p.qr->size() + 2 * kQrQuiet) * qr_scale))) ||
-                parts(s, screen, width, height, right, top, y);
+                parts(s, screen, width, height, title_right, right, top, y);
         break;
       case kBackdropDim:  // over the application's own picture
         lv_obj_set_style_bg_opa(screen, LV_OPA_TRANSP, 0);
         error = !box(screen, 0, 0, width, height, 0x000000, LV_OPA_70, 0) ||
-                parts(s, screen, width, height, right, top, y);
+                parts(s, screen, width, height, title_right, right, top, y);
         break;
       case kBackdropNone:  // only what is over the page
         lv_obj_set_style_bg_opa(screen, LV_OPA_TRANSP, 0);

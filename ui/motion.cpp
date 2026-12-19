@@ -540,5 +540,43 @@ int draw::live_bar(const DrawContext& where, int32_t x, int32_t y, int32_t width
   return progress_bar(where.colors, where.screen, x, y, width, at, sheen, parts);
 }
 
+lv_area_t draw::slide_cursor(const DrawContext& where, uint32_t space, const lv_area_t& to,
+                             lv_opa_t* opa) {
+  PageRenderer::State* s = static_cast<PageRenderer::State*>(where.kit);
+  if (!s) {
+    if (opa) *opa = LV_OPA_COVER;
+    return to;
+  }
+  const int32_t w = to.x2 - to.x1 + 1, h = to.y2 - to.y1 + 1;
+  const int32_t reach = (w > h ? w : h) * 3;
+  lv_opa_t local = LV_OPA_COVER;
+  const lv_area_t at = page::cursor_place(*s, space, to, reach, &local);
+  if (opa) *opa = local;
+  s->next.cursor.area = at;
+  s->next.cursor.key =
+      page::hash_value(page::hash_value(page::hash_value(page::kSeed, at.x1), at.y1), local);
+  return at;
+}
+
+int draw::countdown_bar(const DrawContext& where, int32_t x, int32_t y, int32_t width,
+                        int countdown, uint32_t color) {
+  PageRenderer::State* s = static_cast<PageRenderer::State*>(where.kit);
+  const Palette& c = where.colors;
+  const int32_t h = px(3);
+  const int32_t permille = s ? page::countdown_at(*s)
+                             : (countdown < 0 ? 0 : countdown > 100 ? 100 : countdown) * 10;
+  const int32_t left = width * permille / 1000;
+  const uint32_t fill = color ? color : c.accent;
+  if (!box(where.screen, x, y, width, h, c.track, LV_OPA_COVER, corner(c, h)) ||
+      (left >= h && !box(where.screen, x, y, left, h, fill, LV_OPA_COVER, corner(c, h)))) {
+    return -1;
+  }
+  if (s) {
+    s->next.countdown.area = page::area(x, y, width, h);
+    s->next.countdown.key = page::hash_value(page::kSeed, permille);
+  }
+  return 0;
+}
+
 }  // namespace ui
 }  // namespace nbt

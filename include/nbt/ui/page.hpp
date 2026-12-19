@@ -33,6 +33,8 @@ enum ItemFlag {
   kItemPicked = 1 << 1,  // being moved: an orange body
   kItemWarn = 1 << 2,    // the value in the warning colour
   kItemSmall = 1 << 3,   // the text in the smaller font (a sentence)
+  kItemNav = 1 << 4,     // opens another screen: a disclosure chevron at the right
+  kItemOk = 1 << 5,      // the value in the healthy/active green colour
 };
 
 /* A row of a list or a tile of a grid. A tile shows `icon` (an
@@ -214,7 +216,8 @@ struct Page {
   /* The focused item is held down and acts once held this long (ms): a line
    * fills along its cursor meanwhile. 0 (the default): not held. */
   unsigned hold_ms;
-  int countdown;  // a thin bar under the lines that drains: 0-100 of the time left; -1 none
+  bool hold_warn;  // tint the hold line as a destructive/stop action
+  int countdown;   // a thin bar under the lines that drains: 0-100 of the time left; -1 none
   /* How deep in the menus the page is: one deeper than the page before comes
    * in from the right, one less deep from the left (nbt/ui/motion.hpp); the
    * same depth (0, the default, everywhere): at once. */
@@ -225,7 +228,7 @@ struct Page {
         progress(-1), step_label(NULL), step_progress(0), spinner(false), spin_angle(0),
         art(NULL), picture(NULL), items(NULL), focus(0), list(kListRows), detail_x(150), name_tick(0), dialog(NULL),
         toast(NULL), badge(NULL), hint(NULL), backdrop(kBackdropPage), custom(NULL), qr(NULL),
-        theme(-1), hold_ms(0), countdown(-1), depth(0) {
+        theme(-1), hold_ms(0), hold_warn(false), countdown(-1), depth(0) {
     memset(lines, 0, sizeof(lines));
   }
   /* Appends a line; false when kPageLines are there. */

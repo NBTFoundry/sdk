@@ -96,6 +96,13 @@ uint32_t header_key(const Page& p) {
   for (size_t i = 0; i < p.header.tab_count && i < kHeaderTabs; ++i) h = hash_text(h, p.header.tabs[i]);
   h = hash_value(h, p.header.tab);
   h = hash_value(h, p.header.link);
+  bool picked = false;
+  if (p.items && p.focus < p.item_count()) {
+    Item item = Item();
+    p.items->get(p.focus, item);
+    picked = (item.flags & kItemPicked) != 0;
+  }
+  h = hash_value(h, static_cast<unsigned char>(picked));
   // The focus on a header slot, or none (any item).
   return hash_value(h, p.focus >= p.item_count() ? p.focus : p.slots());
 }

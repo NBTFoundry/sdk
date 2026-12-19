@@ -22,28 +22,80 @@ const int32_t kScrollbarWidth = 6, kScrollbarGap = 6, kThumbMin = 18, kLiveDot =
  * detail column, its value at the right end; before the text of a running
  * application, its dot. */
 bool row_texts(const PageRenderer::State& s, lv_obj_t* body, const Item& item, bool focus,
-               int32_t w, int32_t h) {
+               int32_t w, int32_t h, bool has_icons, bool has_nav) {
   const Palette& c = s.colors;
   const Fonts& f = s.fonts;
   const int32_t margin = px(draw::kMargin);
   int32_t inset = draw::inset(c);
-  // Where the text area ends: the same with and without the focus's mark.
-  const int32_t right = w - margin / 2 - draw::inset(c) - draw::mark_room(c);
+  const int32_t nav_room = has_nav ? px(14) : 0;
+  // Where the text area ends: the same with and without the focus's mark or chevron.
+  const int32_t right = w - margin / 2 - draw::inset(c) - nav_room;
   const int32_t small_y = (h - lv_font_get_line_height(f.line)) / 2;
   int32_t text_right = right;
-  if (item.flags & kItemActive) {
+  if (has_nav && (item.flags & kItemNav) != 0) {
+    if (draw::chevron(body, w - margin / 2 - draw::inset(c) - px(5), (h - px(12)) / 2,
+                      focus ? c.foreground : c.muted)) {
+      return false;
+    }
+  }
+  if (has_icons) {
+    const int32_t max_icon = px(48);
+    const int32_t side = h - px(6) < max_icon ? h - px(6) : max_icon;
+    if (side > px(8)) {
+      const int32_t iy = (h - side) / 2;
+      if (item.icon) {
+        const lv_image_dsc_t* pic = static_cast<const lv_image_dsc_t*>(item.icon);
+        lv_obj_t* image = lv_image_create(body);
+        if (!image) return false;
+        lv_image_set_src(image, pic);
+        if (static_cast<int32_t>(pic->header.h) > side && pic->header.h > 0) {
+          lv_image_set_scale(image, static_cast<uint32_t>(side * 256 / pic->header.h));
+          lv_image_set_pivot(image, 0, 0);
+          const int32_t drawn_w = static_cast<int32_t>(pic->header.w) * side /
+                                  static_cast<int32_t>(pic->header.h);
+          lv_obj_set_pos(image, inset + (side - drawn_w) / 2, iy);
+        } else {
+          lv_obj_set_pos(image, inset + (side - static_cast<int32_t>(pic->header.w)) / 2,
+                         iy + (side - static_cast<int32_t>(pic->header.h)) / 2);
+        }
+      } else if (!draw::fallback_icon(body, c, f.line, inset, iy, side, item.text)) {
+        return false;
+      }
+      if (item.flags & kItemActive) {
+        const int32_t dot = px(kLiveDot);
+        lv_obj_t* badge =
+            box(body, inset + side - dot / 2, iy + side - dot, dot, dot, draw::kLive,
+                LV_OPA_COVER, LV_RADIUS_CIRCLE);
+        if (!badge) return false;
+        if (focus) {
+          lv_obj_set_style_border_color(badge, lv_color_white(), 0);
+          lv_obj_set_style_border_width(badge, px(1), 0);
+          lv_obj_set_style_border_opa(badge, LV_OPA_COVER, 0);
+        }
+      }
+      inset += side + px(10);
+    }
+  } else if (item.flags & kItemActive) {
     const int32_t dot = px(kLiveDot);
     if (!draw::live_mark(body, inset, (h - dot) / 2, dot, dot, focus)) return false;
     inset += dot + px(8);
   }
+  const bool small = (item.flags & kItemSmall) != 0;
+  const lv_font_t* label_font = small ? f.line : f.item;
   if (item.value && item.value[0]) {
-    const int32_t limit = (right - inset) / 3, measured = draw::text_width(item.value, f.line) + px(2);
+    const int32_t avail = right - inset;
+    const int32_t text_w = draw::text_width(item.text ? item.text : "", label_font);
+    const int32_t keep = avail * 2 / 5;
+    const int32_t label_need = text_w < keep ? text_w : keep;
+    const int32_t room = avail - label_need - px(10);
+    const int32_t limit = room > avail / 3 ? room : avail / 3;
+    const int32_t measured = draw::text_width(item.value, f.line) + px(2);
     const int32_t width = measured < limit ? measured : limit;
-    lv_obj_t* value = label(body, item.value, f.line,
-                            focus                         ? c.foreground
-                            : (item.flags & kItemWarn) != 0 ? c.action
-                                                            : c.muted,
-                            right - width, small_y, width);
+    const uint32_t val_color = focus                          ? c.foreground
+                               : (item.flags & kItemWarn) != 0 ? c.action
+                               : (item.flags & kItemOk) != 0   ? draw::kLive
+                                                               : c.muted;
+    lv_obj_t* value = label(body, item.value, f.line, val_color, right - width, small_y, width);
     if (!value) return false;
     lv_obj_set_style_text_align(value, LV_TEXT_ALIGN_RIGHT, 0);
     text_right = right - width - px(8);
@@ -56,10 +108,8 @@ bool row_texts(const PageRenderer::State& s, lv_obj_t* body, const Item& item, b
     }
     text_right = x - px(8);
   }
-  const bool small = (item.flags & kItemSmall) != 0;
   const uint32_t color = (!focus && item.style == kItemAction) ? c.action : c.foreground;
-  label(body, item.text, small ? f.line : f.item, color, inset, small ? small_y : px(3),
-        text_right - inset);
+  label(body, item.text, label_font, color, inset, small ? small_y : px(3), text_right - inset);
   return true;
 }
 
@@ -123,18 +173,20 @@ int list(PageRenderer::State& s, lv_obj_t* screen, int32_t right, int32_t y, int
   d.scroll = scroll;
   d.first = first;
   d.rows = last - first < kSightMax ? last - first : kSightMax;
-  bool picked = false, action = false;
+  bool picked = false, action = false, has_icons = false, has_nav = false;
   for (size_t i = first; i < first + d.rows; ++i) {  // the bodies: a tile, a running or moving row
     Item item = Item();
     p.items->get(i, item);
+    has_icons = has_icons || item.icon != NULL;
+    has_nav = has_nav || (item.flags & kItemNav) != 0;
     const bool moving = i == p.focus && (item.flags & kItemPicked);
     const int32_t top = static_cast<int32_t>(i) * row_h - scroll;
     if (i == p.focus) {
       picked = moving;
       action = item.style == kItemAction;
     }
-    if (moving || (item.flags & kItemActive)) {
-      if (!draw::active_row(c, list, gutter, top, row_w, body_h, moving, moving)) return -1;
+    if (!moving && (item.flags & kItemActive)) {
+      if (!draw::active_row(c, list, gutter, top, row_w, body_h, false, false)) return -1;
     } else if (tiles && !draw::row(c, list, gutter, top, row_w, body_h, false, false)) {
       return -1;
     }
@@ -143,15 +195,17 @@ int list(PageRenderer::State& s, lv_obj_t* screen, int32_t right, int32_t y, int
       return -1;
     }
   }
-  if (p.focus >= first && p.focus < first + d.rows && !picked) {
+  if (p.focus >= first && p.focus < first + d.rows) {
     // In the list's own coordinates, so that it slides on while the rows scroll.
     lv_opa_t opa = LV_OPA_COVER;
     const lv_area_t to = area(0, static_cast<int32_t>(p.focus) * row_h, gutter + row_w, row_h);
     const lv_area_t at = cursor_place(s, hash_value(title, count), to, kSlideRows * row_h, &opa);
     lv_obj_t* line = box(list, at.x1, at.y1 - scroll, gutter + row_w, row_h, 0, LV_OPA_TRANSP, 0);
-    lv_obj_t* body = line ? draw::row(c, line, gutter, 0, row_w, body_h, true, action) : NULL;
-    if (!body || draw::mark(c, line, body, row_w, body_h) ||
-        draw::hold_line(c, body, row_w, body_h, hold_at(s))) {
+    lv_obj_t* body = line ? (picked ? draw::active_row(c, line, gutter, 0, row_w, body_h, true, true)
+                                    : draw::row(c, line, gutter, 0, row_w, body_h, true, action))
+                          : NULL;
+    if (!body || (!picked && (draw::mark(c, line, body, row_w, body_h) ||
+                              draw::hold_line(c, body, row_w, body_h, hold_at(s), p.hold_warn)))) {
       return -1;
     }
     lv_obj_set_scrollable(line, false);
@@ -159,8 +213,9 @@ int list(PageRenderer::State& s, lv_obj_t* screen, int32_t right, int32_t y, int
     d.cursor.area = area(0, y + at.y1 - scroll, right, row_h);
     if (d.cursor.area.y1 < d.list.y1) d.cursor.area.y1 = d.list.y1;
     if (d.cursor.area.y2 > d.list.y2) d.cursor.area.y2 = d.list.y2;
-    d.cursor.key =
-        hash_value(hash_value(hash_value(hash_value(kSeed, at.y1), opa), action), hold_at(s));
+    d.cursor.key = hash_value(
+        hash_value(hash_value(hash_value(hash_value(kSeed, at.y1), opa), action), picked),
+        hold_at(s) + (p.hold_warn ? 512 : 0));
   } else {
     cursor_gone(s);
   }
@@ -169,7 +224,9 @@ int list(PageRenderer::State& s, lv_obj_t* screen, int32_t right, int32_t y, int
     p.items->get(i, item);
     const int32_t top = static_cast<int32_t>(i) * row_h - scroll;
     lv_obj_t* texts = box(list, gutter, top, row_w, body_h, 0, LV_OPA_TRANSP, 0);
-    if (!texts || !row_texts(s, texts, item, i == p.focus, row_w, body_h)) return -1;
+    if (!texts || !row_texts(s, texts, item, i == p.focus, row_w, body_h, has_icons, has_nav)) {
+      return -1;
+    }
     lv_obj_set_scrollable(texts, false);
     Region& r = d.row[i - first];
     r.area = area(0, y + top, right, row_h);

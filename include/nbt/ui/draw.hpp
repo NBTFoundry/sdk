@@ -33,6 +33,8 @@ inline int32_t px(int32_t units) {
 Palette scaled(const Palette& palette);
 
 static const int32_t kMargin = 16, kBarHeight = 8;
+/* Healthy / connected / completed status green, shared across themes. */
+static const uint32_t kLive = 0x4fd6a0;
 /* A dialog comes up kDialogRise into place, inside a dark frame kSoftEdge wide. */
 static const int32_t kDialogRise = 12, kSoftEdge = 4;
 
@@ -78,8 +80,28 @@ lv_obj_t* row(const Palette& c, lv_obj_t* parent, int32_t x, int32_t y, int32_t 
  * value there does not move when the row takes the focus. */
 int32_t mark_room(const Palette& c);
 /* The line that fills along the cursor `body` (w x h) of an item held down:
- * `at` of 256 of the time it takes; nothing at 0. 0, or -1. */
-int hold_line(const Palette& c, lv_obj_t* body, int32_t w, int32_t h, int32_t at);
+ * `at` of 256 of the time it takes; nothing at 0. `warn` tints it as a stop
+ * action instead of white. 0, or -1. */
+int hold_line(const Palette& c, lv_obj_t* body, int32_t w, int32_t h, int32_t at,
+              bool warn = false);
+/* A rounded disclosure chevron `>` (or `<` when `left`) (5 x 12 units) at (x, y). 0, or -1. */
+int chevron(lv_obj_t* parent, int32_t x, int32_t y, uint32_t color, bool left = false);
+/* A fallback square icon `size` x `size` with `name`'s upper-case initial on
+ * a deterministic muted background and subtle border. NULL on OOM. */
+lv_obj_t* fallback_icon(lv_obj_t* parent, const Palette& c, const lv_font_t* font, int32_t x,
+                        int32_t y, int32_t size, const char* name);
+/* A card panel with a flush top accent stripe (`accent_h` pixels; 0 for none)
+ * and left/right/bottom rule borders so no border sits above the stripe. */
+lv_obj_t* accented_card(lv_obj_t* parent, const Palette& c, int32_t x, int32_t y, int32_t w,
+                        int32_t h, uint32_t fill, int32_t radius, int32_t accent_h,
+                        uint32_t accent_color);
+/* Cursor sliding helper for Custom widgets (review / result buttons). */
+lv_area_t slide_cursor(const DrawContext& where, uint32_t space, const lv_area_t& to,
+                       lv_opa_t* opa);
+/* A thin draining countdown bar (0-100) drawn inside a Custom widget; `color`
+ * 0 uses the theme's accent. Moves smoothly via PageRenderer::animate(). */
+int countdown_bar(const DrawContext& where, int32_t x, int32_t y, int32_t width, int countdown,
+                  uint32_t color = 0);
 /* A running application's sign, `w` x `h`: light on the cursor, else green. */
 lv_obj_t* live_mark(lv_obj_t* parent, int32_t x, int32_t y, int32_t w, int32_t h, bool focus);
 /* A running application's body (green), or one being moved (orange). */

@@ -71,11 +71,11 @@ application's state each frame:
 | `progress`, `step_label`/`step_progress`, `spinner` | bars, a wait |
 | `picture` | a still image over a wait's lines (an application's icon while it starts) |
 | `countdown` | a thin bar under the lines that drains: 0-100 of the time left before the page closes |
-| `hold_ms` | the focused item is held and acts once held that long: a line fills along its cursor |
+| `hold_ms`, `hold_warn` | the focused item is held and acts once held that long: a line fills along its cursor (`hold_warn`: tinted as a stop action) |
 | `depth` | how deep in the menus the page is: it slides in from the right when deeper than the one before, from the left when less deep |
 | `art` | a moving picture ("Pictures") |
-| `items`, `focus`, `list` | rows (`kListRows`) or tiles (`kListGrid`): a row's `value` at its right end, a grid's last row only as many tiles as it has; only the rows in sight are made |
-| `header` | tabs and a gear after the items, as focus slots; right of them `link`, how a phone reaches the car (`kLinkNone`, `kLinkWifi`, `kLinkUsb`; `kLinkHidden` by default) |
+| `items`, `focus`, `list` | rows (`kListRows`) or tiles (`kListGrid`): `kItemNav` shows a disclosure chevron, `kItemOk` colours a value green, a row's `value` sits at its right end, a grid caps small counts and shows icons in lists too; only the rows in sight are made |
+| `header` | tabs and a gear after the items, as focus slots; right of them `link`, how a phone reaches the car (`kLinkNone`, `kLinkWifi`, `kLinkUsb` in healthy green; `kLinkHidden` by default) |
 | `dialog` | a question, message or wait over the dimmed page; its `art` a picture left of the text, its `progress` a bar |
 | `toast`, `badge` | a notice, a frame rate |
 | `custom`, `qr` | the application's own drawing; a QR code (`qr.hpp`) in a frame at the right |
@@ -135,7 +135,7 @@ rest.
 | A dialog's answers | the cursor slides from one to the next |
 | The header's tabs | the current tab's box slides to the tab chosen |
 | `toast` | comes up, then fades once the application clears it |
-| `busy` | one to three dots, in turn |
+| `busy` | one to three dots right after the title, in turn |
 | A focused tile's long name | scrolls to and fro |
 | A picture (`spinner`, `art`) | plays its frames: round and round, or once |
 | A page of another `depth` | what is under the title comes in from the side (170 ms): from the right when deeper, from the left when less deep; pages of one depth change at once, as a page with a QR code does |
@@ -149,7 +149,7 @@ rest.
 - A bar shows quarter marks, a lit head and, for `progress` and a dialog's,
   its percentage at the right end. In a `Custom`: `draw::live_bar(where, x,
   y, width, progress, parts)` is the same bar as a widget (it fills and
-  shines by itself, `parts` marks; at most four), `draw::progress_bar()` the
+  shines by itself, `parts` marks; at most four), `draw::countdown_bar()` the same for a draining countdown, `draw::progress_bar()` the
   still one and `draw::percent()` its figure.
 - A caller without `Window` (NBT Manager): `PageRenderer::animate(page, now)`
   before `render()`, then `due_ms(now)` says when to draw again (0: it
@@ -191,10 +191,9 @@ they follow the theme.
 
 ## Drawing
 
-`draw.hpp` holds the pieces pages are made of (boxes, labels, bars, the
+`draw.hpp` holds the pieces pages are made of (boxes, labels, bars, accented cards, fallback icons, chevrons, the
 cursor, rules, the backdrop, a spinner, a dialog) for a `Custom` or a screen
-of the application's own, opaque or transparent. Sizes are at density 1; `px()` scales them (2 on a
-car's panel).
+of the application's own, opaque or transparent. Sizes are at density 1; `px()` scales them (2 on panels from 800×480 upward).
 
 A screen that changes every frame (live gauges) keeps its own LVGL objects
 instead of a `Custom`, which is built again whenever its key changes: a

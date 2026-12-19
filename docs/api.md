@@ -320,8 +320,11 @@ tester (declared `--bridge 1.8 --bridge-optional diag --bridge-diag
   `codes(ecu, mask, ...)` (19 02), `clear(ecu)` (14, only parked), or
   `request(ecu, uds, ...)` for any request the policy allows: with bridge
   1.9, `control` writes (2E), input/output control (2F) and routines (31),
-  only parked unless the rule adds `drive`. The driver sees each class as a
-  permission before the app installs (the manager's `docs/permissions.md`).
+  only parked unless the rule adds `drive`; with bridge 1.24,
+  `mhd-monitor` sends exactly `2C 88 01` (MHD's monitor block: `6C 88` and
+  its data, `7F 2C` without MHD), e.g. `12:read+mhd-monitor`. The driver
+  sees each class as a permission before the app installs (the manager's
+  `docs/permissions.md`).
 - Each call blocks until the answer: call it off the drawing thread. Calling
   `cancel()` from another thread aborts an in-flight request and makes
   further calls return `kCancelled` immediately. A negative answer is `kOk`

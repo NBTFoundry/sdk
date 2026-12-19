@@ -53,7 +53,10 @@ while (!lifecycle.stopping()) {
 - `over_picture`: pages over the application's own GL picture
   (`draw_over()`, then the application swaps). `keep_gl_state(true)` when
   its GL code counts on state staying as it set it (a GL 1 shim's): the
-  page's drawing puts it back.
+  page's drawing puts it back. A loop that draws only when something
+  changed (no picture of its own moving) also draws when
+  `renderer().due_ms(now)` comes round, or a move shows its first frame
+  and stops there (the libretro host before SDK 0.21.1).
 - `show(surface)`: a screen of the application's own LVGL objects instead
   of a page ("Drawing"); the next `show(page)` draws its page whole.
 - A health check (no window) draws off screen and logs the first frame's
@@ -276,3 +279,8 @@ Actions. Hints, the badge, custom drawing and the QR code stay on the car.
   language, written as PPM files and digests (`build/ui-gallery --out DIR`).
 - `make vm-ui`: the test application as a module and a guest in the QNX
   6.5 VM; their digests must equal the desktop's.
+- `make perf` (also in `make test`): `ui-perf`, each move's frames, pixels
+  redrawn and time per test page and theme, with budgets
+  (`tests/ui_perf.cpp`), then the libretro host's menu drawn until the
+  cursor arrives. Before a release, run it at the last release's tag and
+  here on the same machine: time per move is compared by hand.

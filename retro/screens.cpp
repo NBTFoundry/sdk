@@ -138,6 +138,8 @@ void present(Host& h, uint64_t now) {
   video.swap();
   h.screen_dirty = false;
   h.drawn_ms = now;
+  const unsigned due = h.window.renderer().due_ms(now);
+  h.motion_due_ms = due ? now + due : 0;
 }
 
 void draw_loading(Host& h, uint64_t now) {

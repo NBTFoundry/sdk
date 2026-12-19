@@ -254,6 +254,33 @@ class RetroHostTest(unittest.TestCase):
         self.knob.send(struct.pack("<BBBBIIi", 0x43, 1, 1, 0, self.seq["knob"], keys, self.rotation))
         time.sleep(hold)
 
+    def screen(self):
+        """The Xvfb screen's pixels (xwd's dump after its header)."""
+        dump = subprocess.run(["xwd", "-root", "-silent", "-display", self.display],
+                              check=True, stdout=subprocess.PIPE).stdout
+        header_size, = struct.unpack(">I", dump[:4])
+        ncolors, = struct.unpack(">I", dump[76:80])
+        return dump[header_size + 12 * ncolors:]
+
+    # CI installs xwd (x11-apps): there, this test never skips.
+    @unittest.skipUnless(shutil.which("xwd") or os.environ.get("CI"), "xwd not installed")
+    def test_the_menu_cursor_arrives_without_more_input(self):
+        # The cursor slides to the row a move focused (SDK 0.18.0's motion):
+        # the menus are drawn until it has arrived, not up to half a second
+        # later, nor only at the next move.
+        app = self.start()
+        self.knob_state(0, hold=1.0)  # the list shown, at rest
+        rest = self.screen()
+        moved = time.monotonic()
+        self.knob_state(0, turn=1, hold=0.0)
+        time.sleep(max(0.0, moved + 0.35 - time.monotonic()))
+        soon = self.screen()
+        time.sleep(max(0.0, moved + 1.35 - time.monotonic()))
+        later = self.screen()
+        self.assertNotEqual(rest, later)  # the move was made
+        self.assertTrue(soon == later, "the cursor was still on its way after 0.35 s")
+        self.assertEqual(app.stop(), 0, app.stderr)
+
     def test_a_game_is_played_saved_and_resumed(self):
         app = self.start(region="pal")
         # The list: the core's extensions in any case, by name; south chooses.

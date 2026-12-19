@@ -138,6 +138,9 @@ struct Host {
    * a list nobody touches costs the GPU nothing. */
   bool screen_dirty;
   uint64_t drawn_ms;
+  /* When the page moves by itself (the cursor on its way to a row, a notice
+   * coming or going): drawn again then; 0: it rests. */
+  uint64_t motion_due_ms;
   bool quit;
 
   /* The page in the phone app: the game list's window shown there. */

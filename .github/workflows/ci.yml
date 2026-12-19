@@ -27,7 +27,7 @@ jobs:
           submodules: true
       - run: >-
           sudo apt-get update && sudo apt-get install -y --no-install-recommends
-          libx11-dev libegl-dev libgles-dev xvfb libegl-mesa0 libgl1-mesa-dri
+          libx11-dev libegl-dev libgles-dev xvfb libegl-mesa0 libgl1-mesa-dri x11-apps
       - run: make -j"$(nproc)" host
       - run: make test check-static-init
       - run: make -j"$(nproc)" test-asan

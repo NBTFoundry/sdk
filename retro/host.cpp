@@ -288,13 +288,13 @@ void input(Host& h, Inputs& inputs, uint64_t now) {
 }
 
 /* Whether the menus are drawn again: something they show changed, a notice
- * ran out, or half a second passed. */
+ * ran out, a part on its way moves on, or half a second passed. */
 bool menus_due(Host& h, uint64_t now) {
   if (h.notice[0] && now >= h.notice_until_ms) {
     h.notice[0] = '\0';
     h.screen_dirty = true;
   }
-  return h.screen_dirty || now - h.drawn_ms >= 500;
+  return h.screen_dirty || (h.motion_due_ms && now >= h.motion_due_ms) || now - h.drawn_ms >= 500;
 }
 
 /* Whether the frame about to run is drawn: a fixed frame skip draws one in
@@ -507,6 +507,7 @@ Host::Host(const HostConfig& c)
       notice_until_ms(0),
       screen_dirty(true),
       drawn_ms(0),
+      motion_due_ms(0),
       quit(false),
       phone_window(0),
       phone_shown_ms(0),

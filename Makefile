@@ -143,7 +143,7 @@ ASOUND_TEST := $(BUILD_DIR)/sdk-asound-test
 # The host build of asound/ reads the toolchain's QNX <sys/asoundlib.h> alone.
 ASOUND_HOST_INC := $(BUILD_DIR)/asound-inc
 
-.PHONY: all host libs-host libs-asan libs-qnx libs-qnx-sdp test test-asan test-asound check-static-init \
+.PHONY: all host libs-host libs-asan libs-qnx libs-qnx-sdp test perf test-asan test-asound check-static-init \
 	check-generic check-readers qnx qnx-check qnx-env asound-qnx format clean
 
 all: host
@@ -313,10 +313,19 @@ test: host
 	$(TLS_TEST)
 	$(GL_LOOPBACK)
 	$(UI_TEST)
+	$(UI_PERF)
 	$(UI_GALLERY) > /dev/null
 	@$(MAKE) --no-print-directory ui-art-check
 	NBT_SDK_BUILD_DIR=$(BUILD_DIR) $(PYTHON) -m unittest discover -s tests -v
 	@$(MAKE) --no-print-directory check-generic
+
+# Performance (before every release, skill release-version): the UI kit's
+# cost per move, then the libretro host's menus keeping up with the moves.
+# Run at the last release's tag and here, on the same machine, and compare.
+perf: $(UI_PERF) $(RETRO_APP)
+	$(UI_PERF)
+	NBT_SDK_BUILD_DIR=$(BUILD_DIR) $(PYTHON) -m unittest -v \
+		tests.test_retro.RetroHostTest.test_the_menu_cursor_arrives_without_more_input
 
 test-asan: $(UNIT_ASAN) $(SMOKE_ASAN) $(FRONTEND_ASAN) $(TLS_ASAN) $(UI_ASAN) $(FAKE_A2I)
 	ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \

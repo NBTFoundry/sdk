@@ -57,7 +57,7 @@ Requirements: GNU make 4.3 or newer, Python 3, and the NBT toolchain (NBTFoundry
 ### The original NBT (x86)
 
 The same sources build for the original NBT's Intel Atom with `QNX_CPU=x86`: an i386 module or guest, checked the same way (`tools/check_module.py --cpu x86`), packaged with `platform=qnx6.5-x86`. Use one build folder per CPU.
-- Toolchain 1.4.0 or newer (its `i686-nbt` runtime). Until it is released, set `NBT_TOOLCHAIN` to a local build: `make package` in NBTFoundry/toolchains, then `out/dist/<host>/nbt-toolchain-1.4.0`.
+- Toolchain 1.4.0 or newer (its `i686-nbt` runtime). Run `make toolchain` in the SDK to install the pinned release for both CPUs.
 - The GPU has no GLSL compiler. `VideoEgl::cpu_only()` is true: draw on the CPU and show each frame with `present_pixels()` (the runner's host ABI `video_present`; a guest's frame goes through the arena).
 - No NEON: the SDK and LVGL take their portable paths. Code may use SSE up to SSSE3 (`-march=bonnell`, in `NBT_MOD_ARCH`); `char` is unsigned, as on ARM.
 - `make vm-test QNX_CPU=x86` runs the probes in the x86 VM.

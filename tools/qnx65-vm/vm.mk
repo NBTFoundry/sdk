@@ -34,6 +34,17 @@ VM_ALIGNMENT := -c "$(VM_ENV) runner-probe-qnx --guest --expect-fault /proc/boot
 	-x 'probe\.guest\) terminated SIGBUS code=1'
 endif
 
+# By CPU: the car probe's check that the kernel keeps each thread's vector
+# registers (NEON's upper half, SSE), and its frames: drawn by GL, or on the
+# original NBT by the CPU (video_present).
+ifeq ($(QNX_CPU),x86)
+VM_SIMD := sse: xmm0-xmm7 preserved +ok
+VM_FRAMES := fake-video: closed: 600 frames from the CPU, last 400x240 sum ecbc9f00
+else
+VM_SIMD := neon: d16-d31 preserved +ok
+VM_FRAMES := $(VM_GL_RECORD)
+endif
+
 # vm_background(command, seconds): run it, then stop it as the manager would.
 vm_background = -c "$(1) &" -c "waitfor /none $(2)" -c "slay -s TERM nbt-runner" -c "waitfor /none 2"
 
@@ -52,8 +63,8 @@ vm-test: $(RUNNER_PROBE_QNX) $(NBT_RUNNER) $(PROBE_MODULE) $(PROBE_GUEST) $(SMOK
 		-c "$(call VM_PAGE,guest,guest)" \
 		$(call vm_background,$(VM_FAKE) nbt-runner --nbt-payload /proc/boot/car-probe.so,25) \
 		$(call vm_background,$(VM_FAKE) nbt-runner --nbt-payload /proc/boot/car-probe.guest,40) \
-		-x 'settings gen=0 speed=fast' -x 'runner: guest exited status=0' -x '$(VM_GL_RECORD)' \
-		-x 'audio: tone kept up +ok' -x 'neon: d16-d31 preserved +ok' \
+		-x 'settings gen=0 speed=fast' -x 'runner: guest exited status=0' -x '$(VM_FRAMES)' \
+		-x 'audio: tone kept up +ok' -x '$(VM_SIMD)' \
 		-x 'pixels: 1555 to 565 +ok' \
 		-x 'companion smoke-module event go' -x 'companion smoke-module published rows from 20' \
 		-x 'companion smoke-guest event go' -x 'companion smoke-guest published rows from 20' \

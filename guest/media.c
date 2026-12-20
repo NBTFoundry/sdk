@@ -3,6 +3,7 @@
  * its context (gl_stream.c), and audio rendered by a guest thread into the
  * arena's ring, which the runner's playback thread drains (guest.h). */
 #include <stddef.h>
+#include <string.h>
 
 #include "gl_stream_guest.h"
 #include "guest.h"
@@ -32,6 +33,23 @@ static void g_video_swap(void) {
   if (guest_call(NBT_GUEST_VIDEO_SWAP, (int32_t)nbtgl_take(), g_swap_now, NULL, 0, NULL, 0) < 0) {
     nbtgl_invalidate_state();
   }
+}
+/* Frames drawn by the CPU (NBT_RUNNER_CAP_CPU_VIDEO): copied to the command
+ * area, after the GL commands pending there have run. */
+static int32_t g_video_present(const void* pixels, int32_t width, int32_t height, int32_t stride,
+                               int32_t format) {
+  const int32_t bpp = format == NBT_PIXELS_RGB565 ? 2 : 4;
+  if (!pixels || width <= 0 || height <= 0 || (format != NBT_PIXELS_XRGB8888 && format != NBT_PIXELS_RGB565) ||
+      stride < width * bpp || (uint64_t)(uint32_t)stride * (uint32_t)height > NBTGL_CMD_SIZE)
+    return -NBT_EINVAL;
+  const uint32_t pending = nbtgl_take();
+  if (pending && gl_run(pending) < 0) nbtgl_invalidate_state();
+  const uint32_t row = (uint32_t)(width * bpp);
+  uint8_t* to = (uint8_t*)guest_arena + NBTGL_CMD_OFF;
+  const uint8_t* from = (const uint8_t*)pixels;
+  for (int32_t y = 0; y < height; ++y) memcpy(to + (uint32_t)y * row, from + (uint32_t)y * (uint32_t)stride, row);
+  const nbt_guest_frame frame = {width, height, (int32_t)row, format};
+  return (int32_t)guest_call(NBT_GUEST_VIDEO_PRESENT, 0, 0, &frame, sizeof(frame), NULL, 0);
 }
 static void g_video_close(void) {
   nbtgl_take(); /* unrun commands of a closed context: dropped */
@@ -113,6 +131,8 @@ void guest_media_fill(nbt_host_v1* h) {
   h->video_close = g_video_close;
   h->video_poll_event = g_video_poll_event;
   h->video_swap_interval = g_video_swap_interval;
+  if (arena_ready() && (LOAD(&guest_arena[NBT_ARENA_RUNNER_CAPS_WORD]) & NBT_RUNNER_CAP_CPU_VIDEO))
+    h->video_present = g_video_present;
   h->gl_proc = nbtgl_proc;
   h->audio_open = g_audio_open;
   h->audio_close = g_audio_close;

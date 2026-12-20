@@ -253,7 +253,11 @@ static void check_files(void) {
 
 /* 8. executable memory, as a JIT uses it */
 static void check_exec_memory(void) {
+#if defined(__i386__)
+  static const uint8_t code[] = {0xb8, 42, 0, 0, 0 /* mov $42, %eax */, 0xc3 /* ret */};
+#else
   static const uint32_t code[] = {0xe3a0002au /* mov r0, #42 */, 0xe12fff1eu /* bx lr */};
+#endif
   uint32_t* page = (uint32_t*)nbt_host->mem_map(4096, NBT_PROT_READ | NBT_PROT_WRITE, 0);
   int ok = page != NULL;
   if (page) {
@@ -274,10 +278,18 @@ static void check_exec_memory(void) {
  * code rewritten in place, and executable static memory. */
 static uint32_t jit_bss[2048] __attribute__((aligned(4096)));
 
-/* Writes "mov r0, #value; bx lr" at `at`, flushes those 8 bytes, runs them. */
+/* Writes "mov r0, #value; bx lr" (x86: "mov $value, %eax; ret") at `at`,
+ * flushes those 8 bytes, runs them. */
 static int run_code(uint32_t* at, uint32_t value) {
+#if defined(__i386__)
+  uint8_t* p = (uint8_t*)at;
+  p[0] = 0xb8;
+  memcpy(p + 1, &value, 4);
+  p[5] = 0xc3;
+#else
   at[0] = 0xe3a00000u | value;
   at[1] = 0xe12fff1eu;
+#endif
   __builtin___clear_cache((char*)at, (char*)(at + 2));
   int (*fn)(void) = (int (*)(void))(void*)at;
   return fn() == (int)value;
@@ -287,8 +299,12 @@ static void check_exec_mman(void) {
   uint32_t* page = (uint32_t*)mmap(NULL, 8192, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
   int ok = page != MAP_FAILED && page[100] == 0;
   if (ok) {
+#if defined(__i386__)
+    memcpy(page + 16, "\xb8\x2b\x00\x00\x00\xc3", 6); /* mov $43, %eax; ret */
+#else
     page[16] = 0xe3a0002bu; /* mov r0, #43 */
     page[17] = 0xe12fff1eu;
+#endif
     ok = mprotect(page, 8192, PROT_READ | PROT_EXEC) == 0;
     __builtin___clear_cache((char*)(page + 16), (char*)(page + 18));
     ok = ok && ((int (*)(void))(void*)(page + 16))() == 43;
@@ -357,7 +373,11 @@ static void check_unaligned(int assembly) {
   fflush(stdout);
   uint32_t v;
   if (assembly)
+#if defined(__i386__)
+    __asm__ volatile("movl (%1), %0" : "=r"(v) : "r"(p) : "memory");
+#else
     __asm__ volatile("ldr %0, [%1]" : "=r"(v) : "r"(p) : "memory");
+#endif
   else
     v = *(const uint32_t*)p;
   check("cpu: unaligned 32-bit load", v == 0x04030201u);

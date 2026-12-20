@@ -54,6 +54,14 @@ Requirements: GNU make 4.3 or newer, Python 3, and the NBT toolchain (NBTFoundry
 - `make toolchain` installs the release this SDK is pinned to (`NBT_TOOLCHAIN_VERSION` in `module/flags.mk`) in `sdk/toolchain/`, where every application finds it. It checks the download against the SHA-256 the SDK pins (`module/toolchain.sha256`).
 - Or unpack a release anywhere and set `NBT_TOOLCHAIN` to its directory.
 
+### The original NBT (x86)
+
+The same sources build for the original NBT's Intel Atom with `QNX_CPU=x86`: an i386 module or guest, checked the same way (`tools/check_module.py --cpu x86`), packaged with `platform=qnx6.5-x86`. Use one build folder per CPU.
+- Toolchain 1.4.0 or newer (its `i686-nbt` runtime). Until it is released, set `NBT_TOOLCHAIN` to a local build: `make package` in NBTFoundry/toolchains, then `out/dist/<host>/nbt-toolchain-1.4.0`.
+- The GPU has no GLSL compiler. `VideoEgl::cpu_only()` is true: draw on the CPU and show each frame with `present_pixels()` (the runner's host ABI `video_present`; a guest's frame goes through the arena).
+- No NEON: the SDK and LVGL take their portable paths. Code may use SSE up to SSSE3 (`-march=bonnell`, in `NBT_MOD_ARCH`); `char` is unsigned, as on ARM.
+- `make vm-test QNX_CPU=x86` runs the probes in the x86 VM.
+
 Payloads statically contain picolibc, whose BSD-style licences require shipping its notices with them: `share/licenses/picolibc/` in the toolchain. The SDK's own code is MPL-2.0: say where its source is.
 
 What a module or guest cannot do:

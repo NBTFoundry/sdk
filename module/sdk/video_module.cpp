@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 // VideoEgl for app modules: the runner opens the window and the OpenGL ES 2
 // context (on the calling thread) and swaps; gl* calls go straight to its
-// driver through the module's GL table. Same interface as src/video_qnx.cpp.
+// driver through the module's GL table. On the original NBT the runner shows
+// frames drawn by the CPU instead (video_present). Same interface as
+// src/video_egl.cpp.
 #include <string.h>
 
 #include "nbt/app/log.hpp"
@@ -24,7 +26,9 @@ VideoEgl::VideoEgl()
       win_h_(0),
       dpy_(EGL_NO_DISPLAY),
       surf_(EGL_NO_SURFACE),
-      ctx_(EGL_NO_CONTEXT) {
+      ctx_(EGL_NO_CONTEXT),
+      kd_(NULL),
+      deadline_(NULL) {
   memset(&native_, 0, sizeof(native_));
 }
 
@@ -59,6 +63,16 @@ void VideoEgl::swap() {
 
 void VideoEgl::set_swap_interval(int interval) {
   if (ready_ && NBT_HAS(video_swap_interval)) nbt_host->video_swap_interval(interval ? 1 : 0);
+}
+
+bool VideoEgl::present_pixels(const void* pixels, int width, int height, size_t pitch, PixelLayout layout) {
+  if (!ready_ || !cpu_only() || !pixels || pitch > 0x7fffffff) return false;
+  const int32_t format = layout == kPixelsRgb565 ? NBT_PIXELS_RGB565 : NBT_PIXELS_XRGB8888;
+  return nbt_host->video_present(pixels, width, height, static_cast<int32_t>(pitch), format) == 0;
+}
+
+bool VideoEgl::cpu_only() const {
+  return NBT_HAS(video_present);
 }
 
 void VideoEgl::shutdown() {

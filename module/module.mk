@@ -27,7 +27,11 @@ toolchain:
 # (the C library the toolchain's headers declare, over the host table)
 # (wildcards sorted: archive member order, and so the payloads, must not
 # depend on the file system's directory order)
-MODULE_RT_OBJS := $(patsubst module/runtime/%.c,$(MODULE_OBJ)/rt/%.o,$(sort $(wildcard module/runtime/*.c)))
+# memcpy.c and string.c stand in for picolibc's ARM assembly (unaligned
+# accesses, Thumb code); x86 keeps picolibc's own.
+MODULE_RT_ARM_ONLY := $(if $(filter x86,$(QNX_CPU)),module/runtime/memcpy.c module/runtime/string.c)
+MODULE_RT_OBJS := $(patsubst module/runtime/%.c,$(MODULE_OBJ)/rt/%.o,\
+	$(filter-out $(MODULE_RT_ARM_ONLY),$(sort $(wildcard module/runtime/*.c))))
 
 $(MODULE_OBJ)/rt/%.o: module/runtime/%.c $(MODULE_LIBC) $(call stamp,module)
 	@mkdir -p $(dir $@)
@@ -54,7 +58,8 @@ MOD_PLATFORM_SRC := src/lifecycle.cpp src/video_qnx.cpp src/video_egl.cpp src/au
 	src/video_decoder.cpp src/video_mdev.cpp src/video_mmr.cpp src/video_renderer.cpp \
 	src/readers/mic_input.cpp src/readers/mic_wire.cpp src/someip.cpp src/dsi.cpp \
 	src/accessory.cpp src/accessory_link.cpp src/accessory_reader.cpp \
-	src/car_link.cpp src/wifi.cpp src/spp.cpp src/tap.cpp src/capture.cpp
+	src/car_link.cpp src/wifi.cpp src/spp.cpp src/tap.cpp src/capture.cpp \
+	$(wildcard src/video_kd*.cpp)
 # (The microphone reader sends requests: no `mic` for modules and guests yet;
 # no `someip`, `dsi`, `accessory`, `wifi`, `spp`, `tap` or `capture` either.)
 MOD_SDK_SRC := $(filter-out $(MOD_PLATFORM_SRC),$(SDK_SRC)) $(sort $(wildcard module/sdk/*.cpp))
@@ -68,7 +73,7 @@ $(MOD_OBJ)/%.o: %.c $(MODULE_LIBC) $(call stamp,module)
 	@mkdir -p $(dir $@)
 	$(NBT_MOD_CC) $(MOD_CFLAGS) -MMD -MP -c $< -o $@
 
-$(call objs,mod,$(NEON_SRC)): MOD_CXXFLAGS += -mfpu=neon
+$(call objs,mod,$(NEON_SRC)): MOD_CXXFLAGS += $(NBT_MOD_NEON)
 
 $(MOD_GL_C): tools/gen_gl_table.py tools/glregistry.py third_party/OpenGL-Registry/xml/gl.xml
 	@mkdir -p $(dir $@)
@@ -91,18 +96,18 @@ $(eval $(call mod_lib,audio-mixer-mod,$(call objs,mod,$(MIXER_SRC))))
 $(eval $(call mod_lib,frontend-mod,$(call objs,mod,$(FRONTEND_SRC))))
 $(eval $(call mod_lib,retro-mod,$(call objs,mod,$(RETRO_SRC))))
 $(eval $(call mod_lib,module-gl,$(MOD_OBJ)/gl_table.o))
-# The UI kit (ui/ui.mk), LVGL drawing with NEON.
+# The UI kit (ui/ui.mk), LVGL drawing with NEON on ARM.
 $(eval $(call mod_lib,ui-mod,$(call objs,mod,$(UI_SRC))))
 $(eval $(call mod_lib,ui-text-mod,$(call objs,mod,$(UI_TEXT_SRC))))
 $(eval $(call mod_lib,ui-fonts-mod,$(call objs,mod,$(UI_FONT_SRC))))
 $(eval $(call mod_lib,lvgl-mod,$(call objs,mod,$(LVGL_SRC))))
 $(call objs,mod,$(UI_SRC) $(UI_C_SRC)): $(UI_DEPS)
-$(call objs,mod,$(UI_SRC) $(UI_TEST_SRC)): MOD_CXXFLAGS += $(UI_INC) -mfpu=neon
+$(call objs,mod,$(UI_SRC) $(UI_TEST_SRC)): MOD_CXXFLAGS += $(UI_INC) $(NBT_MOD_NEON)
 # The libretro host shows its menus with the kit (no LVGL drawing of its own).
 $(call objs,mod,$(RETRO_SRC)): $(UI_DEPS)
 $(call objs,mod,$(RETRO_SRC)): MOD_CXXFLAGS += $(UI_INC)
 $(call objs,mod,$(UI_C_SRC)): MOD_CFLAGS := $(NBT_MOD_CFLAGS) -O2 -std=gnu99 -w -Imodule/runtime $(INC) \
-	$(UI_INC) -mfpu=neon
+	$(UI_INC) $(NBT_MOD_NEON)
 
 .PHONY: libs-mod
 libs-mod: $(NBT_MOD_SDK_LIBS) $(MODULE_RT)

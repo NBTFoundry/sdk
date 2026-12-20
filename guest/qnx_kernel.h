@@ -7,7 +7,10 @@
  * r4, r5; "svc #0". On success the kernel returns to the next instruction
  * with the result in r0; on failure it returns one instruction further with
  * the errno value in r0. The stubs in start.S return the result, or minus
- * the errno value. */
+ * the errno value.
+ *
+ * On x86: call number in %eax, the arguments on the caller's stack, "int
+ * $0x28"; success and failure return the same way, the errno value in %eax. */
 #ifndef NBT_GUEST_QNX_KERNEL_H
 #define NBT_GUEST_QNX_KERNEL_H
 
@@ -104,10 +107,21 @@ struct qk_iov {
 };
 
 /* The per-CPU page: word 0 points at the running thread's local storage,
- * which holds the process and thread ids. */
+ * which holds the process and thread ids. On x86 the %fs segment is the
+ * running CPU's page. */
 #define QK_CPUPAGE_ADDR (-1)
 #define QK_TLS_PID_OFFSET 20
 #define QK_TLS_TID_OFFSET 24
+#if defined(__i386__)
+static inline const uint8_t* qk_tls(const uint8_t* const* cpupage) {
+  const uint8_t* tls;
+  (void)cpupage;
+  __asm__ volatile("movl %%fs:0, %0" : "=r"(tls));
+  return tls;
+}
+#else
+static inline const uint8_t* qk_tls(const uint8_t* const* cpupage) { return cpupage[0]; }
+#endif
 
 _Static_assert(sizeof(struct qk_mem_map) == 56, "mem_map layout");
 _Static_assert(sizeof(struct qk_mem_map_reply) == 24, "mem_map reply layout");

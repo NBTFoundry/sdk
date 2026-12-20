@@ -11,7 +11,8 @@
 #
 # The SDK is built by its own Makefile (targets libs-host, libs-asan,
 # libs-qnx) into NBT_SDK_BUILD_DIR, the QNX libraries with the NBT toolchain.
-# QNX_ENV and QNX_SCREEN_LIBDIR (the QNX SDP, only for nbt-runner) are passed on.
+# QNX_ENV and QNX_SCREEN_LIBDIR (the QNX SDP, only for nbt-runner) are passed on,
+# and QNX_CPU (x86: the original NBT; one NBT_SDK_BUILD_DIR per CPU).
 
 # The targets below must not become the including Makefile's default goal.
 nbt_sdk_default_goal := $(.DEFAULT_GOAL)
@@ -77,7 +78,8 @@ NBT_SDK_QNX_LDLIBS := --dynamic-list=$(NBT_SDK_ROOT)/qnx/exports.list -lscreen -
 
 NBT_SDK_MAKE = $(MAKE) --no-print-directory -C $(NBT_SDK_ROOT) BUILD_DIR=$(NBT_SDK_BUILD_DIR) \
 	QNX_ENV="$(QNX_ENV)" QNX_SCREEN_LIBDIR="$(QNX_SCREEN_LIBDIR)" NBT_TOOLCHAIN="$(NBT_TOOLCHAIN)" \
-	NBT_MOD_UNALIGNED="$(NBT_MOD_UNALIGNED)" NBT_MOD_ALIGN_CHECK="$(NBT_MOD_ALIGN_CHECK)"
+	NBT_MOD_UNALIGNED="$(NBT_MOD_UNALIGNED)" NBT_MOD_ALIGN_CHECK="$(NBT_MOD_ALIGN_CHECK)" \
+	$(if $(QNX_CPU),QNX_CPU=$(QNX_CPU))
 
 # Each nbt-sdk-* target below is a sub-make of the SDK into the same build
 # folder, and make -j runs them at once: two that build a same file must be

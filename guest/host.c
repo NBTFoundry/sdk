@@ -218,7 +218,7 @@ static int map_arena(void) {
 void nbt_guest_start(int argc, char** argv, char** envp) {
   guest_env = envp;
   const uint8_t* const* cpupage = (const uint8_t* const*)qk_cpupage_get(QK_CPUPAGE_ADDR);
-  guest_sync_init(*(const int32_t*)(const void*)(cpupage[0] + QK_TLS_PID_OFFSET), cpupage);
+  guest_sync_init(*(const int32_t*)(const void*)(qk_tls(cpupage) + QK_TLS_PID_OFFSET), cpupage);
 
   uint32_t ch[2];
   const char* spec = g_get_env("NBT_GUEST_CHANNEL");

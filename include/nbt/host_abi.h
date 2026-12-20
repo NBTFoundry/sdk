@@ -1,13 +1,14 @@
 /* SPDX-License-Identifier: MPL-2.0 */
 /* The NBT host ABI, version 1: what the runner gives an application module.
  *
- * A module is a self-contained ARM ELF shared object built without any QNX
- * file. It exports one symbol, nbt_module_v1, which the runner calls with a
+ * A module is a self-contained ELF shared object for the head unit's CPU
+ * (ARM on NBT Evo, i386 on the original NBT) built without any QNX file. It exports one symbol, nbt_module_v1, which the runner calls with a
  * table of these functions. Everything QNX-specific stays behind the table.
  *
  * Rules (checked by tools/check_module.py):
- *  - AAPCS base calling convention (softfp): float and double travel in core
- *    registers; int-size enums; 4-byte wchar_t.
+ *  - ARM: AAPCS base calling convention (softfp): float and double travel in
+ *    core registers. i386: the System V i386 convention. Both: int-size
+ *    enums; 4-byte wchar_t.
  *  - Plain C types only: no QNX, libc or C++ type crosses this boundary.
  *  - Errors are negative NBT_E* values; flags and modes use the NBT_* values
  *    below, never a C library's own numbering.
@@ -37,6 +38,10 @@ extern "C" {
 /* Whether table `host` has `member`: within its size, and set. */
 #define NBT_HOST_HAS(host, member) \
   ((host)->size >= offsetof(nbt_host_v1, member) + sizeof((host)->member) && (host)->member)
+
+/* video_present's pixel formats: 32-bit words 0x00RRGGBB, or 16-bit
+ * 5:6:5 words, in the CPU's (little-endian) byte order. */
+enum { NBT_PIXELS_XRGB8888 = 0, NBT_PIXELS_RGB565 = 1 };
 
 /* Error values (returned negated). */
 enum {
@@ -255,6 +260,15 @@ typedef struct nbt_host_v1 {
    * the phone page: without it a call longer than the manager's 3 s deadline
    * stops the application. */
   void (*app_busy)(int32_t on);
+  /* Video on a head unit whose GPU cannot run the application's shaders
+   * (the original NBT has no GLSL compiler): the application draws its frames
+   * on the CPU and shows each with this call instead of video_swap. The
+   * frame, `width` x `height` NBT_PIXELS_* in rows `stride` bytes apart, is
+   * scaled into the window by the largest whole factor that fits and centred
+   * on black. Returns 0, or -NBT_EINVAL for a frame larger than the window
+   * or malformed, -NBT_EIO when the display refused. Set only on such a head
+   * unit: where it is missing, the application draws with GL (NBT Evo). */
+  int32_t (*video_present)(const void* pixels, int32_t width, int32_t height, int32_t stride, int32_t format);
 } nbt_host_v1;
 
 /* The single export of a module. argv[0] is the application's name. Returns

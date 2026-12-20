@@ -3,14 +3,15 @@
 """Check that an app payload has the shape the runner and QNX 6.5 need
 (include/nbt/host_abi.h). Both kinds:
 
-  - ELF32 ARM, EABI5, soft-float base calling convention, int-size enums,
-    4-byte wchar_t (in every input, with --map); no program interpreter, no
-    TLS segment, no executable stack; no Thumb code; an NBT
-    ABI note.
+  - ELF32 for the CPU it was built for (--cpu): ARM, EABI5, soft-float base
+    calling convention, int-size enums, 4-byte wchar_t (in every input, with
+    --map), no Thumb code (NBT Evo); or i386 (the original NBT); no program
+    interpreter, no TLS segment, no executable stack; an NBT ABI note.
 
 A module (mode A, ET_DYN, loaded by the runner):
   - no DT_NEEDED, no text relocations, no loader-run constructors;
-  - only R_ARM_RELATIVE relocations and no undefined dynamic symbols;
+  - only relative relocations (R_ARM_RELATIVE, R_386_RELATIVE) and no
+    undefined dynamic symbols;
   - exactly one export, nbt_module_v1; note mode 1.
 
 A guest (mode B, ET_EXEC, a separate process; may carry GPL code):
@@ -21,7 +22,7 @@ A guest (mode B, ET_EXEC, a separate process; may carry GPL code):
 With --map (the payload's LLD link map), also the licence gate: GPL/LGPL
 inputs only in a guest.
 
-Usage: check_module.py [--readelf PATH] [--objdump PATH] [--map PATH --app-license SPDX] payload...
+Usage: check_module.py [--cpu arm|x86] [--readelf PATH] [--objdump PATH] [--map PATH --app-license SPDX] payload...
 """
 import argparse
 import re
@@ -85,27 +86,32 @@ def attribute_errors(tool, paths):
     return errors
 
 
-def check(tool, path, objdump=None, inputs=None):
+# By --cpu: readelf's machine name and the relocation type prefix.
+CPUS = {"arm": ("ARM", "R_ARM_"), "x86": ("Intel 80386", "R_386_")}
+
+
+def check(tool, path, objdump=None, inputs=None, cpu="arm"):
     """Errors in the payload at path; inputs (from its link map) are what it
     was linked from."""
     errors = []
+    machine, reloc = CPUS[cpu]
 
     header = readelf(tool, "-h", path)
     if not re.search(r"Class:\s+ELF32", header):
         errors.append("not ELF32")
-    if not re.search(r"Machine:\s+ARM", header):
-        errors.append("not ARM")
+    if not re.search(r"Machine:\s+%s\s*$" % re.escape(machine), header, re.M):
+        errors.append("not %s" % machine)
     guest = bool(re.search(r"Type:\s+EXEC", header))
     if not guest and not re.search(r"Type:\s+DYN", header):
         errors.append("neither a module (ET_DYN) nor a guest (ET_EXEC)")
-    flags = re.search(r"Flags:\s+0x([0-9a-f]+)", header)
-    value = int(flags.group(1), 16) if flags else 0
-    if value >> 24 != 5:
-        errors.append("not EABI version 5 (flags 0x%x)" % value)
-    if value & 0x400:
-        errors.append("hard-float ABI flag set")
-
-    errors += attribute_errors(tool, inputs or [path])
+    if cpu == "arm":
+        flags = re.search(r"Flags:\s+0x([0-9a-f]+)", header)
+        value = int(flags.group(1), 16) if flags else 0
+        if value >> 24 != 5:
+            errors.append("not EABI version 5 (flags 0x%x)" % value)
+        if value & 0x400:
+            errors.append("hard-float ABI flag set")
+        errors += attribute_errors(tool, inputs or [path])
 
     segments = readelf(tool, "-l", path)
     for kind in ("INTERP", "TLS"):
@@ -118,14 +124,14 @@ def check(tool, path, objdump=None, inputs=None):
         errors.append("executable stack")
 
     if guest:
-        errors += check_guest(tool, path, segments)
+        errors += check_guest(tool, path, segments, reloc)
     else:
-        errors += check_module(tool, path)
+        errors += check_module(tool, path, reloc)
 
     # No Thumb code at all. In a guest on the car, picolibc's Thumb strcmp died
     # with SIGILL where ARM code runs; in QEMU, QNX 6.5 mishandles a thread's
     # first VFP/NEON instruction in Thumb state (SIGILL on 6.5.0, a hang on SP1).
-    if objdump:
+    if objdump and cpu == "arm":
         thumb = thumb_functions(objdump, path)
         if thumb:
             errors.append("Thumb code (build with -marm; assembly in ARM state): " + ", ".join(thumb[:5]))
@@ -148,7 +154,7 @@ def symbols(tool, path, option):
             yield cols[7], cols[6], cols[4]
 
 
-def check_guest(tool, path, segments):
+def check_guest(tool, path, segments, reloc="R_ARM_"):
     errors = []
     if re.search(r"^\s+DYNAMIC\s", segments, re.M):
         errors.append("has a dynamic section (a guest must be static)")
@@ -159,7 +165,7 @@ def check_guest(tool, path, segments):
             errors.append("segment at 0x%x, below 0x100000" % vaddr)
         if align < 0x1000:
             errors.append("segment alignment 0x%x, below a page" % align)
-    if re.search(r"\bR_ARM_\w+", readelf(tool, "-r", path)):
+    if re.search(r"\b%s\w+" % reloc, readelf(tool, "-r", path)):
         errors.append("has relocations (a guest must be fully linked)")
     undefined, qnx = [], []
     for name, ndx, bind in symbols(tool, path, "-s"):
@@ -174,7 +180,7 @@ def check_guest(tool, path, segments):
     return errors
 
 
-def check_module(tool, path):
+def check_module(tool, path, reloc="R_ARM_"):
     errors = []
     dynamic = readelf(tool, "-d", path)
     for tag in ("NEEDED", "TEXTREL", "INIT", "FINI", "INIT_ARRAY", "FINI_ARRAY", "PREINIT_ARRAY"):
@@ -184,10 +190,10 @@ def check_module(tool, path):
         errors.append("no DT_HASH (the 6.5 loader may need it)")
 
     relocs = readelf(tool, "-r", path)
-    kinds = sorted(set(re.findall(r"\b(R_ARM_\w+)", relocs)))
-    others = [k for k in kinds if k != "R_ARM_RELATIVE"]
+    kinds = sorted(set(re.findall(r"\b(%s\w+)" % reloc, relocs)))
+    others = [k for k in kinds if k != reloc + "RELATIVE"]
     if others:
-        errors.append("relocations other than R_ARM_RELATIVE: " + ", ".join(others))
+        errors.append("relocations other than %sRELATIVE: %s" % (reloc, ", ".join(others)))
 
     defined, undefined = [], []
     for name, ndx, bind in symbols(tool, path, "--dyn-syms"):
@@ -245,6 +251,8 @@ def check_licenses(path, inputs, app_license):
 
 def main():
     parser = argparse.ArgumentParser()
+    parser.add_argument("--cpu", choices=sorted(CPUS), default="arm",
+                        help="the head unit's CPU the payload is for (default arm)")
     parser.add_argument("--readelf", default="readelf")
     parser.add_argument("--objdump", help="llvm-objdump, for the Thumb code check")
     parser.add_argument("--map", help="the link map (ld.lld -Map): the inputs' licences and ABI")
@@ -256,7 +264,7 @@ def main():
     if args.map and not inputs:
         sys.exit("%s: no inputs found (not an LLD map?)" % args.map)
     for path in args.modules:
-        errors, kind, note = check(args.readelf, path, args.objdump, inputs)
+        errors, kind, note = check(args.readelf, path, args.objdump, inputs, args.cpu)
         if inputs:
             errors += check_licenses(path, inputs, args.app_license)
         if errors:

@@ -27,3 +27,10 @@ OVERWRITE_SECTIONS
     PROVIDE_HIDDEN(__nbt_fini_array_end = .);
   }
 }
+/* x86 payloads unwind through .eh_frame (DWARF): the toolchain's libunwind
+ * finds the payload's own tables here. Unused on ARM (EHABI tables, found
+ * through __exidx_start and __exidx_end), where nothing refers to them. */
+PROVIDE_HIDDEN(__eh_frame_start = ADDR(.eh_frame));
+PROVIDE_HIDDEN(__eh_frame_end = ADDR(.eh_frame) + SIZEOF(.eh_frame));
+PROVIDE_HIDDEN(__eh_frame_hdr_start = ADDR(.eh_frame_hdr));
+PROVIDE_HIDDEN(__eh_frame_hdr_end = ADDR(.eh_frame_hdr) + SIZEOF(.eh_frame_hdr));

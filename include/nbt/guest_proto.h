@@ -53,8 +53,14 @@ enum nbt_arena_word {
   NBT_AUDIO_WRITE_WORD = 4,          /* guest: frames written, wraps */
   NBT_AUDIO_READ_WORD = 5,           /* runner: frames read, wraps */
   NBT_ARENA_GUEST_CAPS_WORD = 6,     /* guest: NBT_GUEST_CAP_* it follows (0: an older guest) */
-  NBT_AUDIO_TARGET_WORD = 7          /* runner: frames to keep in the ring (0: an older runner) */
+  NBT_AUDIO_TARGET_WORD = 7,         /* runner: frames to keep in the ring (0: an older runner) */
+  NBT_ARENA_RUNNER_CAPS_WORD = 8     /* runner: NBT_RUNNER_CAP_* it offers (0: an older runner) */
 };
+
+/* NBT_ARENA_RUNNER_CAPS_WORD.
+ * CPU_VIDEO: the runner's host table has video_present (frames drawn by the
+ * CPU, the original NBT): the guest offers it and sends NBT_GUEST_VIDEO_PRESENT. */
+#define NBT_RUNNER_CAP_CPU_VIDEO 1u
 
 /* NBT_ARENA_GUEST_CAPS_WORD.
  * AUDIO_TARGET: the guest keeps NBT_AUDIO_TARGET_WORD frames in the audio
@@ -103,8 +109,15 @@ enum nbt_guest_op {
   NBT_GUEST_COMPANION_PUBLISH, /* payload: the page */
   NBT_GUEST_COMPANION_EVENTS,  /* b = room; reply: the events */
   /* host ABI app_busy; an older runner answers -NBT_ENOSYS */
-  NBT_GUEST_APP_BUSY           /* a = 1 a long call starts, 0 it ended */
+  NBT_GUEST_APP_BUSY,          /* a = 1 a long call starts, 0 it ended */
+  /* host ABI video_present (NBT_RUNNER_CAP_CPU_VIDEO): the frame at the
+   * arena's command area (NBTGL_CMD_OFF), at most NBTGL_CMD_SIZE bytes */
+  NBT_GUEST_VIDEO_PRESENT      /* payload: nbt_guest_frame */
 };
+
+typedef struct nbt_guest_frame {
+  int32_t width, height, stride, format; /* as host ABI video_present */
+} nbt_guest_frame;
 
 typedef struct nbt_guest_req {
   uint16_t type; /* NBT_GUEST_MSG_TYPE */

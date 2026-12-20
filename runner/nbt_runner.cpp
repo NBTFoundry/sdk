@@ -180,6 +180,16 @@ void video_close() {
   g_video->shutdown();
 }
 
+/* The original NBT: no shader compiler, frames come from the CPU. */
+int32_t video_present(const void* pixels, int32_t width, int32_t height, int32_t stride, int32_t format) {
+  if (!pixels || width <= 0 || height <= 0 || (format != NBT_PIXELS_XRGB8888 && format != NBT_PIXELS_RGB565) ||
+      stride < width * (format == NBT_PIXELS_RGB565 ? 2 : 4))
+    return -NBT_EINVAL;
+  if (width > g_video->window_width() || height > g_video->window_height()) return -NBT_EINVAL;
+  const nbt::app::PixelLayout layout = format == NBT_PIXELS_RGB565 ? nbt::app::kPixelsRgb565 : nbt::app::kPixelsXrgb8888;
+  return g_video->present_pixels(pixels, width, height, static_cast<size_t>(stride), layout) ? 0 : -NBT_EIO;
+}
+
 int32_t video_poll_event(nbt_video_event* out) {
   nbt::app::HostEvent ev;
   if (!g_video->poll_event(&ev)) return 0;
@@ -294,6 +304,9 @@ int main(int argc, char** argv) {
   g_host.video_swap_interval = video_swap_interval;
   g_host.video_close = video_close;
   g_host.video_poll_event = video_poll_event;
+#if defined(__X86__)
+  g_host.video_present = video_present;
+#endif
   g_host.gl_proc = gl_proc;
   g_host.audio_open = audio_open;
   g_host.audio_close = audio_close;

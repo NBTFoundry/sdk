@@ -15,7 +15,16 @@ static struct {
   uint32_t buffer_sum;
   float last_uniform;
   GLuint next_name;
+  unsigned cpu_frames;
+  int32_t cpu_w, cpu_h;
+  uint32_t cpu_sum; /* of the last CPU frame */
 } rec;
+
+static void report_cpu(const char* when) {
+  printf("fake-video: %s: %u frames from the CPU, last %dx%d sum %08x\n", when, rec.cpu_frames, (int)rec.cpu_w,
+         (int)rec.cpu_h, (unsigned)rec.cpu_sum);
+  fflush(stdout);
+}
 
 static void report(const char* when) {
   printf("fake-gl: %s: %u frames, %u draws (%u vertices), %u shaders (%u bytes), %u buffers (%u bytes, sum %08x),"
@@ -38,7 +47,29 @@ static void video_swap_interval(int32_t interval) {
   printf("fake-gl: swap interval %d\n", (int)interval);
   fflush(stdout);
 }
-static void video_close(void) { report("closed"); }
+static void video_close(void) {
+  report("closed");
+  if (rec.cpu_frames) report_cpu("closed");
+}
+
+/* Frames from the CPU (video_present, the original NBT's runner): counted
+ * and summed, as the GL ones. */
+static int32_t video_present(const void* pixels, int32_t width, int32_t height, int32_t stride, int32_t format) {
+  const int32_t bpp = format == NBT_PIXELS_RGB565 ? 2 : 4;
+  if (!pixels || width <= 0 || height <= 0 || width > 800 || height > 480 || stride < width * bpp ||
+      (format != NBT_PIXELS_XRGB8888 && format != NBT_PIXELS_RGB565))
+    return -NBT_EINVAL;
+  uint32_t sum = 0;
+  for (int32_t y = 0; y < height; ++y) {
+    const uint8_t* row = (const uint8_t*)pixels + (size_t)y * (size_t)stride;
+    for (int32_t i = 0; i < width * bpp; ++i) sum = sum * 31 + row[i];
+  }
+  rec.cpu_w = width;
+  rec.cpu_h = height;
+  rec.cpu_sum = sum;
+  if (++rec.cpu_frames == 1 || rec.cpu_frames % 100 == 0) report_cpu("present");
+  return 0;
+}
 
 static GLuint GL_APIENTRY f_create(void) { return ++rec.next_name; }
 static GLuint GL_APIENTRY f_create_shader(GLenum t) { (void)t; return ++rec.next_name; }
@@ -97,6 +128,7 @@ void runner_fake_gl(nbt_host_v1* host) {
   host->video_swap = video_swap;
   host->video_swap_interval = video_swap_interval;
   host->video_close = video_close;
+  if (host->video_present) host->video_present = video_present;
   host->gl_proc = gl_proc;
 }
 

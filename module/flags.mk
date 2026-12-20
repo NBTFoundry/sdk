@@ -8,7 +8,9 @@
 # and optionally:
 #   NBT_TOOLCHAIN        the NBT toolchain (default: the release below, where
 #                        "make toolchain" in the SDK installs it)
-#   NBT_MOD_UNALIGNED    1 to allow unaligned accesses (see below)
+#   QNX_CPU              the head unit's CPU, as QNX names it: armle-v7 (NBT
+#                        Evo, the default) or x86 (the original NBT)
+#   NBT_MOD_UNALIGNED    1 to allow unaligned accesses (see below; ARM only)
 #   NBT_MOD_ALIGN_CHECK  1 to trap misaligned C and C++ accesses in test builds
 
 # The NBT toolchain (github.com/NBTFoundry/toolchains): clang, lld and the
@@ -24,21 +26,43 @@ NBT_MOD_LD := $(NBT_LLVM_BIN)/ld.lld
 NBT_MOD_READELF := $(NBT_LLVM_BIN)/llvm-readelf
 NBT_PYTHON ?= python3
 
-# The runtime comes in two variants. NBT_MOD_UNALIGNED=1 allows unaligned
+# Payloads are built for one CPU, and the runner of that CPU runs them (the
+# same sources: one SDK for both units).
+QNX_CPU ?= armle-v7
+ifeq ($(filter armle-v7 x86,$(QNX_CPU)),)
+$(error QNX_CPU=$(QNX_CPU): armle-v7 or x86)
+endif
+# The ARM runtime comes in two variants. NBT_MOD_UNALIGNED=1 allows unaligned
 # accesses: faster (picolibc's ARMv7-A memcpy needs them) but faulting on
 # boards with strict alignment (the QEMU VM); whether the head unit allows
-# them is a car-session result.
+# them is a car-session result. x86 has one (toolchain 1.4.0 or newer).
 NBT_MOD_UNALIGNED ?= 0
 NBT_MOD_ALIGN_CHECK ?= 0
 ifeq ($(NBT_MOD_ALIGN_CHECK)$(NBT_MOD_UNALIGNED),11)
 $(error NBT_MOD_ALIGN_CHECK=1 requires the aligned runtime (NBT_MOD_UNALIGNED=0))
 endif
+ifeq ($(QNX_CPU),x86)
+NBT_MOD_SYSROOT := $(NBT_TOOLCHAIN)/i686-nbt
+NBT_MOD_RUNTIME := $(NBT_MOD_SYSROOT)/runtime
+# What only ARM has: NEON, for the code that uses it.
+NBT_MOD_NEON :=
+# Exceptions unwind through .eh_frame and its index (module/module.ld).
+NBT_MOD_CPU_LDFLAGS := --eh-frame-hdr
+# Where QNX links executables on each CPU (guests load there).
+NBT_GUEST_BASE := 0x08048000
+else
 NBT_MOD_SYSROOT := $(NBT_TOOLCHAIN)/armv7a-nbt
 NBT_MOD_RUNTIME := $(NBT_MOD_SYSROOT)/$(if $(filter 1,$(NBT_MOD_UNALIGNED)),unaligned,aligned)
-# What the runtime was compiled with, which code linking it must match:
-# ARMv7-A, soft-float calling convention with VFPv3-D16, ARM state, int-size
-# enums (NBT_TARGET_ARCH); PIC, emulated TLS (NBT_TARGET_CODEGEN); the POSIX
-# features the module runtime provides (NBT_TARGET_DEFS).
+NBT_MOD_NEON := -mfpu=neon
+NBT_MOD_CPU_LDFLAGS :=
+NBT_GUEST_BASE := 0x100000
+endif
+# What the runtime was compiled with, which code linking it must match: on
+# ARM, ARMv7-A, soft-float calling convention with VFPv3-D16, ARM state,
+# int-size enums; on x86, i686 for the Atom, unsigned plain char
+# (NBT_TARGET_ARCH); PIC, emulated TLS (NBT_TARGET_CODEGEN); the POSIX
+# features the module runtime provides (NBT_TARGET_DEFS, and for C++
+# NBT_TARGET_CXX_DEFS).
 -include $(NBT_MOD_RUNTIME)/target.mk
 NBT_MOD_ARCH := $(NBT_TARGET_ARCH)
 
@@ -56,17 +80,20 @@ NBT_MOD_C_INC := -nostdlibinc $(NBT_MOD_LIBC_INC) $(NBT_MOD_SDK_INC)
 NBT_MOD_CXX_INC := -nostdlibinc -nostdinc++ -isystem $(NBT_MOD_RUNTIME)/cxx/include/c++/v1 \
 	$(NBT_MOD_LIBC_INC) $(NBT_MOD_SDK_INC)
 NBT_MOD_CFLAGS := $(NBT_MOD_COMMON) $(NBT_MOD_ALIGN_FLAGS) $(NBT_MOD_DEFS) $(NBT_MOD_C_INC)
-NBT_MOD_CXXFLAGS := $(NBT_MOD_COMMON) $(NBT_MOD_ALIGN_FLAGS) -fvisibility-inlines-hidden $(NBT_MOD_DEFS) $(NBT_MOD_CXX_INC)
+NBT_MOD_CXXFLAGS := $(NBT_MOD_COMMON) $(NBT_MOD_ALIGN_FLAGS) -fvisibility-inlines-hidden \
+	$(strip $(NBT_MOD_DEFS) $(NBT_TARGET_CXX_DEFS)) $(NBT_MOD_CXX_INC)
 
+nbt_empty :=
+nbt_space := $(nbt_empty) $(nbt_empty)
 # Modules: one export, only relative relocations, no loader-run constructors.
 NBT_MOD_LDFLAGS := -shared -Bsymbolic --no-undefined --target2=got-rel -z text -z noexecstack \
 	-z max-page-size=4096 --hash-style=both --gc-sections --build-id \
 	--version-script $(NBT_MOD_ROOT)/module/exports.map -T $(NBT_MOD_ROOT)/module/module.ld \
-	-u stdin -u stdout -u stderr
+	-u stdin -u stdout -u stderr$(addprefix $(nbt_space),$(NBT_MOD_CPU_LDFLAGS))
 # Guests: static, at QNX's executable address, 4 KiB pages.
-NBT_GUEST_LDFLAGS := -static -nostdlib -e _start --image-base=0x100000 --target2=got-rel \
+NBT_GUEST_LDFLAGS := -static -nostdlib -e _start --image-base=$(NBT_GUEST_BASE) --target2=got-rel \
 	-z max-page-size=4096 -z common-page-size=4096 -z noexecstack --gc-sections --build-id \
-	-T $(NBT_MOD_ROOT)/module/module.ld -u stdin -u stdout -u stderr
+	-T $(NBT_MOD_ROOT)/module/module.ld -u stdin -u stdout -u stderr$(addprefix $(nbt_space),$(NBT_MOD_CPU_LDFLAGS))
 NBT_GUEST_RT_OBJS := $(addprefix $(NBT_MOD_BUILD)/obj/guest/,start.o host.o sync.o rpc.o media.o crt.o gl_stream.o gl_encode.o)
 
 # The C and C++ runtime every module and guest links, and the SDK for them
@@ -85,7 +112,7 @@ NBT_MOD_APP_LIBS := --start-group $(NBT_MOD_SDK_LIBS) $(NBT_MOD_RT_LIBS) --end-g
 # without modules or guests does not).
 nbt_mod_goal := $(.DEFAULT_GOAL)
 $(filter $(NBT_MOD_RUNTIME)/%,$(NBT_MOD_RT_LIBS)):
-	$(error No NBT toolchain $(NBT_TOOLCHAIN_VERSION) in $(NBT_TOOLCHAIN): run "make toolchain" in the SDK or set NBT_TOOLCHAIN (docs/native-apps.md))
+	$(error No NBT toolchain $(NBT_TOOLCHAIN_VERSION) for $(QNX_CPU) in $(NBT_TOOLCHAIN): run "make toolchain" in the SDK or set NBT_TOOLCHAIN (docs/native-apps.md; x86 needs 1.4.0 or newer))
 .DEFAULT_GOAL := $(nbt_mod_goal)
 
 # --- Ordinary QNX 6.5 programs without the QNX SDP: the toolchain's QNX
@@ -120,7 +147,7 @@ endef
 # Payload checks: shape, ABI note, no Thumb code and, from the link
 # map, licences (GPL/LGPL objects only in a guest).
 NBT_MOD_CHECK := $(NBT_PYTHON) $(NBT_MOD_ROOT)/tools/check_module.py --readelf $(NBT_MOD_READELF) \
-	--objdump $(NBT_LLVM_BIN)/llvm-objdump
+	--objdump $(NBT_LLVM_BIN)/llvm-objdump$(if $(filter x86,$(QNX_CPU)), --cpu x86)
 
 # $(call nbt_module_link,output,objects,SPDX licence of the objects)
 define nbt_module_link

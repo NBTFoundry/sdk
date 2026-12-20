@@ -11,16 +11,21 @@ MODE_GUEST = 2  # ET_EXEC, run as the runner's child
 MODE_NAMES = {MODE_MODULE: "module", MODE_GUEST: "guest"}
 
 
-def is_arm32(data):
-    """Whether `data` starts an ELF32 little-endian ARM image (the head unit's)."""
+EM_386 = 3  # the original NBT (Intel Atom)
+EM_ARM = 40  # NBT Evo
+
+
+def is_elf32_hu(data):
+    """Whether `data` starts an ELF32 little-endian image for a head unit:
+    ARM (NBT Evo) or i386 (the original NBT)."""
     return (len(data) >= 52 and data[:4] == b"\x7fELF" and data[4] == 1 and data[5] == 1 and
-            struct.unpack_from("<H", data, 18)[0] == 40)
+            struct.unpack_from("<H", data, 18)[0] in (EM_ARM, EM_386))
 
 
 def nbt_note(data):
     """(abi_major, abi_minor, mode) from the PT_NOTE segments of an ELF32
-    little-endian ARM image, or None."""
-    if not is_arm32(data):
+    little-endian head-unit image, or None."""
+    if not is_elf32_hu(data):
         return None
     phoff, = struct.unpack_from("<I", data, 28)
     phentsize, phnum = struct.unpack_from("<HH", data, 42)

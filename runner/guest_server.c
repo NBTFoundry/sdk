@@ -217,6 +217,20 @@ static void serve(const nbt_host_v1* H, int rcvid, int len) {
         frame_presented();
       }
       break;
+    case NBT_GUEST_VIDEO_PRESENT:
+      if (NBT_HOST_HAS(H, video_present) && req->len1 == sizeof(nbt_guest_frame)) {
+        nbt_guest_frame f;
+        memcpy(&f, p1, sizeof(f));
+        const int32_t bpp = f.format == NBT_PIXELS_RGB565 ? 2 : 4;
+        if (f.width <= 0 || f.height <= 0 || f.width > 4096 || f.height > 4096 || f.stride < f.width * bpp ||
+            (uint64_t)(uint32_t)f.stride * (uint32_t)f.height > NBTGL_CMD_SIZE) {
+          rep.result = -NBT_EINVAL;
+          break;
+        }
+        rep.result = H->video_present((const void*)(g_arena + NBTGL_CMD_OFF), f.width, f.height, f.stride, f.format);
+        if (rep.result == 0) frame_presented();
+      }
+      break;
     case NBT_GUEST_VIDEO_CLOSE: rep.result = CALLED(video_close, H->video_close()); break;
     case NBT_GUEST_AUDIO_OPEN:
       if (NBT_HOST_HAS(H, audio_open)) {
@@ -288,6 +302,7 @@ int runner_run_guest(const char* path, char* const argv[], const nbt_host_v1* H,
   }
   arena[NBT_ARENA_MAGIC_WORD] = NBT_GUEST_ARENA_MAGIC;
   arena[NBT_ARENA_RUNNER_VERSION_WORD] = NBT_GUEST_PROTO_VERSION;
+  if (NBT_HOST_HAS(H, video_present)) arena[NBT_ARENA_RUNNER_CAPS_WORD] = NBT_RUNNER_CAP_CPU_VIDEO;
   g_arena = (volatile uint8_t*)arena;
 
   /* The guest's environment: the channel, the arena and the NBT_* settings. */

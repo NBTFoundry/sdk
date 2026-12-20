@@ -24,7 +24,7 @@ struct guest_thread {
 static struct guest_thread threads[MAX_THREADS + 1];
 
 static struct guest_thread* self(void) {
-  const int tid = *(const int32_t*)(const void*)(cpupage[0] + QK_TLS_TID_OFFSET);
+  const int tid = *(const int32_t*)(const void*)(qk_tls(cpupage) + QK_TLS_TID_OFFSET);
   return &threads[tid > 0 && tid <= MAX_THREADS ? tid : 0];
 }
 
@@ -48,12 +48,22 @@ static void thread_exit(void* status) {
   }
 }
 
+#if defined(__i386__)
+/* x86: start.S passes the return value on from %eax. */
+void qk_thread_exit_eax(void);
+void guest_thread_exit(void* status);
+void guest_thread_exit(void* status) { thread_exit(status); }
+#define THREAD_EXIT ((void (*)(void*))qk_thread_exit_eax)
+#else
+#define THREAD_EXIT thread_exit
+#endif
+
 int32_t guest_thread_create(uintptr_t* handle, void* (*fn)(void*), void* arg, uint32_t stack_size) {
   struct qk_thread_attr attr;
   memset(&attr, 0, sizeof(attr));
   if (stack_size < 65536) stack_size = 65536;
   attr.stack_size = (stack_size + 4095u) & ~4095u;
-  attr.exit_func = thread_exit;
+  attr.exit_func = THREAD_EXIT;
   attr.guard_size = 4096;
   int tid = qk_thread_create(0, fn, arg, &attr);
   if (tid < 0) return guest_error(-tid);

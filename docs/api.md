@@ -138,6 +138,9 @@ names the current stage, which a crash line repeats:
 [hello] pc in /lib/libc.so.3+0x3e8dc (memcpy+0x1c)
 ```
 
+On the original NBT (x86, no link register), `lr` is the innermost return
+address found on the stack; `lr=0x0` and no `lr in` line when none is found.
+
 Logs are included in car crash reports. Never log VINs, Wi-Fi SSIDs or BSSIDs,
 MAC or IP addresses, Bluetooth device names, ROM or game file names, or user
 file paths.

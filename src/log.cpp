@@ -8,6 +8,7 @@
 #include <string.h>
 #if defined(__QNXNTO__)
 #include <dlfcn.h>
+#include <fcntl.h>
 #include <ucontext.h>
 #endif
 #include <unistd.h>
@@ -94,7 +95,78 @@ size_t append_dec(char* dst, size_t pos, size_t cap, int v) {
   return pos;
 }
 
-#if defined(__QNXNTO__) && defined(__ARM__)
+#if defined(__QNXNTO__) && (defined(__ARM__) || defined(__X86__))
+#define NBT_LOG_CRASH_REGISTERS 1
+
+/* What a crash line reports on either head unit: where it stopped (pc), the
+ * code it would return to (lr) and the stack (sp). */
+struct CrashRegisters {
+  uintptr_t pc, lr, sp;
+};
+
+#if defined(__X86__)
+/* x86 has no link register, and our code keeps no frame pointer: lr is the
+ * first word above sp that follows a call instruction, the innermost return
+ * address as a stack scan finds it (exact for a function that stopped before
+ * calling another, such as libc's string functions). Memory is read through
+ * /proc/self/as (fd), which answers an address that is not mapped with an
+ * error where a load would fault again. */
+bool read_own(int fd, uintptr_t address, void* out, size_t len) {
+  return pread64(fd, out, len, static_cast<off64_t>(address)) == static_cast<ssize_t>(len);
+}
+
+/* Whether `address` follows a call: e8 rel32, or ff /2 (indirect) of the
+ * length its ModRM, SIB and displacement give. */
+bool after_call(int fd, uintptr_t address) {
+  uint8_t b[7];
+  if (address < 0x1000 || !read_own(fd, address - sizeof(b), b, sizeof(b))) return false;
+  if (b[2] == 0xe8) return true;
+  for (size_t len = 2; len <= sizeof(b); ++len) {
+    const uint8_t* op = b + sizeof(b) - len;
+    const unsigned mod = op[1] >> 6, rm = op[1] & 7u;
+    if (op[0] != 0xff || (op[1] >> 3 & 7u) != 2) continue;
+    size_t need = 2;
+    const bool sib = mod != 3 && rm == 4;
+    if (sib) ++need;
+    if (mod == 1) need += 1;
+    if (mod == 2 || (mod == 0 && (rm == 5 || (sib && len > 2 && (op[2] & 7u) == 5)))) need += 4;
+    if (need == len) return true;
+  }
+  return false;
+}
+
+uintptr_t scan_return_address(uintptr_t sp) {
+  enum { kScanBytes = 4096 };
+  const int fd = open("/proc/self/as", O_RDONLY);
+  if (fd < 0) return 0;
+  uintptr_t found = 0;
+  uint32_t words[16];
+  const uintptr_t base = sp & ~static_cast<uintptr_t>(3);
+  for (uintptr_t at = base; !found && at - base < kScanBytes; at += sizeof(words)) {
+    if (!read_own(fd, at, words, sizeof(words))) break;
+    for (size_t i = 0; i < sizeof(words) / sizeof(words[0]) && !found; ++i) {
+      if (after_call(fd, words[i])) found = words[i];
+    }
+  }
+  close(fd);
+  return found;
+}
+#endif
+
+CrashRegisters crash_registers(const ucontext_t* uc) {
+  CrashRegisters r;
+#if defined(__ARM__)
+  r.pc = static_cast<uintptr_t>(uc->uc_mcontext.cpu.gpr[ARM_REG_PC]);
+  r.lr = static_cast<uintptr_t>(uc->uc_mcontext.cpu.gpr[ARM_REG_LR]);
+  r.sp = static_cast<uintptr_t>(uc->uc_mcontext.cpu.gpr[ARM_REG_SP]);
+#else
+  r.pc = static_cast<uintptr_t>(uc->uc_mcontext.cpu.eip);
+  r.sp = static_cast<uintptr_t>(uc->uc_mcontext.cpu.esp);
+  r.lr = scan_return_address(r.sp);
+#endif
+  return r;
+}
+
 /* "[tag] pc in /lib/libc.so.3+0x3e8dc (memcpy+0x1c)" */
 void log_code_address(const char* name, uintptr_t address) {
   char msg[256];
@@ -134,18 +206,16 @@ void crash_signal_handler(int sig, siginfo_t* info, void* uctx) {
     pos = append_str(msg, pos, sizeof(msg), " addr=");
     pos = append_hex(msg, pos, sizeof(msg), reinterpret_cast<uintptr_t>(info->si_addr));
   }
-#if defined(__QNXNTO__) && defined(__ARM__)
+#if defined(NBT_LOG_CRASH_REGISTERS)
+  CrashRegisters regs = {0, 0, 0};
   if (uctx) {
-    const ucontext_t* uc = static_cast<const ucontext_t*>(uctx);
+    regs = crash_registers(static_cast<const ucontext_t*>(uctx));
     pos = append_str(msg, pos, sizeof(msg), " pc=");
-    pos = append_hex(msg, pos, sizeof(msg),
-                     static_cast<uintptr_t>(uc->uc_mcontext.cpu.gpr[ARM_REG_PC]));
+    pos = append_hex(msg, pos, sizeof(msg), regs.pc);
     pos = append_str(msg, pos, sizeof(msg), " lr=");
-    pos = append_hex(msg, pos, sizeof(msg),
-                     static_cast<uintptr_t>(uc->uc_mcontext.cpu.gpr[ARM_REG_LR]));
+    pos = append_hex(msg, pos, sizeof(msg), regs.lr);
     pos = append_str(msg, pos, sizeof(msg), " sp=");
-    pos = append_hex(msg, pos, sizeof(msg),
-                     static_cast<uintptr_t>(uc->uc_mcontext.cpu.gpr[ARM_REG_SP]));
+    pos = append_hex(msg, pos, sizeof(msg), regs.sp);
   }
 #else
   (void)uctx;
@@ -156,13 +226,12 @@ void crash_signal_handler(int sig, siginfo_t* info, void* uctx) {
   msg[pos] = '\0';
 
   write_all_fd(STDERR_FILENO, msg, pos);
-#if defined(__QNXNTO__) && defined(__ARM__)
+#if defined(NBT_LOG_CRASH_REGISTERS)
   /* Which library pc and lr lie in, once the line above is out: dladdr is not
    * async-signal-safe, but the process is ending. QNX 6.5's libc exports it. */
   if (uctx) {
-    const ucontext_t* uc = static_cast<const ucontext_t*>(uctx);
-    log_code_address("pc", static_cast<uintptr_t>(uc->uc_mcontext.cpu.gpr[ARM_REG_PC]));
-    log_code_address("lr", static_cast<uintptr_t>(uc->uc_mcontext.cpu.gpr[ARM_REG_LR]));
+    log_code_address("pc", regs.pc);
+    if (regs.lr) log_code_address("lr", regs.lr);
   }
 #endif
 

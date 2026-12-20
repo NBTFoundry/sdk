@@ -26,9 +26,12 @@ libc.so.3
 procnto-smp
 devc-ser8250
 # The C and C++ runtimes (GNU and Dinkum without exceptions), as on the car's
-# SP1, and a Screen stub (6.5 has none).
+# SP1, what nbt-runner links (the SDK's GF-based EGL/GLES2: no GPU here, they
+# fail at run time) and a Screen stub (6.5 has none).
 libsocket.so.3
 libm.so.2
+libEGL.so.1
+libGLESv2.so.1
 libstdc++.so.6=libstdc++.so.6.0.13
 libcpp-ne.so.4
 libscreen.so.1=@WORK@/libscreen.so.1

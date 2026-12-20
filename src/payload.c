@@ -11,6 +11,16 @@
 
 enum { kMaxPayload = 64 << 20, kNoteName = 0x0054424e /* "NBT\0" */ };
 
+/* The runner loads payloads built for its own CPU: x86 (EM_386) on the
+ * original NBT, ARM (EM_ARM) on NBT Evo and everywhere else. */
+#if defined(__i386__) || defined(__X86__)
+enum { kMachine = 3 };
+#define NBT_PAYLOAD_NOT_MACHINE "not x86"
+#else
+enum { kMachine = 40 };
+#define NBT_PAYLOAD_NOT_MACHINE "not ARM"
+#endif
+
 static uint16_t rd16(const uint8_t* p) {
   return (uint16_t)(p[0] | p[1] << 8);
 }
@@ -23,12 +33,12 @@ static int fail(const char** why, const char* text) {
   return -1;
 }
 
-/* ELF32 little-endian ARM only; every offset is checked against the size. */
+/* ELF32 little-endian for this CPU only; every offset is checked against the size. */
 int nbt_payload_parse(const uint8_t* d, size_t size, nbt_payload_info* out, const char** why) {
   if (size < 52 || memcmp(d, "\177ELF", 4) != 0) return fail(why, "not an ELF file");
   if (d[4] != 1 || d[5] != 1) return fail(why, "not 32-bit little-endian ELF");
   const uint16_t type = rd16(d + 16), machine = rd16(d + 18);
-  if (machine != 40) return fail(why, "not ARM");
+  if (machine != kMachine) return fail(why, NBT_PAYLOAD_NOT_MACHINE);
   const uint32_t phoff = rd32(d + 28);
   const uint16_t phentsize = rd16(d + 42), phnum = rd16(d + 44);
   if (phentsize < 32 || phnum == 0 || phnum > 64 || phoff > size ||

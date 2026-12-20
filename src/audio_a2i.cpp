@@ -45,11 +45,17 @@ uint64_t now_us() {
   return static_cast<uint64_t>(t.tv_sec) * 1000000u + static_cast<uint64_t>(t.tv_nsec) / 1000u;
 }
 
-/* The library and its functions into `fn`: its handle, or NULL. */
+/* The library and its functions into `fn`: its handle, or NULL. NBT Evo keeps
+ * it in /opt/mm/lib, the original NBT in /opt/sys/lib (on the library path). */
 void* load_library(void** fn) {
   const char* path = getenv("NBT_A2I_LIB");
-  if (!path || !path[0]) path = "/opt/mm/lib/liba2i_client.so";
-  void* lib = dlopen(path, RTLD_NOW | RTLD_LOCAL);
+  void* lib = NULL;
+  if (!path || !path[0]) {
+    path = "/opt/mm/lib/liba2i_client.so";
+    lib = dlopen(path, RTLD_NOW | RTLD_LOCAL);
+    if (!lib) path = "liba2i_client.so";
+  }
+  if (!lib) lib = dlopen(path, RTLD_NOW | RTLD_LOCAL);
   if (!lib) {
     log_info("a2i: cannot load %s: %s", path, dlerror());
     return NULL;

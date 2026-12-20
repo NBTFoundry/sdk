@@ -47,8 +47,8 @@ $(call RETRO_UI_OBJS,host) $(call RETRO_UI_OBJS,asan) $(call RETRO_UI_OBJS,qnx):
 $(call objs,host,$(UI_C_SRC)): HOST_CFLAGS := -std=gnu99 -O2 -w $(CFLAGS)
 $(call objs,asan,$(UI_C_SRC)): ASAN_CFLAGS := -std=gnu99 -w $(ASAN_FLAGS)
 $(call objs,qnx,$(UI_C_SRC)): WARN := -w
-$(call objs,qnx,$(UI_SRC) $(UI_C_SRC)): QNX_CFLAGS += -mfpu=neon
-$(call objs,qnx,$(UI_SRC) $(UI_C_SRC)): QNX_CXXFLAGS += -mfpu=neon
+$(call objs,qnx,$(UI_SRC) $(UI_C_SRC)): QNX_CFLAGS += $(NBT_MOD_NEON)
+$(call objs,qnx,$(UI_SRC) $(UI_C_SRC)): QNX_CXXFLAGS += $(NBT_MOD_NEON)
 
 # For NBT Manager, built with the QNX SDP (gcc 4.8; libs-qnx-sdp): its own
 # flags, NEON as above on ARM (QNX_CPU).

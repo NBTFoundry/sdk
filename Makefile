@@ -254,7 +254,7 @@ $(eval $(call qnx_lib,nbt-tls,$(TLS_SRC)))
 # NEON, where a source has it (the head unit's CPU: docs/native-apps.md); the
 # same sources build without it for the host.
 NEON_SRC := frontend/pixel_convert.cpp
-$(call objs,qnx,$(NEON_SRC)): QNX_CXXFLAGS += -mfpu=neon
+$(call objs,qnx,$(NEON_SRC)): QNX_CXXFLAGS += $(NBT_MOD_NEON)
 
 # The UI kit: libnbt-ui, libnbt-ui-text, libnbt-ui-fonts, libnbt-lvgl (docs/ui.md).
 include ui/ui.mk
@@ -479,6 +479,7 @@ DEPS := $(shell find $(OBJ_DIR) -name '*.d' 2>/dev/null)
 include module/module.mk
 include guest/guest.mk
 include runner/runner.mk
+include tools/h264probe/h264probe.mk
 include tools/qnx65-vm/vm.mk
 include tests/loopback.mk
 

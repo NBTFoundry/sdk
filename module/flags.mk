@@ -121,8 +121,10 @@ $(filter $(NBT_MOD_RUNTIME)/%,$(NBT_MOD_RT_LIBS)):
 #   $(NBT_QNX_CC) $(NBT_QNX_CFLAGS) / $(NBT_QNX_CXX) $(NBT_QNX_CXXFLAGS)
 # (plus $(NBT_QNX_SDK_INC) for the SDK and Khronos headers) and link with
 #   $(call nbt_qnx_link,output,objects,libraries such as -lsocket)
-# The program links the car's own shared libraries when it starts.
-NBT_QNX := $(NBT_TOOLCHAIN)/armv7a-nbt/qnx
+# The program links the car's own shared libraries when it starts. On x86
+# (QNX_CPU=x86) the toolchain's i686 target (1.4.0 or newer), for the
+# original NBT's Atom.
+NBT_QNX := $(NBT_TOOLCHAIN)/$(if $(filter x86,$(QNX_CPU)),i686-nbt,armv7a-nbt)/qnx
 -include $(NBT_QNX)/target.mk
 NBT_QNX_CC := $(NBT_LLVM_BIN)/clang
 NBT_QNX_CXX := $(NBT_LLVM_BIN)/clang++

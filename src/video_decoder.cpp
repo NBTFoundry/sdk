@@ -13,18 +13,48 @@
 #include "nbt/app/log.hpp"
 #include "video_h264.hpp"
 #include "video_mdev.hpp"
+#if (defined(__QNXNTO__) && defined(__X86__)) || defined(NBT_TEST_SOFTWARE_VIDEO)
+#define NBT_VIDEO_PRIVATE_WINDOW 1
+#include "video_software.hpp"
+#else
 #include "video_mmr.hpp"
+#endif
 
 namespace nbt {
 namespace app {
 namespace {
 
-/* Pictures the decoder's input may hold: 133 ms at 60 frames a second. A
- * slower decoder makes the sends wait, then drop, instead of the delay grow. */
-const unsigned kQueueCapacity = 8;
-/* Records waiting for the sending thread: a few pictures and the setup. */
+// A backend owns its resources. The worker starts and releases thread-bound
+// display objects. interrupt() may run on the caller to unblock a pending send.
+#ifdef NBT_VIDEO_PRIVATE_WINDOW
+typedef SoftwareVideo VideoOutput;
+#else
+class VideoOutput {
+ public:
+  bool configure(const VideoStream& stream, const VideoPlacement& where) {
+    static unsigned sequence = 0;
+    char path[64];
+    snprintf(path, sizeof(path), "/dev/name/local/nbt-video-%d-%u", static_cast<int>(getpid()),
+             ++sequence);
+    return pipeline_.open(path, stream, where, 8) && channel_.open(path, 1000);
+  }
+  bool start() { return true; }
+  void events() { pipeline_.log_events(); }
+  void interrupt() { pipeline_.close(); }
+  void finish() {}
+  void close() { channel_.close(); }
+  int send(MdevCode code, uint8_t* data, size_t size, unsigned timeout) {
+    const struct iovec part = {data, size};
+    return channel_.send(code, &part, 1, timeout);
+  }
+
+ private:
+  MmrPipeline pipeline_;
+  MdevChannel channel_;
+};
+#endif
+
 const unsigned kRecords = 6;
-const unsigned kAttachWaitMs = 1000;
 
 uint64_t now_us() {
   struct timespec ts;
@@ -56,6 +86,7 @@ class Backend {
         head_(0),
         count_(0),
         running_(false),
+        started_(false),
         stop_(false),
         failed_(false),
         await_idr_(false),
@@ -78,19 +109,16 @@ class Backend {
     if (capture && capture[0]) {
       capture_ = fopen(capture, "wb");
       if (!capture_) return false;
-    } else {
-      /* An mdev name of this process: never iDrive's CarPlay's "mdev". */
-      static unsigned sequence = 0;
-      char path[64];
-      snprintf(path, sizeof(path), "/dev/name/local/nbt-video-%d-%u", static_cast<int>(getpid()),
-               ++sequence);
-      if (!pipeline_.open(path, stream, where, kQueueCapacity) ||
-          !channel_.open(path, kAttachWaitMs)) {
-        return false;
-      }
+    } else if (!output_.configure(stream, where)) {
+      return false;
     }
     running_ = pthread_create(&thread_, NULL, &Backend::entry, this) == 0;
-    return running_;
+    if (!running_) return false;
+    pthread_mutex_lock(&mutex_);
+    while (!started_) pthread_cond_wait(&cond_, &mutex_);
+    const bool ready = !failed_;
+    pthread_mutex_unlock(&mutex_);
+    return ready;
   }
 
   /* Copies `parts` into the next free record; false when none is free. */
@@ -143,8 +171,8 @@ class Backend {
     pthread_mutex_lock(&mutex_);
     VideoStats s = stats_;
     s.queued = count_;
-    s.stalled_ms = sending_since_us_ ? static_cast<unsigned>((now_us() - sending_since_us_) / 1000u)
-                                     : 0u;
+    s.stalled_ms =
+        sending_since_us_ ? static_cast<unsigned>((now_us() - sending_since_us_) / 1000u) : 0u;
     pthread_mutex_unlock(&mutex_);
     return s;
   }
@@ -156,10 +184,10 @@ class Backend {
     stop_ = true;
     pthread_cond_signal(&cond_);
     pthread_mutex_unlock(&mutex_);
-    pipeline_.close();
+    output_.interrupt();
     if (running_) pthread_join(thread_, NULL);
     running_ = false;
-    channel_.close();
+    output_.close();
     if (capture_) fclose(capture_);
     capture_ = NULL;
   }
@@ -171,8 +199,7 @@ class Backend {
   }
 
   int transmit(const Record& r) {
-    const struct iovec part = {r.data, r.size};
-    if (!capture_) return channel_.send(r.code, &part, 1, timeout_ms_);
+    if (!capture_) return output_.send(r.code, r.data, r.size, timeout_ms_);
     MdevHeader header;
     mdev_header(&header, r.code, r.size);
     const bool ok = fwrite(&header, sizeof(header), 1, capture_) == 1 &&
@@ -181,8 +208,12 @@ class Backend {
   }
 
   void run() {
+    const bool ready = capture_ || output_.start();
     pthread_mutex_lock(&mutex_);
-    for (;;) {
+    failed_ = !ready;
+    started_ = true;
+    pthread_cond_signal(&cond_);
+    while (ready) {
       while (!stop_ && !count_) {
         struct timespec until;
         clock_gettime(CLOCK_REALTIME, &until);
@@ -193,7 +224,7 @@ class Backend {
         }
         if (pthread_cond_timedwait(&cond_, &mutex_, &until) == ETIMEDOUT) {
           pthread_mutex_unlock(&mutex_);
-          pipeline_.log_events(); /* idle: what mm-renderer says */
+          output_.events(); /* idle: what mm-renderer says */
           pthread_mutex_lock(&mutex_);
         }
       }
@@ -205,7 +236,7 @@ class Backend {
       sending_since_us_ = begin;
       pthread_mutex_unlock(&mutex_);
       const int err = transmit(r); /* the record stays ours until popped */
-      pipeline_.log_events();
+      output_.events();
       const unsigned took = static_cast<unsigned>(now_us() - begin);
       pthread_mutex_lock(&mutex_);
       sending_since_us_ = 0;
@@ -233,10 +264,10 @@ class Backend {
       }
     }
     pthread_mutex_unlock(&mutex_);
+    output_.finish();
   }
 
-  MmrPipeline pipeline_;
-  MdevChannel channel_;
+  VideoOutput output_;
   FILE* capture_;
   unsigned timeout_ms_;
   pthread_t thread_;
@@ -244,7 +275,7 @@ class Backend {
   pthread_cond_t cond_;
   Record records_[kRecords];
   unsigned head_, count_;
-  bool running_, stop_, failed_, await_idr_, config_lost_;
+  bool running_, started_, stop_, failed_, await_idr_, config_lost_;
   uint64_t sending_since_us_;
   VideoStats stats_;
 };
@@ -261,7 +292,9 @@ VideoDecoder::VideoDecoder()
   memset(&last_, 0, sizeof(last_));
 }
 
-VideoDecoder::~VideoDecoder() { close(); }
+VideoDecoder::~VideoDecoder() {
+  close();
+}
 
 void video_destination(int window_w, int window_h, int picture_w, int picture_h, int fit,
                        int out[4]) {
@@ -347,7 +380,8 @@ bool VideoDecoder::open(const VideoStream& stream, const VideoPlacement& where) 
   log_info("video: decoding %dx%d@%d to surface %d, %s%s%s%s, %lld MiB free", stream.width,
            stream.height, stream.fps, where.surface, kFits[where.fit],
            where.group ? ", in the window group " : "", where.group ? where.group : "",
-           capture && capture[0] ? ", captured" : "", static_cast<long long>(free < 0 ? -1 : free >> 20));
+           capture && capture[0] ? ", captured" : "",
+           static_cast<long long>(free < 0 ? -1 : free >> 20));
   return true;
 }
 

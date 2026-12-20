@@ -81,3 +81,20 @@ vm-h264: $(H264_PROBE_QNX)
 	tools/qnx65-vm/run.sh -c "h264-probe-qnx --loops 20 --rgb" -c "h264-probe-qnx --loops 3 --threads 2 --pace 30" \
 		-x 'SIZE 800x480' -x 'DECODE pictures=1200 .* errors=0' -x 'PACE fps=30 late=[0-9]+ busy=[0-9]+% cpu=' \
 		-x 'RESULT OK' $^
+
+.PHONY: test-software-video
+test-software-video: $(BUILD_DIR)/software-video-test
+	$<
+$(BUILD_DIR)/software-video-test: tests/software_video_test.cpp src/video_decoder.cpp src/video_software.hpp \
+		src/video_i420.hpp $(OBJ_DIR)/host/tests/video_clip.o $(call h264_objs,host) $(LIB_DIR)/libnbt-sdk-host.a
+	$(CXX) -std=c++11 -O2 -Wall -Wextra -Werror -DNBT_TEST_SOFTWARE_VIDEO $(INC) $(OH264_INC) \
+		$(filter %.cpp %.o %.a,$^) -lpthread -o $@
+
+ifeq ($(QNX_CPU),x86)
+$(BUILD_DIR)/software-video-test-qnx: $(OBJ_DIR)/qnx/tests/software_video_test.o \
+		$(OBJ_DIR)/qnx/tests/video_clip.o $(LIB_DIR)/libnbt-sdk-qnx.a
+	$(call nbt_qnx_link,$@,$^,-lm)
+.PHONY: vm-software-video
+vm-software-video: $(BUILD_DIR)/software-video-test-qnx
+	tools/qnx65-vm/run.sh -c software-video-test-qnx -x "software video: 120 frames" $<
+endif

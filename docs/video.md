@@ -1,8 +1,8 @@
 <!-- SPDX-License-Identifier: MPL-2.0 -->
 # Video decoding
 
-`nbt/app/video_decoder.hpp`: H.264 to the panel through the head unit's video
-accelerator, for live sources (a phone's projection, a camera) and files.
+`nbt/app/video_decoder.hpp`: H.264 to the panel through the SDK video
+backend, for live sources (a phone's projection, a camera) and files.
 
 ```cpp
 nbt::app::VideoDecoder video;
@@ -18,7 +18,21 @@ switch (video.decode(au, size)) {
 }
 ```
 
-## How it works
+## Original NBT
+
+Build with NASM installed and the OpenH264 submodule initialized. Read
+`nbt::app::projection` in `nbt/app/projection.hpp` before selecting a mode.
+The software decoder accepts up to 800×480 at 30 fps. It presents centred
+frames on a private KD window. Window groups and cropping require Screen.
+Use the surface granted by Manager. A picture-only panel has zero overlay
+and bar ids. Manager owns camera preemption and visibility.
+
+Run `make test-software-video` or `make vm-software-video QNX_CPU=x86`.
+Both use the real decoder and replace the display. For the physical panel,
+`make video-probe-qnx QNX_CPU=x86` builds the audio/video test application.
+Include the OpenH264 license with programs that link this decoder.
+
+## How it works on Evo
 
 - **The head unit's own pipeline.** An mm-renderer context of the program,
   built as iDrive's CarPlay builds its own (NBT Manager's

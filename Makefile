@@ -80,7 +80,7 @@ QNX_SDP_LDLIBS := -lscreen -lEGL -lGLESv2 -lsocket -lm
 QNX_CFLAGS = $(NBT_QNX_CFLAGS) -O2 -std=gnu99 $(WARN) $(INC) $(NBT_QNX_SDK_INC)
 QNX_CXXFLAGS = $(NBT_QNX_CXXFLAGS) -O2 -std=c++11 $(WARN) -fno-exceptions -fno-rtti $(INC) $(NBT_QNX_SDK_INC)
 # kdMain is exported: the car's libKD calls it.
-QNX_LDLIBS := --dynamic-list=qnx/exports.list -lscreen -lEGL -lGLESv2 -lsocket -lm
+QNX_LDLIBS := --dynamic-list=qnx/exports.list $(if $(filter-out x86,$(QNX_CPU)),-lscreen) -lEGL -lGLESv2 -lsocket -lm
 
 # The bridge readers are verbatim copies of NBT Manager's (see READERS).
 READER_FILES := \
@@ -433,6 +433,7 @@ $(SMOKE_QNX): $(OBJ_DIR)/qnx/tests/smoke_app.o $(QNX_LIBS) qnx/exports.list
 # video-probe: the video decoder in the car on a test pattern
 # (tests/video_probe_app.cpp); `make video-probe-qnx`, then packaged for a kit.
 VIDEO_PROBE_QNX := $(BUILD_DIR)/video-probe-qnx
+$(VIDEO_PROBE_QNX): private QNX_LDLIBS := $(if $(filter x86,$(QNX_CPU)),-lsocket -lm,$(QNX_LDLIBS))
 $(VIDEO_PROBE_QNX): $(OBJ_DIR)/qnx/tests/video_probe_app.o $(OBJ_DIR)/qnx/tests/video_clip.o \
 		$(QNX_LIBS) qnx/exports.list
 	$(call nbt_qnx_link,$@,$(filter %.o %.a,$^),$(QNX_LDLIBS))
@@ -454,8 +455,10 @@ endef
 
 qnx-check: qnx
 	$(NBT_MOD_READELF) -h -d $(SMOKE_QNX)
+ifneq ($(QNX_CPU),x86)
 	@$(NBT_LLVM_BIN)/llvm-nm -D --defined-only $(SMOKE_QNX) | grep -qw kdMain || { echo "kdMain is not exported"; exit 1; }
 	@echo "OK: kdMain exported"
+endif
 	$(call qnx_import_check,$(SMOKE_QNX))
 	$(PYTHON) tools/check_shared_lib.py --readelf $(NBT_MOD_READELF) --nm $(NBT_LLVM_BIN)/llvm-nm \
 		--exports 'snd_' $(ASOUND_SO)
@@ -480,6 +483,10 @@ include module/module.mk
 include guest/guest.mk
 include runner/runner.mk
 include tools/h264probe/h264probe.mk
+ifeq ($(QNX_CPU),x86)
+$(OBJ_DIR)/qnx/src/video_decoder.o: INC += $(OH264_INC)
+$(LIB_DIR)/libnbt-sdk-qnx.a: $(call h264_objs,qnx)
+endif
 include tools/qnx65-vm/vm.mk
 include tests/loopback.mk
 

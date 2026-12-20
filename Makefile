@@ -150,6 +150,9 @@ ASAN_LIBS := $(call libs,asan)
 QNX_LIBS := $(call libs,qnx)
 
 UNIT_TEST := $(BUILD_DIR)/sdk-unit-test
+# The original NBT's display on a faked NVIDIA stack (tests/kd_test.cpp, tests/fake_kd.c).
+KD_TEST := $(BUILD_DIR)/sdk-kd-test
+FAKE_KD := $(BUILD_DIR)/fake-kd/libKD.so
 UNIT_ASAN := $(BUILD_DIR)/sdk-unit-asan
 SMOKE := $(BUILD_DIR)/nbt-sdk-smoke
 SMOKE_ASAN := $(BUILD_DIR)/nbt-sdk-smoke-asan
@@ -305,13 +308,11 @@ test-asound: $(ASOUND_TEST)
 # --- Host tests ---
 # The NVIDIA stack faked (tests/fake_kd.c), one library under the three names
 # the window opens; NBT Manager's tests build it too.
-FAKE_KD := $(BUILD_DIR)/fake-kd/libKD.so
 $(FAKE_KD): tests/fake_kd.c $(call stamp,host)
 	@mkdir -p $(dir $@)
 	$(CC) -std=gnu99 -O1 -fPIC -shared $(WARN) $< -o $@
 	ln -sfn libKD.so $(dir $@)libEGL.so
 	ln -sfn libKD.so $(dir $@)libGLESv2_CM.so
-KD_TEST := $(BUILD_DIR)/sdk-kd-test
 $(KD_TEST): $(OBJ_DIR)/host/tests/kd_test.o $(LIB_DIR)/libnbt-kd-host.a
 	$(CXX) $^ $(LDFLAGS) -ldl -lpthread -o $@
 

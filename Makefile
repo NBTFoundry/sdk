@@ -1,6 +1,15 @@
 # SPDX-License-Identifier: MPL-2.0
 SHELL := /bin/bash
 
+# The head unit's CPU for the QNX SDP builds (NBT Manager's libraries, nbt-runner), as QNX names
+# its target folders: armle-v7 (NBT Evo) or x86 (the original NBT), built in build/x86 by default.
+QNX_CPU ?= armle-v7
+ifeq ($(filter armle-v7 x86,$(QNX_CPU)),)
+$(error QNX_CPU=$(QNX_CPU): armle-v7 or x86)
+endif
+ifeq ($(QNX_CPU),x86)
+BUILD_DIR ?= build/x86
+endif
 BUILD_DIR ?= build
 override BUILD_DIR := $(abspath $(BUILD_DIR))
 OBJ_DIR := $(BUILD_DIR)/obj
@@ -25,10 +34,26 @@ PYTHON ?= python3
 QNX_ENV ?=
 QNX_SCREEN_LIBDIR ?=
 QCC ?= qcc
-QNX_AR ?= ntoarmv7-ar
-QNX_READELF ?= ntoarmv7-readelf
-QNX_NM ?= ntoarmv7-nm
-QNX_STRIP ?= ntoarmv7-strip
+# By QNX_CPU: qcc's name for the CPU, the binutils' prefix, the flags only ARM takes (NEON; ARM
+# state for the runners, runner/runner.mk) and the link flags (the original NBT's loader is only
+# known to read DT_HASH: its libraries carry no other).
+ifeq ($(QNX_CPU),x86)
+QNX_SDP_CPU := x86
+QNX_SDP_TOOLS := ntox86
+QNX_SDP_NEON :=
+QNX_SDP_ARM_STATE :=
+QNX_SDP_LDFLAGS := -Wl,--hash-style=both
+else
+QNX_SDP_CPU := armv7le
+QNX_SDP_TOOLS := ntoarmv7
+QNX_SDP_NEON := -Wc,-mfpu=neon
+QNX_SDP_ARM_STATE := -Wc,-marm
+QNX_SDP_LDFLAGS :=
+endif
+QNX_AR ?= $(QNX_SDP_TOOLS)-ar
+QNX_READELF ?= $(QNX_SDP_TOOLS)-readelf
+QNX_NM ?= $(QNX_SDP_TOOLS)-nm
+QNX_STRIP ?= $(QNX_SDP_TOOLS)-strip
 
 # Only for check-readers: the manager tree the reader copies come from.
 NBT_MGR_DIR ?= ../manager
@@ -43,8 +68,8 @@ ASAN_CXXFLAGS := -std=c++11 $(WARN) -fno-exceptions -fno-rtti $(ASAN_FLAGS)
 HOST_LDLIBS := -lX11 -lEGL -lGLESv2 -lm -ldl -lpthread
 
 # nbt-runner (runner/runner.mk), with the QNX SDP, and the SDK built for it.
-QNX_SDP_C_VARIANT := -Vgcc_ntoarmv7le
-QNX_SDP_CPP_VARIANT := -Vgcc_ntoarmv7le_gpp
+QNX_SDP_C_VARIANT := -Vgcc_nto$(QNX_SDP_CPU)
+QNX_SDP_CPP_VARIANT := $(QNX_SDP_C_VARIANT)_gpp
 QNX_SDP_CFLAGS := $(QNX_SDP_C_VARIANT) -D_QNX_SOURCE -O2 -Wc,-std=gnu99 -Wc,-Wall -Wc,-Wextra $(INC)
 QNX_SDP_CXXFLAGS := $(QNX_SDP_CPP_VARIANT) -D_QNX_SOURCE -O2 -Wc,-std=c++11 -Wc,-fno-exceptions \
 	-Wc,-fno-rtti -Wc,-Wall -Wc,-Wextra $(INC)

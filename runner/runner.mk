@@ -1,15 +1,15 @@
 # SPDX-License-Identifier: MPL-2.0
-# The runners, built with the QNX SDP (QNX_ENV, QNX_SCREEN_LIBDIR):
+# The runners, built with the QNX SDP (QNX_ENV, QNX_SCREEN_LIBDIR, QNX_CPU):
 #   nbt-runner        runs NBT applications built without the SDP; ships with
 #                     NBT Manager
 #   runner-probe-qnx  the same system services without the bridge, video or
 #                     audio, for the feasibility probes in the QNX 6.5 VM
-# Their own code is in ARM state: Thumb code in a guest died with SIGILL on
+# On ARM their own code is in ARM state: Thumb code in a guest died with SIGILL on
 # the car, and in the QEMU VM the 6.5.0 and SP1 kernels mishandle a thread's
 # first FPU instruction in Thumb state (SIGILL on 6.5.0, a hang on SP1). Included from the top Makefile after guest/guest.mk.
 
 RUNNER_OBJ := $(OBJ_DIR)/qnx-sdp/runner
-RUNNER_FLAGS := -Wc,-marm -Irunner -Icommon -I$(GL_STREAM_DIR) -include runner/gles2_qnx.h
+RUNNER_FLAGS := $(QNX_SDP_ARM_STATE) -Irunner -Icommon -I$(GL_STREAM_DIR) -include runner/gles2_qnx.h
 # Shared by both runners: system services, module loading, the guest server
 # and its GL decoder.
 RUNNER_COMMON_OBJS := $(addprefix $(RUNNER_OBJ)/,host_sys.o module_loader.o guest_server.o gl_runner.o \
@@ -40,11 +40,11 @@ $(eval $(call runner_c,$(RUNNER_OBJ)/membench.o,common))
 $(eval $(call runner_c,$(RUNNER_OBJ)/gl_decode.o,$(GL_STREAM_DIR)))
 
 $(NBT_RUNNER): $(NBT_RUNNER_OBJS) $(LIB_DIR)/libnbt-sdk-qnx-sdp.a | qnx-env
-	. "$(QNX_ENV)" && $(QCC) $(QNX_SDP_CPP_VARIANT) -lang-c++ $(NBT_RUNNER_OBJS) $(LIB_DIR)/libnbt-sdk-qnx-sdp.a \
+	. "$(QNX_ENV)" && $(QCC) $(QNX_SDP_CPP_VARIANT) $(QNX_SDP_LDFLAGS) -lang-c++ $(NBT_RUNNER_OBJS) $(LIB_DIR)/libnbt-sdk-qnx-sdp.a \
 		-L$(QNX_SCREEN_LIBDIR) $(QNX_SDP_LDLIBS) -o $@
 
 $(RUNNER_PROBE_QNX): $(RUNNER_PROBE_OBJS) | qnx-env
-	. "$(QNX_ENV)" && $(QCC) $(QNX_SDP_C_VARIANT) $(RUNNER_PROBE_OBJS) -o $@
+	. "$(QNX_ENV)" && $(QCC) $(QNX_SDP_C_VARIANT) $(QNX_SDP_LDFLAGS) $(RUNNER_PROBE_OBJS) -o $@
 
 .PHONY: nbt-runner runner-probe-qnx runner-check
 nbt-runner: $(NBT_RUNNER)

@@ -104,7 +104,7 @@ with NBT Manager.
 
 ## The runner
 
-`make nbt-runner` builds it with the QNX SDP (`QNX_ENV`, `QNX_SCREEN_LIBDIR`). NBT Manager builds it from the SDK commit its `sdk.ref` names and ships it in its signed release (the `NBTRLS3` component `runner`, staged beside the manager's worker). It is an ordinary NBT application: it takes the manager's bridge descriptors, then runs the payload named by `--nbt-payload PATH`, which the manager passes for an installed payload with the note. With no `--nbt-payload`, it runs a payload appended to its own executable (a bundle), copied to the data folder (or `/dev/shmem`). Before running anything, it checks the payload's `.note.nbt` (ABI major and minor, module or guest): another major or a newer minor stops it with `needs runtime X.Y; this runner has A.B`, so an install's health check fails cleanly.
+`make nbt-runner` builds it with the QNX SDP (`QNX_ENV`, `QNX_SCREEN_LIBDIR`; `QNX_CPU=x86` for the original NBT, into `build/x86`). NBT Manager builds it from the SDK commit its `sdk.ref` names and ships it in its signed release (the `NBTRLS3` component `runner`, staged beside the manager's worker). It is an ordinary NBT application: it takes the manager's bridge descriptors, then runs the payload named by `--nbt-payload PATH`, which the manager passes for an installed payload with the note. With no `--nbt-payload`, it runs a payload appended to its own executable (a bundle), copied to the data folder (or `/dev/shmem`). Before running anything, it checks the payload's `.note.nbt` (ABI major and minor, module or guest): another major or a newer minor stops it with `needs runtime X.Y; this runner has A.B`, so an install's health check fails cleanly.
 
 ## Testing without a head unit
 

@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: MPL-2.0
+# QNX 6.5 x86 boot image for a QEMU PC (the original NBT's Intel Atom):
+# procnto, libc and the files under test. run.sh fills in @WORK@, the
+# commands and the file list, and boots it as a multiboot kernel.
+# A raw image (no BIOS loader in front) at 4 MiB; startup-apic for both
+# logical CPUs, its messages and the kernel's on COM1.
+[image=0x400000]
+[virtual=x86,binary] .bootstrap = {
+    startup-apic -D 8250.3f8.115200 -v
+    PATH=:/proc/boot LD_LIBRARY_PATH=:/proc/boot procnto-smp -vvv
+}
+[+script] .script = {
+    procmgr_symlink ../../proc/boot/libc.so.3 /usr/lib/ldqnx.so.2
+    devc-ser8250 -e -F -S -b115200 3f8,4
+    waitfor /dev/ser1 4
+    reopen /dev/ser1
+    display_msg "@@NBT-START@@"
+@COMMANDS@
+    display_msg "@@NBT-END@@"
+}
+[type=link] /usr/lib/ldqnx.so.2=/proc/boot/libc.so.3
+# data=copy: each run gets a fresh copy of a program's data segment, so a
+# program can run more than once.
+[perms=+r,+x data=copy]
+libc.so.3
+procnto-smp
+devc-ser8250
+# The C and C++ runtimes (GNU and Dinkum without exceptions), as on the car's
+# SP1, and a Screen stub (6.5 has none).
+libsocket.so.3
+libm.so.2
+libstdc++.so.6=libstdc++.so.6.0.13
+libcpp-ne.so.4
+libscreen.so.1=@WORK@/libscreen.so.1
+# The pipe server ("pipe &" then "waitfor /dev/pipe"), and signals for
+# lifecycle tests ("waitfor /none N" in the script is a sleep).
+pipe
+slay

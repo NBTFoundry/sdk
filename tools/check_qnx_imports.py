@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MPL-2.0
-"""Check that a QNX ARM binary only imports symbols the head unit's libraries
-export.
+"""Check that a QNX binary (ARM, or x86 for the original NBT) only imports
+symbols the head unit's libraries export.
 
 Apps are built with the QNX 6.6 SDP, but the car runs QNX 6.5.0 SP1: a symbol
 that only 6.6 libraries export (such as _Sinx, which the 6.6 C++ <math.h>
@@ -18,12 +18,20 @@ Usage: check_qnx_imports.py --sysroot DIR [--readelf PATH] [--car-lib NAME:PREFI
 import argparse
 import os
 import re
+import struct
 import subprocess
 import sys
 
-from nbt_elf import is_arm32
+LIB_DIRS = ("lib", "usr/lib", "lib/dll")
+# The sysroot's folder for an ELF32 little-endian image's machine (e_machine).
+CPU_DIRS = {40: "armle-v7", 3: "x86"}
 
-LIB_DIRS = ("armle-v7/lib", "armle-v7/usr/lib", "armle-v7/lib/dll")
+
+def qnx_cpu(data):
+    """The sysroot folder of the head unit's CPU the image is built for, or None."""
+    if len(data) < 52 or data[:4] != b"\x7fELF" or data[4] != 1 or data[5] != 1:
+        return None
+    return CPU_DIRS.get(struct.unpack_from("<H", data, 18)[0])
 
 
 class Elf:
@@ -61,10 +69,10 @@ class Elf:
 LIB_OVERRIDES = {"libstdc++.so.6": "libstdc++.so.6.0.13"}
 
 
-def find_lib(sysroot, name):
+def find_lib(sysroot, cpu, name):
     name = LIB_OVERRIDES.get(name, name)
     for d in LIB_DIRS:
-        p = os.path.join(sysroot, d, name)
+        p = os.path.join(sysroot, cpu, d, name)
         if os.path.exists(p):
             return p
     return None
@@ -73,7 +81,7 @@ def find_lib(sysroot, name):
 CAR_LIBS = {"libscreen.so.1": ("screen_",)}
 
 
-def check(elf, sysroot, car_libs, binary):
+def check(elf, sysroot, cpu, car_libs, binary):
     """(missing symbols, symbols left to car libraries, libraries neither has)"""
     exported, unknown, seen = set(), [], set()
     queue = list(elf.needed(binary))
@@ -82,7 +90,7 @@ def check(elf, sysroot, car_libs, binary):
         if lib in seen:
             continue
         seen.add(lib)
-        path = find_lib(sysroot, lib)
+        path = find_lib(sysroot, cpu, lib)
         if not path:
             unknown.append(lib)
             continue
@@ -112,11 +120,12 @@ def main():
     status = 0
     for binary in args.binaries:
         with open(binary, "rb") as f:
-            if not is_arm32(f.read(52)):
-                print("%s: not an ELF32 ARM binary (a host build?)" % binary)
-                status = 1
-                continue
-        missing, from_car, missing_libs = check(elf, args.sysroot, car_libs, binary)
+            cpu = qnx_cpu(f.read(52))
+        if not cpu:
+            print("%s: not an ELF32 ARM or x86 binary (a host build?)" % binary)
+            status = 1
+            continue
+        missing, from_car, missing_libs = check(elf, args.sysroot, cpu, car_libs, binary)
         if missing_libs:
             print("%s: needs libraries QNX 6.5.0 SP1 lacks: %s" % (binary, ", ".join(missing_libs)))
         if missing:

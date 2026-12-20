@@ -6,8 +6,8 @@
 #   libnbt-lvgl      LVGL 9 (third_party/lvgl, ui/lvgl/lv_conf.h) MIT
 #   libnbt-ui-text   the texts' core (ui/text.cpp), no LVGL: also
 #                    alone, for an application that draws nothing    MPL-2.0
-# Included from the top Makefile. LVGL draws with NEON in every head unit
-# build (ui/lvgl/lv_conf.h).
+# Included from the top Makefile. LVGL draws with NEON in every ARM head
+# unit build (ui/lvgl/lv_conf.h).
 
 LVGL_DIR := third_party/lvgl
 LVGL_SRC := $(sort $(shell find $(LVGL_DIR)/src -name '*.c' 2>/dev/null))
@@ -51,7 +51,7 @@ $(call objs,qnx,$(UI_SRC) $(UI_C_SRC)): QNX_CFLAGS += -mfpu=neon
 $(call objs,qnx,$(UI_SRC) $(UI_C_SRC)): QNX_CXXFLAGS += -mfpu=neon
 
 # For NBT Manager, built with the QNX SDP (gcc 4.8; libs-qnx-sdp): its own
-# flags, NEON as above.
+# flags, NEON as above on ARM (QNX_CPU).
 define qnx_sdp_lib
 $(LIB_DIR)/lib$(1)-qnx-sdp.a: $(call objs,qnx-sdp,$(2)) | qnx-env
 	@mkdir -p $$(dir $$@)
@@ -64,9 +64,9 @@ $(eval $(call qnx_sdp_lib,nbt-ui-fonts,$(UI_FONT_SRC)))
 $(eval $(call qnx_sdp_lib,nbt-lvgl,$(LVGL_SRC)))
 UI_SDP_INC := -Iui/lvgl -Wc,-isystem,$(LVGL_DIR) -DLV_CONF_INCLUDE_SIMPLE -DLV_LVGL_H_INCLUDE_SIMPLE
 $(call objs,qnx-sdp,$(UI_SRC) $(UI_C_SRC)): $(UI_DEPS)
-$(call objs,qnx-sdp,$(UI_SRC)): QNX_SDP_CXXFLAGS += $(UI_SDP_INC) -Wc,-mfpu=neon
+$(call objs,qnx-sdp,$(UI_SRC)): QNX_SDP_CXXFLAGS += $(UI_SDP_INC) $(QNX_SDP_NEON)
 $(call objs,qnx-sdp,$(UI_C_SRC)): QNX_SDP_CFLAGS := $(QNX_SDP_C_VARIANT) -D_QNX_SOURCE -O2 -Wc,-std=gnu99 -w \
-	$(INC) $(UI_SDP_INC) -Wc,-mfpu=neon
+	$(INC) $(UI_SDP_INC) $(QNX_SDP_NEON)
 
 .PHONY: ui-text ui-text-check
 # The kit's words (ui/text/*.txt) into C++ (include/nbt/ui/kit_text.hpp, ui/kit_text.cpp).

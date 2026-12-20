@@ -46,7 +46,7 @@
 #define LV_DRAW_SW_SUPPORT_AL88 0
 #define LV_DRAW_SW_SUPPORT_A8 1
 #define LV_DRAW_SW_SUPPORT_I1 1
-/* NEON blending where the compiler targets NEON: every head unit build
+/* NEON blending where the compiler targets NEON: every ARM head unit build
  * (QNX programs, modules, guests, NBT Manager). Its loads and stores take
  * 32-bit pixels at 4-byte-aligned addresses, bytes elsewhere: the head unit
  * enforces alignment, also for NEON. Its blenders leave 0 in the fourth byte,

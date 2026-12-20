@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "video_qnx.hpp"
 
-#ifdef __QNXNTO__
+/* NBT Evo's (QNX Screen, libKD's Screen windows); the original NBT's window is
+ * video_kd.cpp's. */
+#if defined(__QNXNTO__) && !defined(__X86__)
 
 #include <dlfcn.h>
 #include <errno.h>
@@ -471,4 +473,4 @@ void qnx_video_close(VideoNative* native, EGLDisplay* dpy, EGLSurface* surf, EGL
 }  // namespace app
 }  // namespace nbt
 
-#endif /* __QNXNTO__ */
+#endif /* __QNXNTO__ && !__X86__ */

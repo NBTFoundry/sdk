@@ -46,6 +46,15 @@ struct HostEvent {
 /* The HostKey for an X11 KeySym (kHostKeyNone when unmapped). */
 int host_key_from_x11_keysym(unsigned long keysym);
 
+class KdWindow;  // nbt/app/video_kd.hpp
+class KdDeadline;
+
+/* The pixels of a picture drawn by the CPU (VideoEgl::present_pixels). */
+enum PixelLayout {
+  kPixelsXrgb8888 = 0, /* 32-bit, B, G, R, X in memory (the UI kit's, LVGL's) */
+  kPixelsRgb565 = 1    /* 16-bit, red in the top 5 bits */
+};
+
 /* Platform handles; internal. */
 struct VideoNative {
   void* screen_ctx;
@@ -58,7 +67,10 @@ struct VideoNative {
 
 /* An OpenGL ES 2 window and context. On the head unit it opens a full-panel
  * window bound to the manager's surface (NBT_SURFACE): libKD first, QNX Screen
- * otherwise. On a Linux host it opens an X11 window. */
+ * otherwise. On a Linux host it opens an X11 window. On the original NBT (x86
+ * head unit builds) its GLES 2 compiles no shader: the window there is a KD
+ * window on the surface's WAL id (nbt/app/video_kd.hpp), without a GL
+ * context, shown only by present_pixels(). */
 class VideoEgl {
  public:
   VideoEgl();
@@ -73,6 +85,15 @@ class VideoEgl {
    * until changed; nothing happens where the runner or driver has no such
    * choice. */
   void set_swap_interval(int interval);
+  /* A picture drawn by the CPU, `width` x `height`, rows `pitch` bytes apart,
+   * scaled into the window by the largest whole factor that fits, centred on
+   * black, and shown: the only way to show anything on the original NBT
+   * (cpu_only()). False where the window has a GL context instead (draw and
+   * swap() there), or when the picture does not fit or the display refused. */
+  bool present_pixels(const void* pixels, int width, int height, size_t pitch,
+                      PixelLayout layout = kPixelsXrgb8888);
+  /* The window is shown by present_pixels() alone: no GL context. */
+  bool cpu_only() const;
   void shutdown();
 
   /* The next host event; false when there is none (always on the head unit). */
@@ -94,6 +115,7 @@ class VideoEgl {
 
   bool open_host_window(const VideoConfig& config);
   bool init_host_egl();
+  bool open_kd(int surface_id);
 
   bool ready_;
   int win_w_;
@@ -102,6 +124,8 @@ class VideoEgl {
   EGLSurface surf_;
   EGLContext ctx_;
   VideoNative native_;
+  KdWindow* kd_;         /* the original NBT's window, else NULL */
+  KdDeadline* deadline_; /* its calls' deadline */
 };
 
 }  // namespace app

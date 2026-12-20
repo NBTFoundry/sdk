@@ -7,7 +7,7 @@
 namespace nbt {
 namespace app {
 
-#ifdef __QNXNTO__
+#if defined(__QNXNTO__) && !defined(__X86__)
 /* Opens the panel window and an ES2 context made current. */
 bool qnx_video_open(int surface_id, VideoNative* native, EGLDisplay* dpy, EGLSurface* surf,
                     EGLContext* ctx, int* win_w, int* win_h);

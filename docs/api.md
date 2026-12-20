@@ -172,6 +172,12 @@ context current, then shows a black frame so the manager can bind the surface.
 
 - Head unit: a full-panel window bound to `NBT_SURFACE`, through libKD if it
   loads, else QNX Screen.
+- Original NBT (x86): no GL. `cpu_only()` is true and frames go through
+  `present_pixels(pixels, width, height, pitch, layout)` (XRGB8888 or RGB565),
+  scaled by a whole factor and centred on black. The window is an NVIDIA
+  KD/EGL one locked by the CPU (`nbt/app/video_kd.hpp`), on the WAL id that
+  reads `NBT_SURFACE`'s decimal digits as hex. A display call that does not
+  return within its deadline ends the program. `swap()` does nothing there.
 - Linux host: an X11 window (`config.host_title`, default size 1280×480).
   `poll_event()` reports key presses as `HostKey` values (printable ASCII
   lower-cased, or a named key), window resizes and the close button.

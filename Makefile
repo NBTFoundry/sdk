@@ -173,12 +173,14 @@ ASOUND_HOST_INC := $(BUILD_DIR)/asound-inc
 
 all: host
 
-host: libs-host $(UNIT_TEST) $(SMOKE) $(FRONTEND_TEST) $(TLS_TEST) $(TLS_PEER) $(RETRO_APP) $(GL_LOOPBACK) $(FAKE_A2I)
-libs-host: $(HOST_LIBS) $(call front_libs,host) $(call ui_libs,host) $(LIB_DIR)/libnbt-tls-host.a
+host: libs-host $(UNIT_TEST) $(SMOKE) $(FRONTEND_TEST) $(TLS_TEST) $(TLS_PEER) $(RETRO_APP) $(GL_LOOPBACK) $(FAKE_A2I) \
+	$(KD_TEST) $(FAKE_KD)
+libs-host: $(HOST_LIBS) $(call front_libs,host) $(call ui_libs,host) $(LIB_DIR)/libnbt-tls-host.a $(LIB_DIR)/libnbt-kd-host.a
 libs-asan: $(ASAN_LIBS) $(call front_libs,asan) $(call ui_libs,asan) $(LIB_DIR)/libnbt-tls-asan.a
 libs-qnx: $(QNX_LIBS) $(call front_libs,qnx) $(call ui_libs,qnx) $(LIB_DIR)/libnbt-tls-qnx.a
-# The UI kit for NBT Manager, with the QNX SDP (ui/ui.mk).
-libs-qnx-sdp: $(call ui_libs,qnx-sdp)
+# The UI kit for NBT Manager, with the QNX SDP (ui/ui.mk); on x86 the
+# original NBT's display too.
+libs-qnx-sdp: $(call ui_libs,qnx-sdp) $(if $(filter x86,$(QNX_CPU)),$(LIB_DIR)/libnbt-kd-qnx-sdp.a)
 
 # --- Objects ---
 $(OBJ_DIR)/host/%.o: %.cpp $(call stamp,host)
@@ -273,6 +275,16 @@ $(LIB_DIR)/libnbt-sdk-qnx-sdp.a: $(call objs,qnx-sdp,$(RUNNER_SDK_SRC)) | qnx-en
 	rm -f $@
 	. "$(QNX_ENV)" && $(QNX_AR) rcs $@ $(filter %.o,$^)
 
+# The original NBT's display (nbt/app/video_kd.hpp) alone, for NBT Manager's
+# screen and display probe: in libnbt-sdk too (VideoEgl on x86), none of
+# whose other parts the manager links.
+KD_SRC := src/video_kd.cpp src/video_kd_api.cpp
+$(eval $(call host_lib,nbt-kd,host,$(KD_SRC)))
+$(LIB_DIR)/libnbt-kd-qnx-sdp.a: $(call objs,qnx-sdp,$(KD_SRC)) | qnx-env
+	@mkdir -p $(dir $@)
+	rm -f $@
+	. "$(QNX_ENV)" && $(QNX_AR) rcs $@ $(filter %.o,$^)
+
 # --- nbt-asound.so ---
 $(ASOUND_SO): $(call objs,qnx,$(ASOUND_SRC)) $(LIB_DIR)/libnbt-sdk-qnx.a asound/exports.map
 	@mkdir -p $(dir $@)
@@ -291,6 +303,18 @@ test-asound: $(ASOUND_TEST)
 	$(ASOUND_TEST)
 
 # --- Host tests ---
+# The NVIDIA stack faked (tests/fake_kd.c), one library under the three names
+# the window opens; NBT Manager's tests build it too.
+FAKE_KD := $(BUILD_DIR)/fake-kd/libKD.so
+$(FAKE_KD): tests/fake_kd.c $(call stamp,host)
+	@mkdir -p $(dir $@)
+	$(CC) -std=gnu99 -O1 -fPIC -shared $(WARN) $< -o $@
+	ln -sfn libKD.so $(dir $@)libEGL.so
+	ln -sfn libKD.so $(dir $@)libGLESv2_CM.so
+KD_TEST := $(BUILD_DIR)/sdk-kd-test
+$(KD_TEST): $(OBJ_DIR)/host/tests/kd_test.o $(LIB_DIR)/libnbt-kd-host.a
+	$(CXX) $^ $(LDFLAGS) -ldl -lpthread -o $@
+
 $(FAKE_A2I): tests/fake_a2i_client.cpp include/nbt/app/audio_a2i.hpp $(call stamp,host)
 	@mkdir -p $(dir $@)
 	$(CXX) $(INC) $(HOST_CXXFLAGS) -fPIC -shared -fvisibility=hidden $< -o $@
@@ -337,6 +361,7 @@ test: host
 	$(FRONTEND_TEST)
 	$(TLS_TEST)
 	$(GL_LOOPBACK)
+	$(KD_TEST) $(dir $(FAKE_KD))
 	$(UI_TEST)
 	$(UI_PERF)
 	$(UI_GALLERY) > /dev/null

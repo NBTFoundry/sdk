@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 #include <GLES2/gl2.h>
+#include <new>
 #include <stdio.h>
 #include <string.h>
 
 #include "nbt/app/log.hpp"
 #include "nbt/app/video.hpp"
+#include "nbt/app/video_kd.hpp"
 #include "video_qnx.hpp"
 
 #ifndef __QNXNTO__
@@ -67,7 +69,9 @@ VideoEgl::VideoEgl()
       win_h_(kDefaultHostHeight),
       dpy_(EGL_NO_DISPLAY),
       surf_(EGL_NO_SURFACE),
-      ctx_(EGL_NO_CONTEXT) {
+      ctx_(EGL_NO_CONTEXT),
+      kd_(NULL),
+      deadline_(NULL) {
   memset(&native_, 0, sizeof(native_));
 }
 
@@ -165,11 +169,74 @@ bool VideoEgl::init_host_egl() {
 }
 #endif
 
+#if defined(__QNXNTO__) && defined(__X86__)
+namespace {
+
+void kd_expired(void*, const char* call, unsigned ms) {
+  log_info("display: %s did not return within %u ms; ending", call, ms);
+}
+
+}  // namespace
+
+bool VideoEgl::open_kd(int surface_id) {
+  deadline_ = new (std::nothrow) KdDeadline();
+  kd_ = new (std::nothrow) KdWindow();
+  if (!deadline_ || !kd_ || !deadline_->start(kd_expired, NULL, 1)) {
+    log_info("display: no memory or thread for the window");
+    return false;
+  }
+  KdWindowConfig config = {kd::wal_id(surface_id), NULL, NULL, deadline_, 0, 0, 0};
+  char why[160] = "";
+  if (!kd_->open(config, why, sizeof(why))) {
+    log_info("display: no window on WAL id %u: %s", config.wal_id, why);
+    return false;
+  }
+  win_w_ = kd_->width();
+  win_h_ = kd_->height();
+  char what[64];
+  kd_->describe(what, sizeof(what));
+  log_info("display: window on WAL id %u (%s)", config.wal_id, what);
+  return true;
+}
+#endif
+
+bool VideoEgl::cpu_only() const {
+  return kd_ != NULL;
+}
+
+bool VideoEgl::present_pixels(const void* pixels, int width, int height, size_t pitch,
+                              PixelLayout layout) {
+#if defined(__QNXNTO__) && defined(__X86__)
+  if (!ready_ || !kd_) return false;
+  char why[160] = "";
+  if (kd_->present(pixels, layout == kPixelsRgb565 ? kd::kRgb565 : kd::kXrgb8888, width, height,
+                   pitch, why, sizeof(why))) {
+    return true;
+  }
+  log_info("display: frame not shown: %s", why);
+#else
+  (void)pixels, (void)width, (void)height, (void)pitch, (void)layout;
+#endif
+  return false;
+}
+
 bool VideoEgl::init(int surface_id, const VideoConfig* config) {
   shutdown();
   VideoConfig defaults = {kDefaultTitle, kDefaultHostWidth, kDefaultHostHeight};
   const VideoConfig& cfg = config ? *config : defaults;
-#ifdef __QNXNTO__
+#if defined(__QNXNTO__) && defined(__X86__)
+  (void)cfg;
+  if (!open_kd(surface_id)) {
+    shutdown();
+    return false;
+  }
+  ready_ = true;
+  /* A black frame at once, as below. */
+  static const uint32_t kBlack = 0;
+  (void)present_pixels(&kBlack, 1, 1, 4);
+  return true;
+#else
+#if defined(__QNXNTO__)
   (void)cfg;
   if (!qnx_video_open(surface_id, &native_, &dpy_, &surf_, &ctx_, &win_w_, &win_h_)) {
     shutdown();
@@ -201,21 +268,36 @@ bool VideoEgl::init(int surface_id, const VideoConfig* config) {
 
   ready_ = true;
   return true;
+#endif
 }
 
 void VideoEgl::swap() {
+#if !defined(__QNXNTO__) || !defined(__X86__)
   if (ready_ && dpy_ != EGL_NO_DISPLAY && surf_ != EGL_NO_SURFACE) {
     eglSwapBuffers(dpy_, surf_);
   }
+#endif
 }
 
 void VideoEgl::set_swap_interval(int interval) {
+#if !defined(__QNXNTO__) || !defined(__X86__)
   if (ready_ && dpy_ != EGL_NO_DISPLAY) eglSwapInterval(dpy_, interval ? 1 : 0);
+#else
+  (void)interval;
+#endif
 }
 
 void VideoEgl::shutdown() {
   ready_ = false;
-#ifdef __QNXNTO__
+#if defined(__QNXNTO__) && defined(__X86__)
+  if (kd_) kd_->close();
+  delete kd_;
+  kd_ = NULL;
+  if (deadline_) deadline_->stop();
+  delete deadline_;
+  deadline_ = NULL;
+  memset(&native_, 0, sizeof(native_));
+#elif defined(__QNXNTO__)
   if (dpy_ != EGL_NO_DISPLAY || native_.screen_ctx || native_.kd_lib) {
     qnx_video_close(&native_, &dpy_, &surf_, &ctx_);
   }

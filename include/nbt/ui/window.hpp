@@ -101,6 +101,9 @@ class Window {
   /* With over_picture: draws `page` over the application's picture, drawn
    * this frame (blended; the application swaps). */
   bool draw_over(Page& page, uint64_t now_ms);
+  /* On the original NBT (video().cpu_only()) the window's frames go to the
+   * display whole, drawn by the CPU, and nothing is drawn over a picture:
+   * draw_over() returns false there. */
   /* A screen of the application's own LVGL objects instead of a page (live
    * gauges: docs/ui.md, "Drawing"): `surface`, bound to frame(), draws what
    * is invalidated on it, and those areas are shown (one by one: values far
@@ -140,6 +143,8 @@ class Window {
 
   bool make_frame(size_t width, size_t height);
   bool draw(Page& page, uint64_t now_ms, Area* changed);
+  // The whole frame to the display, drawn by the CPU (the original NBT).
+  bool present_cpu(uint64_t start_us);
   void report(uint64_t start_us, uint64_t drawn_us, uint64_t shown_us);
 
   app::Lifecycle* lifecycle_;

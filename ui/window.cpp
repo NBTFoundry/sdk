@@ -95,7 +95,8 @@ bool Window::make_frame(size_t width, size_t height) {
     memset(&frame_, 0, sizeof(frame_));
     return false;
   }
-  if (window_ && !presenter_.init(width, height)) {
+  // The original NBT (cpu_only): frames go to the display as they are, no texture.
+  if (window_ && !video_.cpu_only() && !presenter_.init(width, height)) {
     app::log_info("ui: no texture for %ux%u", static_cast<unsigned>(width),
                   static_cast<unsigned>(height));
     return false;
@@ -211,11 +212,20 @@ bool Window::show(Page& page, uint64_t now_ms) {
   const uint64_t start = now_us();
   Area changed;
   if (!draw(page, now_ms, &changed) || !window_ || over_ || changed.empty()) return false;
+  if (video_.cpu_only()) return present_cpu(start);
   presenter_.upload(frame_, changed);
   const uint64_t drawn = now_us();
   presenter_.draw(video_.window_width(), video_.window_height(), false);
   video_.swap();
   report(start, drawn, now_us());
+  return true;
+}
+
+bool Window::present_cpu(uint64_t start_us) {
+  const uint64_t drawn = now_us();
+  video_.present_pixels(frame_.pixels, static_cast<int>(frame_.width), static_cast<int>(frame_.height),
+                        frame_.stride, app::kPixelsXrgb8888);
+  report(start_us, drawn, now_us());
   return true;
 }
 
@@ -231,6 +241,7 @@ bool Window::show(Surface& surface) {
     if (!window_) app::log_info("first frame %08x", frame_.digest());
   }
   if (!window_ || over_ || changed.empty()) return false;
+  if (video_.cpu_only()) return present_cpu(start);
   const Area* areas = NULL;
   const size_t count = surface.areas(&areas);
   for (size_t i = 0; i < count; ++i) presenter_.upload(frame_, areas[i]);
@@ -243,7 +254,7 @@ bool Window::show(Surface& surface) {
 
 bool Window::draw_over(Page& page, uint64_t now_ms) {
   Area changed;
-  if (!draw(page, now_ms, &changed) || !window_) return false;
+  if (!draw(page, now_ms, &changed) || !window_ || video_.cpu_only()) return false;
   if (!changed.empty()) presenter_.upload(frame_, changed);
   if (page.backdrop == kBackdropNone) {
     // Over the picture as it is: only what floats over it, blended (nothing:

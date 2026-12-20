@@ -7,6 +7,7 @@
 #include <GLES2/gl2.h>
 #include <pthread.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
@@ -52,6 +53,35 @@ static void video_close(void) {
   if (rec.cpu_frames) report_cpu("closed");
 }
 
+/* NBT_RUNNER_FAKE_VIDEO_DUMP=<n>: frame n, every fourth pixel of every
+ * fourth row, as "fake-video: dump" lines of RGB hex (tools/fake_video_dump.py
+ * makes a picture of them). */
+static void dump_frame(const void* pixels, int32_t width, int32_t height, int32_t stride, int32_t format) {
+  static long wanted = -1;
+  if (wanted < 0) {
+    const char* e = getenv("NBT_RUNNER_FAKE_VIDEO_DUMP");
+    wanted = e ? strtol(e, NULL, 10) : 0;
+  }
+  if (wanted <= 0 || rec.cpu_frames != (unsigned)wanted) return;
+  printf("fake-video: dump %u %dx%d\n", rec.cpu_frames, (int)(width / 4), (int)(height / 4));
+  for (int32_t y = 0; y + 3 < height; y += 4) {
+    const uint8_t* row = (const uint8_t*)pixels + (size_t)y * (size_t)stride;
+    printf("fake-video: dump ");
+    for (int32_t x = 0; x + 3 < width; x += 4) {
+      unsigned r, g, b;
+      if (format == NBT_PIXELS_RGB565) {
+        const unsigned v = (unsigned)row[2 * x] | (unsigned)row[2 * x + 1] << 8;
+        r = (v >> 11) << 3, g = ((v >> 5) & 63) << 2, b = (v & 31) << 3;
+      } else {
+        r = row[4 * x + 2], g = row[4 * x + 1], b = row[4 * x];
+      }
+      printf("%02x%02x%02x", r, g, b);
+    }
+    printf("\n");
+  }
+  fflush(stdout);
+}
+
 /* Frames from the CPU (video_present, the original NBT's runner): counted
  * and summed, as the GL ones. */
 static int32_t video_present(const void* pixels, int32_t width, int32_t height, int32_t stride, int32_t format) {
@@ -68,6 +98,7 @@ static int32_t video_present(const void* pixels, int32_t width, int32_t height, 
   rec.cpu_h = height;
   rec.cpu_sum = sum;
   if (++rec.cpu_frames == 1 || rec.cpu_frames % 100 == 0) report_cpu("present");
+  dump_frame(pixels, width, height, stride, format);
   return 0;
 }
 

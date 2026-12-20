@@ -83,12 +83,14 @@ $(MOD_OBJ)/gl_table.o: $(MOD_GL_C) $(MODULE_LIBC) $(call stamp,module)
 	@mkdir -p $(dir $@)
 	$(NBT_MOD_CC) $(MOD_CFLAGS) -Imodule/runtime -MMD -MP -c $< -o $@
 
-# mod_lib(name, objects)
+# Keep the LVGL archive below the Windows process command-line limit. Use
+# paths relative to its object tree, preserving prerequisite and member order.
+# mod_lib(name, objects, optional object root)
 define mod_lib
 $(LIB_DIR)/libnbt-$(1).a: $(2)
 	@mkdir -p $$(dir $$@)
 	rm -f $$@
-	$(NBT_MOD_AR) rcs $$@ $$^
+	$(if $(3),cd $(3) && )$(abspath $(NBT_MOD_AR)) rcs $$@ $(if $(3),$$(patsubst $(3)/%,%,$$^),$$^)
 endef
 $(eval $(call mod_lib,sdk-mod,$(call objs,mod,$(MOD_SDK_SRC))))
 $(eval $(call mod_lib,gles2-mod,$(call objs,mod,$(GLES2_SRC))))
@@ -100,7 +102,7 @@ $(eval $(call mod_lib,module-gl,$(MOD_OBJ)/gl_table.o))
 $(eval $(call mod_lib,ui-mod,$(call objs,mod,$(UI_SRC))))
 $(eval $(call mod_lib,ui-text-mod,$(call objs,mod,$(UI_TEXT_SRC))))
 $(eval $(call mod_lib,ui-fonts-mod,$(call objs,mod,$(UI_FONT_SRC))))
-$(eval $(call mod_lib,lvgl-mod,$(call objs,mod,$(LVGL_SRC))))
+$(eval $(call mod_lib,lvgl-mod,$(call objs,mod,$(LVGL_SRC)),$(MOD_OBJ)/third_party/lvgl))
 $(call objs,mod,$(UI_SRC) $(UI_C_SRC)): $(UI_DEPS)
 $(call objs,mod,$(UI_SRC) $(UI_TEST_SRC)): MOD_CXXFLAGS += $(UI_INC) $(NBT_MOD_NEON)
 # The libretro host shows its menus with the kit (no LVGL drawing of its own).

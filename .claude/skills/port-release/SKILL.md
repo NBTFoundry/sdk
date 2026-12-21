@@ -98,8 +98,11 @@ Reference: nf-android-auto `.github/workflows/`, manager
    use a fresh version when a fix requires another commit.
 8. **The catalog:** add the app to `apps.json` in `NBTFoundry/NBTFoundry.github.io`
    (fields: its README), commit and push. The landing page and the phone
-   app's Apps tab list it at its first release (a `0.x` tag is a beta), after
-   the release run's catalog rebuild has deployed.
+   app's Apps tab list it at its first release, after the release run's
+   catalog rebuild has deployed. Every release is published as a beta (a
+   GitHub pre-release), whatever its version (`app-release.yml`'s
+   `prerelease`, default true; never set it in `release.yml`); the user marks
+   it stable by hand later, on its release page.
    Set `iconSource: "release/icon.png"`; app-catalog owns the direct repository
    lookup and the community release case. Verify the published package and
    catalog icon match the app's released source, along with their checksums.

@@ -201,12 +201,20 @@ int32_t video_poll_event(nbt_video_event* out) {
 }
 
 void* gl_proc(const char* name) {
+#if defined(__X86__)
+  /* The original NBT: no GLES 2 an application could draw with (no shader
+   * compiler), no EGL linked (its NVIDIA stack is opened at run time,
+   * nbt/app/video_kd.hpp). Applications draw on the CPU (video_present). */
+  (void)name;
+  return NULL;
+#else
   static void* gles = NULL;
   if (!name || strncmp(name, "gl", 2) != 0) return NULL;
   if (!gles) gles = dlopen("libGLESv2.so.1", RTLD_NOW);
   void* p = gles ? dlsym(gles, name) : NULL;
   if (!p) p = reinterpret_cast<void*>(eglGetProcAddress(name));
   return p;
+#endif
 }
 
 /* --- audio --- */

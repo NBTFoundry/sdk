@@ -49,8 +49,8 @@ bool VideoEgl::init(int surface_id, const VideoConfig* config) {
     log_info("video: the runner could not open the window (%d)", static_cast<int>(rc));
     return false;
   }
-  const int missing = nbt_gl_load();
-  if (missing) log_info("video: %d OpenGL ES entry points missing", missing);
+  const int missing = nbt_gl_load();  // none where frames come from the CPU (the original NBT)
+  if (missing && !cpu_only()) log_info("video: %d OpenGL ES entry points missing", missing);
   win_w_ = w;
   win_h_ = h;
   ready_ = true;

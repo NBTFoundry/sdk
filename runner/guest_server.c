@@ -196,7 +196,9 @@ static void serve(const nbt_host_v1* H, int rcvid, int len) {
         g_swap_now = 0; /* a new window waits for the display */
         if (rep.result == 0 && !g_gl_loaded) {
           const int missing = nbtgl_load(H->gl_proc);
-          if (missing) printf("runner: %d OpenGL ES entry points missing\n", missing);
+          /* None where frames come from the CPU (the original NBT). */
+          if (missing && !NBT_HOST_HAS(H, video_present))
+            printf("runner: %d OpenGL ES entry points missing\n", missing);
           g_gl_loaded = 1;
         }
         out_len = reply_with(wh, sizeof(wh));

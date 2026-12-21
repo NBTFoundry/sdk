@@ -15,6 +15,16 @@
 #include <X11/keysym.h>
 #endif
 
+#if defined(__QNXNTO__) && defined(__X86__)
+/* As on Evo (video_qnx.cpp): a libKD opened at run time may reference the
+ * program's kdMain; exported by the program (qnx/exports.list). */
+extern "C" int kdMain(int argc, const char* const* argv) {
+  (void)argc;
+  (void)argv;
+  return 1;
+}
+#endif
+
 namespace nbt {
 namespace app {
 

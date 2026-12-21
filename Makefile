@@ -74,13 +74,15 @@ QNX_SDP_CFLAGS := $(QNX_SDP_C_VARIANT) -D_QNX_SOURCE -O2 -Wc,-std=gnu99 -Wc,-Wal
 QNX_SDP_CXXFLAGS := $(QNX_SDP_CPP_VARIANT) -D_QNX_SOURCE -O2 -Wc,-std=c++11 -Wc,-fno-exceptions \
 	-Wc,-fno-rtti -Wc,-Wall -Wc,-Wextra $(INC)
 QNX_SDP_DEPFLAGS = -Wp,-MMD,$(@:.o=.d) -Wp,-MP -Wp,-MT,$@
-QNX_SDP_LDLIBS := -lscreen -lEGL -lGLESv2 -lsocket -lm
+# (No display library on the original NBT: its NVIDIA stack is opened at run time, and its QNX
+# Screen is off the loader's path.)
+QNX_SDP_LDLIBS := $(if $(filter x86,$(QNX_CPU)),,-lscreen -lEGL -lGLESv2) -lsocket -lm
 
 # QNX 6.5 programs: the NBT toolchain's QNX target (module/flags.mk).
 QNX_CFLAGS = $(NBT_QNX_CFLAGS) -O2 -std=gnu99 $(WARN) $(INC) $(NBT_QNX_SDK_INC)
 QNX_CXXFLAGS = $(NBT_QNX_CXXFLAGS) -O2 -std=c++11 $(WARN) -fno-exceptions -fno-rtti $(INC) $(NBT_QNX_SDK_INC)
 # kdMain is exported: the car's libKD calls it.
-QNX_LDLIBS := --dynamic-list=qnx/exports.list -lscreen -lEGL -lGLESv2 -lsocket -lm
+QNX_LDLIBS = --dynamic-list=qnx/exports.list $(NBT_QNX_DISPLAY_LIBS) -lsocket -lm
 
 # The bridge readers are verbatim copies of NBT Manager's (see READERS).
 READER_FILES := \
@@ -137,8 +139,10 @@ ASOUND_SRC := asound/asound_front.cpp asound/asound_queue.cpp
 
 objs = $(patsubst %.cpp,$(OBJ_DIR)/$(1)/%.o,$(filter %.cpp,$(2))) \
 	$(patsubst %.c,$(OBJ_DIR)/$(1)/%.o,$(filter %.c,$(2)))
+# On the original NBT a QNX program links no GLES 2 (module/flags.mk): libnbt-gl-none, last,
+# answers its gl* calls.
 libs = $(LIB_DIR)/libnbt-audio-mixer-$(1).a $(LIB_DIR)/libnbt-gles2-$(1).a \
-	$(LIB_DIR)/libnbt-sdk-$(1).a
+	$(LIB_DIR)/libnbt-sdk-$(1).a $(if $(and $(filter qnx,$(1)),$(filter x86,$(QNX_CPU))),$(LIB_DIR)/libnbt-gl-none-qnx.a)
 # The front end and the libretro host, before the libraries above (link order).
 front_libs = $(LIB_DIR)/libnbt-retro-$(1).a $(LIB_DIR)/libnbt-frontend-$(1).a
 # The UI kit (ui/ui.mk), before the libraries above too.
@@ -250,11 +254,23 @@ $(eval $(call qnx_lib,nbt-gles2,$(GLES2_SRC)))
 $(eval $(call qnx_lib,nbt-frontend,$(FRONTEND_SRC)))
 $(eval $(call qnx_lib,nbt-retro,$(RETRO_SRC)))
 $(eval $(call qnx_lib,nbt-tls,$(TLS_SRC)))
+# gl* entry points that do nothing, for QNX programs on the original NBT (libs above).
+GL_NONE_C := $(BUILD_DIR)/gl-none/gl_none.c
+$(GL_NONE_C): tools/gen_gl_table.py tools/glregistry.py third_party/OpenGL-Registry/xml/gl.xml
+	@mkdir -p $(dir $@)
+	$(PYTHON) tools/gen_gl_table.py --none third_party/OpenGL-Registry/xml/gl.xml $@
+$(OBJ_DIR)/qnx/gl_none.o: $(GL_NONE_C) $(call stamp,qnx)
+	@mkdir -p $(dir $@)
+	$(NBT_QNX_CC) $(QNX_CFLAGS) -w -c $< -o $@
+$(LIB_DIR)/libnbt-gl-none-qnx.a: $(OBJ_DIR)/qnx/gl_none.o
+	@mkdir -p $(dir $@)
+	rm -f $@
+	$(NBT_MOD_AR) rcs $@ $^
 
 # NEON, where a source has it (the head unit's CPU: docs/native-apps.md); the
 # same sources build without it for the host.
 NEON_SRC := frontend/pixel_convert.cpp
-$(call objs,qnx,$(NEON_SRC)): QNX_CXXFLAGS += -mfpu=neon
+$(call objs,qnx,$(NEON_SRC)): QNX_CXXFLAGS += $(NBT_MOD_NEON)
 
 # The UI kit: libnbt-ui, libnbt-ui-text, libnbt-ui-fonts, libnbt-lvgl (docs/ui.md).
 include ui/ui.mk

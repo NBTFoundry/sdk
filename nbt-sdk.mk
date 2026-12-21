@@ -25,8 +25,11 @@ NBT_SDK_LIB_DIR = $(NBT_SDK_BUILD_DIR)/lib
 NBT_SDK_INC := -I$(NBT_SDK_ROOT)/include
 
 # Link order: the mixer uses the SDK; gles2 stands alone.
+# On the original NBT (QNX_CPU=x86) a QNX program links no GLES 2: libnbt-gl-none, last, answers its
+# gl* calls (they do nothing there: it draws on the CPU).
 nbt_sdk_libs = $(NBT_SDK_LIB_DIR)/libnbt-audio-mixer-$(1).a $(NBT_SDK_LIB_DIR)/libnbt-gles2-$(1).a \
-	$(NBT_SDK_LIB_DIR)/libnbt-sdk-$(1).a
+	$(NBT_SDK_LIB_DIR)/libnbt-sdk-$(1).a \
+	$(if $(and $(filter qnx,$(1)),$(filter x86,$(QNX_CPU))),$(NBT_SDK_LIB_DIR)/libnbt-gl-none-qnx.a)
 NBT_SDK_HOST_LIBS = $(call nbt_sdk_libs,host)
 NBT_SDK_ASAN_LIBS = $(call nbt_sdk_libs,asan)
 NBT_SDK_QNX_LIBS = $(call nbt_sdk_libs,qnx)
@@ -74,7 +77,7 @@ NBT_SDK_HOST_LDLIBS := -lX11 -lEGL -lGLESv2 -lm -ldl -lpthread
 #   	$(call nbt_qnx_link,$@,$(APP_QNX_OBJS) $(NBT_SDK_QNX_LIBS),$(NBT_SDK_QNX_LDLIBS))
 # compiled with $(NBT_QNX_CXX) $(NBT_QNX_CXXFLAGS) $(NBT_QNX_SDK_INC). kdMain must
 # be exported for libKD (see qnx/exports.list).
-NBT_SDK_QNX_LDLIBS := --dynamic-list=$(NBT_SDK_ROOT)/qnx/exports.list -lscreen -lEGL -lGLESv2 -lsocket -lm
+NBT_SDK_QNX_LDLIBS = --dynamic-list=$(NBT_SDK_ROOT)/qnx/exports.list $(NBT_QNX_DISPLAY_LIBS) -lsocket -lm
 
 NBT_SDK_MAKE = $(MAKE) --no-print-directory -C $(NBT_SDK_ROOT) BUILD_DIR=$(NBT_SDK_BUILD_DIR) \
 	QNX_ENV="$(QNX_ENV)" QNX_SCREEN_LIBDIR="$(QNX_SCREEN_LIBDIR)" NBT_TOOLCHAIN="$(NBT_TOOLCHAIN)" \

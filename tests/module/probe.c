@@ -8,6 +8,7 @@
  * The same source builds as a Mode A module and as a Mode B guest. */
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <pthread.h>
 #include <semaphore.h>
 #include <stdint.h>
@@ -392,6 +393,27 @@ static void check_unaligned(int assembly) {
   check("cpu: unaligned 32-bit load", v == 0x04030201u);
 }
 
+/* poll() sleeps: on bridge input a slice, else its timeout (a loop
+ * waiting on input must not spin). */
+static long elapsed_ms(const struct timespec* a) {
+  struct timespec b;
+  clock_gettime(CLOCK_MONOTONIC, &b);
+  return (long)(b.tv_sec - a->tv_sec) * 1000 + (b.tv_nsec - a->tv_nsec) / 1000000;
+}
+
+static void check_poll(void) {
+  struct pollfd input = {0x3f00 /* the controller's pseudo descriptor */, POLLIN, 0};
+  struct timespec start;
+  clock_gettime(CLOCK_MONOTONIC, &start);
+  int n = poll(&input, 1, 250);
+  long ms = elapsed_ms(&start);
+  check("poll: bridge input sleeps a slice", n == 0 && ms >= 5 && ms < 200);
+  clock_gettime(CLOCK_MONOTONIC, &start);
+  n = poll(NULL, 0, 30);
+  ms = elapsed_ms(&start);
+  check("poll: a timeout alone sleeps it", n == 0 && ms >= 25);
+}
+
 int main(int argc, char** argv) {
   if (argc > 1 && strcmp(argv[1], "--reload") == 0) {
     check("reload: constructors ran", ctor_value == 0x1234);
@@ -422,6 +444,7 @@ int main(int argc, char** argv) {
   check_exec_mman();
   check_portable();
   check_unaligned_copy();
+  check_poll();
   probe_cxx();
   for (int i = 1; i < argc; ++i) {
     if (strcmp(argv[i], "--unaligned") == 0) check_unaligned(0);

@@ -5,7 +5,6 @@
  * fails with ENOSYS. */
 #include <dirent.h>
 #include <errno.h>
-#include <poll.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <sys/time.h>
@@ -31,7 +30,6 @@ UNSUPPORTED(pid_t, waitpid, (pid_t pid, int* status, int options))
 UNSUPPORTED(int, pipe, (int fds[2]))
 UNSUPPORTED(int, dup, (int fd))
 UNSUPPORTED(int, dup2, (int from, int to))
-UNSUPPORTED(int, poll, (struct pollfd * fds, nfds_t nfds, int timeout))
 UNSUPPORTED(int, chdir, (const char* path))
 UNSUPPORTED(int, fchmod, (int fd, mode_t mode))
 UNSUPPORTED(int, fchmodat, (int dirfd, const char* path, mode_t mode, int flags))

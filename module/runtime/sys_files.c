@@ -5,6 +5,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <poll.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -23,6 +24,26 @@ ssize_t recv(int fd, void* buf, size_t len, int flags) {
   if (!NBT_FD_IS_BRIDGE(fd) || !NBT_HAS(bridge_recv)) return nbt_fail(-NBT_EBADF);
   int32_t rc = nbt_host->bridge_recv(fd - NBT_FD_BRIDGE, buf, (uint32_t)len);
   return rc < 0 ? nbt_fail(rc) : rc;
+}
+
+/* The host tells no readiness: bridge input is read without waiting
+ * (bridge_recv), and a module has no other descriptor to wait on. A wait on
+ * bridge input sleeps a slice (kPollSliceMs), so the caller reads it again
+ * soon and its loop sleeps instead of spinning (nbt::ui::Window::wait);
+ * without any, it sleeps its whole timeout. Nothing is reported ready. */
+enum { kPollSliceMs = 10 };
+
+int poll(struct pollfd* fds, nfds_t nfds, int timeout) {
+  int bridge = 0;
+  for (nfds_t i = 0; i < nfds; ++i) {
+    fds[i].revents = 0;
+    if (NBT_FD_IS_BRIDGE(fds[i].fd)) bridge = 1;
+  }
+  if (timeout == 0) return 0;
+  if (!bridge && timeout < 0) return nbt_fail(-NBT_EINVAL); /* would never return */
+  const int ms = bridge && (timeout < 0 || timeout > kPollSliceMs) ? kPollSliceMs : timeout;
+  const int32_t rc = nbt_host->sleep_ns((int64_t)ms * 1000000);
+  return rc < 0 ? nbt_fail(rc) : 0;
 }
 
 int getsockopt(int fd, int level, int name, void* value, socklen_t* len) {

@@ -68,7 +68,7 @@ The same sources build for the NBT's Intel Atom with `QNX_CPU=x86`: an i386 modu
 Payloads statically contain picolibc, whose BSD-style licences require shipping its notices with them: `share/licenses/picolibc/` in the toolchain. The SDK's own code is MPL-2.0: say where its source is.
 
 What a module or guest cannot do:
-- start processes or wait on descriptors: `fork`, `exec*`, `system` and `poll` fail with `ENOSYS`;
+- start processes: `fork`, `exec*` and `system` fail with `ENOSYS`; `poll` reports nothing ready and sleeps (10 ms on bridge input, else its timeout), so a loop waiting on input sleeps;
 - load libraries;
 - open files outside the application's data folder. The files folder and the package's assets folder (`NBT_ASSETS_DIR`, with a runner of NBT Manager 0.20.1 and later) are readable, and so are the car-data values the manager publishes for it (`nbt::app::CarData`, with a runner of NBT Manager after 0.5.3);
 - use the diagnostics channel (`nbt::app::Diag`): a descriptor of the application's own process, which a native program has. A phone page (`nbt::app::Companion`) works, through the runner of NBT Manager 0.8.0 or later (bridge 1.11);

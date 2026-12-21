@@ -115,11 +115,11 @@ int main() {
   int passes = 2;
 #ifdef NBT_TEST_SOFTWARE_VIDEO
   passes = 7;
-  unsetenv("NBT_VIDEO_NVVA");
+  setenv("NBT_VIDEO_NVVA", "0", 1);
 #endif
   for (int pass = 0; pass < passes; ++pass) {
 #ifdef NBT_TEST_SOFTWARE_VIDEO
-    if (pass >= 2) setenv("NBT_VIDEO_NVVA", "1", 1);
+    if (pass == 2) unsetenv("NBT_VIDEO_NVVA");  // Exercise default selection and fallback.
     draws = 0;
     fail_at = pass == 3 ? 1 : pass == 4 ? 99 : pass == 5 ? 100 : pass == 6 ? 2 : 0;
 #endif
@@ -152,7 +152,7 @@ int main() {
     assert(!opened && frames == 60u * (pass + 1) + (pass == 6 ? 1u : 0u));
   }
 #ifdef NBT_TEST_SOFTWARE_VIDEO
-  puts("NVVA mock: 60 pictures, render, readback and allocation fallback OK");
+  puts("NVVA mock: 60 pictures by default, render, readback and allocation fallback OK");
 #endif
   puts("software video: 120 frames, two sessions, private display lifetime OK");
 }

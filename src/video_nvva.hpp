@@ -52,7 +52,7 @@ class Decoder {
  public:
   void start(unsigned width, unsigned height) {
     const char* mode = getenv("NBT_VIDEO_NVVA");
-    if (!mode || strcmp(mode, "1") || width != 800 || height != 480) return;
+    if ((mode && strcmp(mode, "0") == 0) || width != 800 || height != 480) return;
     w = width;
     h = height;
     if (!init()) {

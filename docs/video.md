@@ -34,9 +34,10 @@ Include the OpenH264 license with programs that link this decoder.
 
 ### Experimental offscreen NVIDIA decode
 
-Set `NBT_VIDEO_NVVA=1` in the process environment before opening VideoDecoder
-on a bench unit. Unset it for software playback. The SDK loads the firmware's
-`libnmsdk.so` on the display worker. It requests five offscreen surfaces,
+VideoDecoder tries NVVA by default for 800×480 streams. Set
+`NBT_VIDEO_NVVA=0` before opening the decoder to force OpenH264.
+If the firmware library is missing or initialization fails, playback starts
+in software. The display worker loads `libnmsdk.so`, requests five offscreen surfaces,
 reads NV12 back and converts to XRGB on the CPU for the same KD window.
 Look for `NVVA first frame read back` and check the actual picture and colours.
 

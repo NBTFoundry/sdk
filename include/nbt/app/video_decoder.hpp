@@ -4,8 +4,9 @@
 
 /* H.264 access units to a Manager surface (docs/video.md).
  *
- * Evo uses mm-renderer and a Screen window. Original NBT uses OpenH264 or experimental NVVA
- * and a private KD window on the Manager surface. See projection.hpp for
+ * Evo uses mm-renderer and a Screen window. Original NBT tries NVVA at
+ * 800x480 and falls back to OpenH264. Both use the same private KD window
+ * on original NBT. See projection.hpp for
  * stream limits. On the desktop the stream is checked and, with
  * NBT_VIDEO_CAPTURE=<file>, written there as it would be decoded (tests).
  *

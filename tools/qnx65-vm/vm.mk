@@ -107,3 +107,24 @@ vm-ui: $(NBT_RUNNER) $(BUILD_DIR)/ui-app.so $(BUILD_DIR)/ui-app.guest $(UI_DIGES
 		-c "$(call VM_UI_RUN,so)" -c "$(call VM_UI_RUN,guest)" \
 		-x 'ui pages done' $(filter-out $(UI_DIGESTS),$^)
 	$(PYTHON) tools/ui_digests.py $(UI_DIGESTS) $(BUILD_DIR)/vm-ui.log module guest
+
+# The original NBT's drawing by the CPU (tests/cpu_app.cpp; the libretro host
+# with tests/fake_core.c): each screen's last frame, from a module and a
+# guest, must have the sum of tests/cpu_frames.txt, as on the desktop
+# (tests/test_cpu.py). For QNX_CPU=x86. VM_CPU_LOG: where the VM's log goes.
+CPU_FRAMES := tests/cpu_frames.txt
+VM_CPU_LOG ?= $(BUILD_DIR)/vm-cpu.log
+VM_CPU_GAME := $(BUILD_DIR)/Still.fake
+$(VM_CPU_GAME): | $(BUILD_DIR)
+	printf 'STILL GAME' > $@
+VM_CPU_ENV := NBT_MOTION=off NBT_FILES_DIR=/proc/boot $(VM_FAKE)
+vm_cpu = $(call vm_background,$(VM_CPU_ENV) nbt-runner --nbt-payload /proc/boot/$(3).$(2) $(4),8)
+VM_CPU_SCREENS := $(shell sed -n 's/^\([a-z]*\) .*/\1/p' $(CPU_FRAMES) 2>/dev/null)
+vm_cpu_screen = $(if $(filter retro,$(1)),$(call vm_cpu,$(1),$(2),retro-fake,--game Still.fake),\
+	$(call vm_cpu,$(1),$(2),cpu-app,--screen $(1)))
+.PHONY: vm-cpu
+vm-cpu: $(NBT_RUNNER) $(BUILD_DIR)/cpu-app.so $(BUILD_DIR)/cpu-app.guest $(BUILD_DIR)/retro-fake.so \
+		$(BUILD_DIR)/retro-fake.guest $(VM_CPU_GAME)
+	QEMU_RUN_SECS=$${QEMU_RUN_SECS:-400} QEMU_KEEP_LOG=$(VM_CPU_LOG) tools/qnx65-vm/run.sh \
+		$(foreach s,$(VM_CPU_SCREENS),$(call vm_cpu_screen,$(s),so) $(call vm_cpu_screen,$(s),guest)) $^
+	$(PYTHON) tools/cpu_frames.py $(CPU_FRAMES) $(VM_CPU_LOG)

@@ -6,6 +6,11 @@
  * and fails when the work grows past the budgets below, or a page at rest
  * still draws: the car's CPU pays every pixel (docs/ui.md, "Motion").
  *
+ * Then the original NBT's frames drawn by the CPU (Window::present_over,
+ * nbt/ui/picture.hpp): an emulator's frame with what floats over it put
+ * together, and converted into the display's pixels as nbt-runner does
+ * (kd::blit); the bytes handed to the display have budgets.
+ *
  * Time is printed only (it depends on the machine): before a release,
  * compare it with the last release's (skill release-version). */
 #include <stdio.h>
@@ -13,7 +18,9 @@
 #include <string.h>
 #include <time.h>
 
+#include "nbt/app/video_kd.hpp"
 #include "nbt/ui/motion.hpp"
+#include "nbt/ui/picture.hpp"
 #include "nbt/ui/theme.hpp"
 #include "ui_pages.hpp"
 
@@ -125,6 +132,96 @@ bool measure(const Budget& b, Theme theme, const char* theme_name) {
   return ok;
 }
 
+/* A frame drawn by the CPU on the original NBT's 1280 x 480 desktop. */
+struct CpuCase {
+  const char* name;
+  nbt::app::PixelLayout layout;  // the emulator's
+  int over;                      // 0 nothing, 1 a badge in the corner, 2 a dimmed menu (all)
+  unsigned kb;                   // handed to the display per frame, at most
+};
+
+/* About 1.05 times what each needs (set after SDK 0.22.0): the part of the
+ * window with something in it, in the picture's layout. */
+const CpuCase kCpuCases[] = {
+    {"game", nbt::app::kPixelsRgb565, 0, 650},          // 640 x 480 at 16 bits
+    {"game+badge", nbt::app::kPixelsRgb565, 1, 1250},   // almost the whole width
+    {"menu", nbt::app::kPixelsRgb565, 2, 1250},         // the whole window, blended
+    {"game-xrgb", nbt::app::kPixelsXrgb8888, 0, 1250},  // 640 x 480 at 32 bits
+};
+
+/* One case; false when over budget. */
+bool measure_cpu(const CpuCase& c) {
+  const int kGameW = 256, kGameH = 224, kRounds = 200;
+  static uint32_t game[kGameW * kGameH];
+  for (int i = 0; i < kGameW * kGameH; ++i) game[i] = static_cast<uint32_t>(i) * 2654435761u;
+  const size_t bpp = c.layout == nbt::app::kPixelsRgb565 ? 2 : 4;
+  Picture p = picture(game, kGameW, kGameH, kGameW * bpp, c.layout);
+  p.h = kHeight;
+  p.w = kHeight * 4 / 3;
+  p.x = (kWidth - p.w) / 2;
+  PerfFrame over;  // the page: clear, a badge, or dimmed with a menu box
+  uint32_t* o = reinterpret_cast<uint32_t*>(over.pixels);
+  Area areas[1] = {Area()};
+  if (c.over == 1) {
+    const Area badge = {kWidth - 150, 12, 130, 44};
+    areas[0] = badge;
+  } else if (c.over == 2) {
+    const Area all = {0, 0, static_cast<size_t>(kWidth), static_cast<size_t>(kHeight)};
+    areas[0] = all;
+  }
+  for (size_t y = areas[0].y; y < areas[0].y + areas[0].height; ++y) {
+    for (size_t x = areas[0].x; x < areas[0].x + areas[0].width; ++x) {
+      o[y * kWidth + x] = (y / 40) % 2 ? 0xff202020u : 0xb3000000u;  // opaque rows and dim ones
+    }
+  }
+  Picture placed;
+  if (!place(p, kWidth, kHeight, &placed)) return false;
+  Area bounds = {static_cast<size_t>(placed.x), 0, static_cast<size_t>(placed.w),
+                 static_cast<size_t>(kHeight)};
+  bounds.add(areas[0]);
+  const Area part = centred(kWidth, kHeight, bounds);
+  Canvas canvas;
+  canvas.layout = c.layout;
+  canvas.width = static_cast<int>(part.width);
+  canvas.height = static_cast<int>(part.height);
+  canvas.stride = (part.width * bpp + 3) & ~static_cast<size_t>(3);
+  canvas.x = static_cast<int>(part.x);
+  canvas.y = static_cast<int>(part.y);
+  canvas.pixels = static_cast<unsigned char*>(malloc(canvas.stride * part.height));
+  int32_t* offsets = static_cast<int32_t*>(malloc((part.width + part.height) * sizeof(int32_t)));
+  // The display's pixels: 16-bit, the desktop's (nbt/app/video_kd.hpp).
+  static uint16_t display[kWidth * kHeight];
+  nbt::app::kd::Bitmap bitmap;
+  memset(&bitmap, 0, sizeof(bitmap));
+  bitmap.pixels = reinterpret_cast<unsigned char*>(display);
+  bitmap.pitch = kWidth * 2;
+  bitmap.bytes = 2;
+  bitmap.offset[0] = 11, bitmap.offset[1] = 5, bitmap.offset[2] = 0;
+  bitmap.bits[0] = 5, bitmap.bits[1] = 6, bitmap.bits[2] = 5;
+  const nbt::app::kd::Source source =
+      c.layout == nbt::app::kPixelsRgb565 ? nbt::app::kd::kRgb565 : nbt::app::kd::kXrgb8888;
+  uint64_t drawing = 0, showing = 0;
+  for (int r = 0; r < kRounds; ++r) {
+    game[r] ^= 0x5a5a5a5au;  // a new frame
+    const uint64_t start = now_us();
+    draw_picture(placed, canvas, offsets);
+    if (c.over) blend(over, areas[0], canvas);
+    const uint64_t drawn = now_us();
+    nbt::app::kd::blit(bitmap, kWidth, kHeight, canvas.pixels, source, canvas.width, canvas.height,
+                       canvas.stride, 1, canvas.x, canvas.y);
+    showing += now_us() - drawn;
+    drawing += drawn - start;
+  }
+  free(canvas.pixels);
+  free(offsets);
+  const unsigned kb = static_cast<unsigned>(canvas.stride * part.height / 1024);
+  const bool ok = kb <= c.kb;
+  printf("cpu %-10s %4dx%-3d %2u-bit %5u kB (<= %4u)  drawing %5.2f ms, showing %5.2f ms%s\n",
+         c.name, canvas.width, canvas.height, static_cast<unsigned>(bpp * 8), kb, c.kb,
+         drawing / 1000.0 / kRounds, showing / 1000.0 / kRounds, ok ? "" : "  OVER BUDGET");
+  return ok;
+}
+
 }  // namespace
 
 int main() {
@@ -140,6 +237,11 @@ int main() {
     for (size_t i = 0; i < sizeof(kBudgets) / sizeof(kBudgets[0]); ++i) {
       ok = measure(kBudgets[i], themes[t].theme, themes[t].name) && ok;
     }
+  }
+  printf("ui-perf: frames drawn by the CPU (the original NBT), %dx%d, an emulator's 256x224 at 4:3\n",
+         kWidth, kHeight);
+  for (size_t i = 0; i < sizeof(kCpuCases) / sizeof(kCpuCases[0]); ++i) {
+    ok = measure_cpu(kCpuCases[i]) && ok;
   }
   if (!ok) fprintf(stderr, "ui-perf: over budget (tests/ui_perf.cpp)\n");
   return ok ? 0 : 1;

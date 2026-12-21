@@ -37,7 +37,7 @@ $(eval $(call qnx_lib,nbt-ui-text,$(UI_TEXT_SRC)))
 $(eval $(call qnx_lib,nbt-ui-fonts,$(UI_FONT_SRC)))
 $(eval $(call qnx_lib,nbt-lvgl,$(LVGL_SRC)))
 
-UI_TEST_SRC := tests/ui_gallery.cpp tests/ui_test.cpp tests/ui_app.cpp tests/ui_perf.cpp
+UI_TEST_SRC := tests/ui_gallery.cpp tests/ui_test.cpp tests/ui_app.cpp tests/ui_perf.cpp tests/cpu_app.cpp
 UI_OBJS = $(call objs,$(1),$(UI_SRC) $(UI_C_SRC) $(UI_TEST_SRC))
 $(call UI_OBJS,host) $(call UI_OBJS,asan) $(call UI_OBJS,qnx): INC += $(UI_INC)
 $(call UI_OBJS,host) $(call UI_OBJS,asan) $(call UI_OBJS,qnx): $(UI_DEPS)
@@ -118,15 +118,20 @@ $(UI_ASAN): $(OBJ_DIR)/asan/tests/ui_test.o $(call ui_libs,asan) $(ASAN_LIBS)
 	$(CXX) $(ASAN_FLAGS) $^ $(LDFLAGS) $(HOST_LDLIBS) -o $@
 # The kit's cost per move, with budgets (tests/ui_perf.cpp; make perf).
 UI_PERF := $(BUILD_DIR)/ui-perf
-$(UI_PERF): $(OBJ_DIR)/host/tests/ui_perf.o $(call ui_libs,host)
-	$(CXX) $^ $(LDFLAGS) -lm -o $@
+$(UI_PERF): $(OBJ_DIR)/host/tests/ui_perf.o $(call ui_libs,host) $(HOST_LIBS)
+	$(CXX) $^ $(LDFLAGS) $(HOST_LDLIBS) -o $@
 # The kit's test application (tests/ui_app.cpp): the desktop, the head unit;
 # as a module and a guest in module/module.mk.
 UI_APP := $(BUILD_DIR)/ui-app
 UI_APP_QNX := $(BUILD_DIR)/ui-app-qnx
 $(UI_APP): $(OBJ_DIR)/host/tests/ui_app.o $(call ui_libs,host) $(HOST_LIBS)
 	$(CXX) $^ $(LDFLAGS) $(HOST_LDLIBS) -o $@
-host: $(UI_TEST) $(UI_GALLERY) $(UI_APP) $(UI_PERF)
+# The CPU drawing test (tests/cpu_app.cpp): the kit and the overlay drawn
+# over a picture without GL, as on the original NBT (make vm-cpu).
+CPU_APP := $(BUILD_DIR)/cpu-app
+$(CPU_APP): $(OBJ_DIR)/host/tests/cpu_app.o $(call front_libs,host) $(call ui_libs,host) $(HOST_LIBS)
+	$(CXX) $^ $(LDFLAGS) $(HOST_LDLIBS) -o $@
+host: $(UI_TEST) $(UI_GALLERY) $(UI_APP) $(UI_PERF) $(CPU_APP)
 qnx: $(UI_APP_QNX)
 $(UI_APP_QNX): $(OBJ_DIR)/qnx/tests/ui_app.o $(call ui_libs,qnx) $(QNX_LIBS) qnx/exports.list
 	$(call nbt_qnx_link,$@,$(filter %.o %.a,$^),$(QNX_LDLIBS))

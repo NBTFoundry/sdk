@@ -144,6 +144,10 @@ $(eval $(call payload,car-probe,$(MODULE_OBJ)/tests/car_probe.o $(TEST_CHECK_OBJ
 $(eval $(call payload,smoke,$(MOD_OBJ)/tests/smoke_app.o))
 # The UI kit's test application (tests/ui_app.cpp, make vm-ui).
 $(eval $(call payload,ui-app,$(MOD_OBJ)/tests/ui_app.o))
+# The CPU drawing test (tests/cpu_app.cpp) and the libretro host with the fake
+# core (tests/retro_app.cpp), for the original NBT (make vm-cpu).
+$(eval $(call payload,cpu-app,$(MOD_OBJ)/tests/cpu_app.o))
+$(eval $(call payload,retro-fake,$(MOD_OBJ)/tests/retro_app.o $(MOD_OBJ)/tests/fake_core.o))
 
 PROBE_MODULE := $(BUILD_DIR)/probe.so
 PROBE_GUEST := $(BUILD_DIR)/probe.guest

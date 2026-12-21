@@ -58,7 +58,8 @@ Requirements: GNU make 4.3 or newer, Python 3, and the NBT toolchain (NBTFoundry
 
 The same sources build for the original NBT's Intel Atom with `QNX_CPU=x86`: an i386 module or guest, checked the same way (`tools/check_module.py --cpu x86`), packaged with `platform=qnx6.5-x86`. Use one build folder per CPU.
 - Toolchain 1.4.0 or newer (its `i686-nbt` runtime). Run `make toolchain` in the SDK to install the pinned release for both CPUs.
-- The GPU has no GLSL compiler. `VideoEgl::cpu_only()` is true: draw on the CPU and show each frame with `present_pixels()` (the runner's host ABI `video_present`; a guest's frame goes through the arena).
+- The GPU has no GLSL compiler. `VideoEgl::cpu_only()` is true: draw on the CPU and show each frame with `present_pixels()` (the runner's host ABI `video_present`; a guest's frame goes through the arena), or with `ui::Window::present_over()` when the UI kit's pages go over it. The runner gives a module or guest no GL entry point there: a GL call stops it. The UI kit, the front end and the libretro host take their CPU paths by themselves, so a libretro core needs only the x86 build.
+- `make vm-cpu QNX_CPU=x86`: each CPU-drawn screen of `tests/cpu_app.cpp` and the libretro host, as a module and a guest, must give the desktop's frames (`tests/cpu_frames.txt`, `tests/test_cpu.py`).
 - No NEON: the SDK and LVGL take their portable paths. Code may use SSE up to SSSE3 (`-march=bonnell`, in `NBT_MOD_ARCH`); `char` is unsigned, as on ARM.
 - `make vm-test QNX_CPU=x86` runs the probes in the x86 VM.
 

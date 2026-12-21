@@ -37,6 +37,8 @@ static retro_input_state_t input_cb;
 static uint16_t frame_buffer[256 * 224];
 static unsigned char sram[8192];
 static unsigned frame, counted, drawn;
+/* A game starting with STIL draws the same picture every frame (make vm-cpu). */
+static bool still;
 static int16_t last_mask = -1, last_mask2 = -1;
 static char region[32];
 static unsigned disc_count = 1, disc_index;
@@ -168,7 +170,7 @@ void retro_run(void) {
   }
   /* Frame skip: a frame the host does not draw is not rendered. */
   if (!environ_cb(RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE, &av) || (av & 1)) {
-    for (i = 0; i < 256 * 224; ++i) frame_buffer[i] = (uint16_t)((i + frame) * 0x0841u);
+    for (i = 0; i < 256 * 224; ++i) frame_buffer[i] = (uint16_t)((i + (still ? 0 : frame)) * 0x0841u);
     video_cb(frame_buffer, 256, 224, 256 * 2);
     ++drawn;
   }
@@ -214,6 +216,7 @@ bool retro_load_game(const struct retro_game_info* game) {
   if (!game || !game->data) return false;
   say("load %s size=%u", game->path, (unsigned)game->size);
   if (environ_cb(RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY, &system) && system) say("system %s", system);
+  still = game->size >= 4 && memcmp(game->data, "STIL", 4) == 0;
   if (game->size >= 4 && memcmp(game->data, "TURN", 4) == 0) {
     unsigned turns = 1;
     say("rotation %s", environ_cb(RETRO_ENVIRONMENT_SET_ROTATION, &turns) ? "on" : "refused");

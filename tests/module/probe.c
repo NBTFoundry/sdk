@@ -331,6 +331,15 @@ static void check_exec_mman(void) {
   ok &= mmap((void*)0x10000000, 4096, PROT_READ, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) == MAP_FAILED &&
         errno == EINVAL;
   check("jit: no file or fixed mappings", ok);
+
+  page = (uint32_t*)mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  ok = page != MAP_FAILED && msync(page, 4096, MS_SYNC) == 0 && msync(page, 4096, MS_ASYNC | MS_INVALIDATE) == 0;
+  errno = 0;
+  ok &= msync((char*)page + 1, 4096, MS_SYNC) == -1 && errno == EINVAL;
+  errno = 0;
+  ok &= msync(page, 4096, MS_SYNC | MS_ASYNC) == -1 && errno == EINVAL;
+  if (page != MAP_FAILED) ok &= munmap(page, 4096) == 0;
+  check("jit: msync", ok);
 }
 
 /* 9. what portable code asks and is told no: thread scheduling attributes

@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: MPL-2.0 */
 /* Memory mappings, as JIT compilers and emulators use them: anonymous
  * mappings committed on first use, protection changes (executable pages
- * included) and the instruction cache flush behind __clear_cache, all over
+ * included), msync (nothing to write back) and the instruction cache flush
+ * behind __clear_cache, all over
  * the host's page-granular memory calls (host_abi.h). There are no file
  * mappings and no fixed addresses; an address hint is ignored, as POSIX
  * allows. */
@@ -71,6 +72,18 @@ int mprotect(void* addr, size_t len, int prot) {
     return -1;
   }
   return page_call(addr, len, prot, 0);
+}
+
+/* No file mappings: nothing to write back. The arguments are still checked
+ * as POSIX asks (a page-aligned start, one of MS_ASYNC or MS_SYNC). */
+int msync(void* addr, size_t len, int flags) {
+  (void)len;
+  if (((uintptr_t)addr & (PAGE - 1)) || (flags & ~(MS_ASYNC | MS_INVALIDATE | MS_SYNC)) ||
+      ((flags & MS_ASYNC) && (flags & MS_SYNC))) {
+    errno = EINVAL;
+    return -1;
+  }
+  return 0;
 }
 
 /* What the compiler calls for __builtin___clear_cache: makes code written to

@@ -19,6 +19,7 @@
 #include "nbt/ui/motion.hpp"
 #include "nbt/ui/nav.hpp"
 #include "nbt/ui/phone.hpp"
+#include "nbt/ui/picture.hpp"
 #include "nbt/ui/qr.hpp"
 #include "nbt/ui/renderer.hpp"
 #include "nbt/ui/surface.hpp"
@@ -1460,6 +1461,177 @@ void test_window_surface() {
   ++g_suites;
 }
 
+namespace {
+/* A picture drawn by the CPU (the original NBT): placed as present_pixels()
+ * places it, scaled to the nearest pixel, turned, clipped, in a canvas of
+ * part of the window, with a page's pixels blended over it. */
+struct TestCanvas : Canvas {
+  TestCanvas(int w, int h, nbt::app::PixelLayout l = nbt::app::kPixelsXrgb8888, int at_x = 0,
+             int at_y = 0) {
+    width = w;
+    height = h;
+    layout = l;
+    const size_t bpp = l == nbt::app::kPixelsRgb565 ? 2 : 4;
+    stride = (static_cast<size_t>(w) * bpp + 3) & ~static_cast<size_t>(3);
+    pixels = static_cast<unsigned char*>(calloc(stride, static_cast<size_t>(h)));
+    x = at_x;
+    y = at_y;
+  }
+  ~TestCanvas() { free(pixels); }
+  uint32_t at(int i, int j) const { return reinterpret_cast<const uint32_t*>(pixels + j * stride)[i]; }
+  uint16_t at16(int i, int j) const { return reinterpret_cast<const uint16_t*>(pixels + j * stride)[i]; }
+};
+
+bool same(const Area& a, size_t x, size_t y, size_t w, size_t h) {
+  return a.x == x && a.y == y && a.width == w && a.height == h;
+}
+
+void test_picture() {
+  int x, y, w, h;
+  CHECK(whole_place(800, 480, 256, 224, &x, &y, &w, &h) && x == 144 && y == 16 && w == 512 && h == 448);
+  CHECK(whole_place(800, 480, 400, 240, &x, &y, &w, &h) && x == 0 && y == 0 && w == 800 && h == 480);
+  CHECK(!whole_place(800, 480, 801, 10, &x, &y, &w, &h) && !whole_place(800, 480, 0, 10, &x, &y, &w, &h));
+
+  // The part of the window shown: centred, more than half of it one way.
+  const Area game = {80, 0, 640, 480}, corner = {700, 10, 90, 30}, small = {300, 200, 100, 50};
+  CHECK(same(centred(800, 480, game), 80, 0, 640, 480));
+  Area both = game;
+  both.add(corner);
+  CHECK(same(centred(800, 480, both), 10, 0, 780, 480));  // the corner's margin both sides
+  CHECK(same(centred(800, 480, small), 0, 0, 800, 480));  // half or less: the display would scale it
+  const Area wide = {100, 200, 500, 10};
+  CHECK(same(centred(800, 480, wide), 100, 200, 600, 80));
+  CHECK(same(centred(800, 480, Area()), 0, 0, 800, 480));
+
+  // 2 x 3, every pixel its own: s[row][col] = 0x10 * row + col.
+  const uint32_t src[3 * 3] = {0x00, 0x01, 0xbad, 0x10, 0x11, 0xbad, 0x20, 0x21, 0xbad};  // pitch 3
+  Picture placed;
+  Picture p = picture(src, 2, 3, 12);
+  CHECK(place(p, 6, 6, &placed) && placed.x == 1 && placed.y == 0 && placed.w == 4 && placed.h == 6);  // twice
+  {
+    TestCanvas f(6, 6);
+    memset(f.pixels, 0x77, f.stride * 6);
+    int32_t offsets[6 + 6];
+    draw_picture(placed, f, offsets);
+    CHECK(f.at(0, 0) == 0 && f.at(5, 5) == 0);  // black around
+    CHECK(f.at(1, 0) == 0 && f.at(3, 1) == 1 && f.at(1, 5) == 0x20);
+    CHECK(f.at(4, 5) == 0x21 && f.at(2, 2) == 0x10 && f.at(4, 3) == 0x11);
+    // A canvas of part of the window: the same pixels, at its place.
+    TestCanvas part(4, 6, nbt::app::kPixelsXrgb8888, 1, 0);
+    int32_t poff[4 + 6];
+    draw_picture(placed, part, poff);
+    CHECK(part.at(0, 0) == 0 && part.at(2, 1) == 1 && part.at(3, 5) == 0x21 && part.at(1, 2) == 0x10);
+  }
+  // Turned a quarter (counter-clockwise): 3 x 2, row 0 on the left.
+  // turned[y][x] = s[x][1 - y]; r2: s[2 - y][1 - x]; r3: s[2 - x][y].
+  TestCanvas t(3, 2);
+  int32_t toff[3 + 2];
+  for (unsigned r = 1; r < 4; ++r) {
+    p.rotation = r;
+    if (r == 2) {
+      TestCanvas u(2, 3);
+      int32_t uoff[2 + 3];
+      CHECK(place(p, 2, 3, &placed));
+      draw_picture(placed, u, uoff);
+      for (int j = 0; j < 3; ++j) {
+        for (int i = 0; i < 2; ++i) CHECK(u.at(i, j) == 0x10u * (2 - j) + (1 - i));
+      }
+      continue;
+    }
+    CHECK(place(p, 3, 2, &placed) && placed.w == 3 && placed.h == 2);
+    draw_picture(placed, t, toff);
+    for (int j = 0; j < 2; ++j) {
+      for (int i = 0; i < 3; ++i) {
+        const uint32_t want = r == 1 ? 0x10u * i + (1 - j) : 0x10u * (2 - i) + j;
+        CHECK(t.at(i, j) == want);
+      }
+    }
+  }
+  // Scaled down to the nearest (centres): 4 to 2 takes 1 and 3.
+  const uint32_t line[4] = {0, 1, 2, 3};
+  p = picture(line, 4, 1, 16);
+  p.w = 2;
+  p.h = 1;
+  TestCanvas d(2, 1);
+  int32_t doff[2 + 1];
+  CHECK(place(p, 2, 1, &placed));
+  draw_picture(placed, d, doff);
+  CHECK(d.at(0, 0) == 1 && d.at(1, 0) == 3);
+  // Unscaled: rows copied; clipped half outside on the left; then all outside.
+  p.w = 4;
+  p.x = -2;
+  CHECK(place(p, 2, 1, &placed));
+  draw_picture(placed, d, doff);
+  CHECK(d.at(0, 0) == 2 && d.at(1, 0) == 3);
+  p.w = 2;
+  p.x = -1;
+  CHECK(place(p, 2, 1, &placed));
+  draw_picture(placed, d, doff);
+  CHECK(d.at(0, 0) == 3 && d.at(1, 0) == 0);
+  p.x = 2;
+  CHECK(!place(p, 2, 1, &placed));
+  CHECK(!place(picture(NULL, 4, 1, 16), 2, 1, &placed) && !place(picture(line, 4, 1, 8), 2, 1, &placed));
+  // RGB565 stays 16-bit, twice across.
+  const uint16_t c565[2] = {0xf800, 0x07ff};
+  p = picture(c565, 2, 1, 4, nbt::app::kPixelsRgb565);
+  p.w = 4;
+  p.h = 1;
+  TestCanvas c16(4, 1, nbt::app::kPixelsRgb565);
+  int32_t coff[4 + 1];
+  CHECK(place(p, 4, 1, &placed));
+  draw_picture(placed, c16, coff);
+  CHECK(c16.at16(0, 0) == 0xf800 && c16.at16(1, 0) == 0xf800);
+  CHECK(c16.at16(2, 0) == 0x07ff && c16.at16(3, 0) == 0x07ff);
+
+  // A page over it: opaque copied, clear skipped, half mixed (rounded).
+  TestFrame over(3, 1);
+  TestCanvas under(3, 1);
+  uint32_t* o = reinterpret_cast<uint32_t*>(over.pixels);
+  uint32_t* u = reinterpret_cast<uint32_t*>(under.pixels);
+  o[0] = 0xff123456u;
+  o[1] = 0x00ffffffu;
+  o[2] = 0x80ff0000u;
+  for (int i = 0; i < 3; ++i) u[i] = 0xff0000ffu;
+  const Area all = {0, 0, 3, 1};
+  blend(over, all, under);
+  CHECK(u[0] == 0xff123456u && u[1] == 0xff0000ffu && u[2] == 0xff80007fu);
+  u[0] = 0xff0000ffu;
+  const Area right = {1, 0, 5, 1};  // only its part inside
+  blend(over, right, under);
+  CHECK(u[0] == 0xff0000ffu);
+  // Onto a canvas at x 1: the window's pixel 2 is its pixel 1.
+  TestCanvas shifted(2, 1, nbt::app::kPixelsXrgb8888, 1, 0);
+  uint32_t* v = reinterpret_cast<uint32_t*>(shifted.pixels);
+  v[0] = v[1] = 0xff0000ffu;
+  blend(over, all, shifted);
+  CHECK(v[0] == 0xff0000ffu && v[1] == 0xff80007fu);
+  // Onto 16-bit pixels: blue under, half red over, packed back.
+  TestCanvas half(3, 1, nbt::app::kPixelsRgb565);
+  uint16_t* hp = reinterpret_cast<uint16_t*>(half.pixels);
+  for (int i = 0; i < 3; ++i) hp[i] = 0x001f;
+  blend(over, all, half);
+  CHECK(hp[0] == ((0x12 >> 3) << 11 | (0x34 >> 2) << 5 | 0x56 >> 3) && hp[1] == 0x001f);
+  CHECK(hp[2] == ((0x80 >> 3) << 11 | (0x7f >> 3)));
+  // The mix, every component and alpha, as the plain formula has it.
+  bool exact = true;
+  for (uint32_t a = 1; a < 255 && exact; a += 3) {
+    for (uint32_t c = 0; c < 256 && exact; c += 5) {
+      o[0] = a << 24 | c << 16 | (255 - c) << 8 | (c ^ 0x5a);
+      u[0] = 0xff000000u | (255 - c) << 16 | c << 8 | (c * 7 & 255);
+      const uint32_t before = u[0];
+      blend(over, all, under);
+      for (int shift = 0; shift < 24; shift += 8) {
+        const uint32_t tt = ((o[0] >> shift) & 255) * a + ((before >> shift) & 255) * (255 - a) + 128;
+        exact = exact && ((u[0] >> shift) & 255) == ((tt + (tt >> 8)) >> 8);
+      }
+    }
+  }
+  CHECK(exact);
+  ++g_suites;
+}
+
+}  // namespace
+
 int main() {
   test_text();
   test_theme();
@@ -1478,6 +1650,7 @@ int main() {
   test_qr();
   test_phone();
   test_window_surface();
+  test_picture();
   printf("ALL %d UI TEST SUITES PASSED\n", g_suites);
   return 0;
 }

@@ -36,6 +36,7 @@
 #include "nbt/ui/font_set.h"
 #include "nbt/ui/gl_presenter.hpp"
 #include "nbt/ui/nav.hpp"
+#include "nbt/ui/picture.hpp"
 #include "nbt/ui/renderer.hpp"
 #include "nbt/ui/surface.hpp"
 
@@ -102,8 +103,18 @@ class Window {
    * this frame (blended; the application swaps). */
   bool draw_over(Page& page, uint64_t now_ms);
   /* On the original NBT (video().cpu_only()) the window's frames go to the
-   * display whole, drawn by the CPU, and nothing is drawn over a picture:
-   * draw_over() returns false there. */
+   * display whole, drawn by the CPU: draw_over() draws `page` into frame()
+   * but returns false there, and the application shows its picture with
+   * present_over() instead. */
+  /* Where video().cpu_only(): the application's `picture` (drawn by the CPU)
+   * with `page` over it as draw_over() puts it over a GL picture (with
+   * kBackdropNone only its dialog, notice and badge; dimmed with
+   * kBackdropDim; a whole page hides it), shown. With nothing over it and
+   * the picture where present_pixels() puts it, only that (no copy);
+   * otherwise only the part of the window that holds them is drawn, in the
+   * picture's layout (RGB565 stays 16-bit). False elsewhere (a GL window:
+   * draw, draw_over(), swap), or when nothing could be shown. */
+  bool present_over(const Picture& picture, Page& page, uint64_t now_ms);
   /* A screen of the application's own LVGL objects instead of a page (live
    * gauges: docs/ui.md, "Drawing"): `surface`, bound to frame(), draws what
    * is invalidated on it, and those areas are shown (one by one: values far
@@ -145,6 +156,8 @@ class Window {
   bool draw(Page& page, uint64_t now_ms, Area* changed);
   // The whole frame to the display, drawn by the CPU (the original NBT).
   bool present_cpu(uint64_t start_us);
+  // present_over()'s picture without a page, as present_pixels() places it.
+  bool present_alone(const Picture& picture, uint64_t start_us);
   void report(uint64_t start_us, uint64_t drawn_us, uint64_t shown_us);
 
   app::Lifecycle* lifecycle_;
@@ -162,6 +175,13 @@ class Window {
   // Slow frames, reported every 10 s at most.
   unsigned budget_us_, frames_, slow_;
   uint64_t since_us_, draw_sum_, show_sum_, slowest_draw_, slowest_show_;
+#if NBT_VIDEO_CPU_FRAMES
+  // present_over(): what it shows (the picture with the page over it) and the
+  // scaler's offsets, room for `canvas_room_` pixels (the frame's).
+  unsigned char* canvas_;
+  int32_t* offsets_;
+  size_t canvas_room_;
+#endif
 };
 
 }  // namespace ui

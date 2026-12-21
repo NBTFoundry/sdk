@@ -59,6 +59,18 @@ while (!lifecycle.stopping()) {
   and stops there (the libretro host before SDK 0.21.1).
 - `show(surface)`: a screen of the application's own LVGL objects instead
   of a page ("Drawing"); the next `show(page)` draws its page whole.
+- The original NBT (`video().cpu_only()`): no GL. `show()` hands whole
+  frames to `present_pixels()`; `draw_over()` returns false. An application
+  with a picture of its own drawn by the CPU calls
+  `present_over(picture, page, now)` instead of drawing, `draw_over()` and
+  swapping: the page goes over the picture as `draw_over()` would put it.
+  A `ui::Picture` (`picture.hpp`) is XRGB8888 or RGB565, placed in a
+  rectangle of the window (each pixel the nearest of the picture's) or, w 0,
+  where `present_pixels()` puts it; turned by quarter turns. Nothing over
+  it and placed as `present_pixels()` places it: handed over as it is.
+  Otherwise only the centred part of the window with something in it is
+  drawn, in the picture's layout (a 4:3 game on the 1280x480 panel: 640x480,
+  16-bit for RGB565); the display fills the rest with black.
 - A health check (no window) draws off screen and logs the first frame's
   digest.
 

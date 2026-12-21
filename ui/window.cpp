@@ -76,6 +76,11 @@ Window::Window()
       slowest_draw_(0),
       slowest_show_(0) {
   memset(&frame_, 0, sizeof(frame_));
+#if NBT_VIDEO_CPU_FRAMES
+  canvas_ = NULL;
+  offsets_ = NULL;
+  canvas_room_ = 0;
+#endif
 }
 
 Window::~Window() {
@@ -145,6 +150,13 @@ void Window::close() {
   video_.shutdown();
   free(frame_.pixels);
   memset(&frame_, 0, sizeof(frame_));
+#if NBT_VIDEO_CPU_FRAMES
+  free(canvas_);
+  free(offsets_);
+  canvas_ = NULL;
+  offsets_ = NULL;
+  canvas_room_ = 0;
+#endif
   open_ = window_ = spinning_ = false;
 }
 

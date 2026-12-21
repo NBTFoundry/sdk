@@ -15,18 +15,18 @@
   in plain C++11; build it for the head unit and for a Linux desktop.
 </p>
 
-The C++ SDK for applications that run under NBT Manager on BMW NBT Evo
-(iDrive 6) and the original NBT (beta). It provides the application's side
+The C++ SDK for applications that run under NBT Manager on BMW NBT EVO
+(iDrive 6) and the NBT (beta). It provides the application's side
 of the bridge (launch, readiness, heartbeats, status, live settings and
 signals), iDrive controller and gamepad input, audio routing and logging.
-Applications use OpenGL ES 2 on Evo and CPU-rendered frames on the original
+Applications use OpenGL ES 2 on NBT EVO and CPU-rendered frames on the
 NBT. The same code builds for the head unit (QNX 6.5, ARMv7 or x86) and for
 a Linux desktop with X11.
 
-**Building for the original NBT**
+**Building for the NBT**
 
 Follow the
-[x86 instructions](docs/native-apps.md#the-original-nbt-x86).
+[x86 instructions](docs/native-apps.md#the-nbt-x86).
 Use a separate build directory and package for each head unit.
 
 Part of [NBTFoundry](https://github.com/NBTFoundry):
@@ -115,13 +115,13 @@ make check-readers NBT_MGR_DIR=../manager   # bridge readers match the manager's
 build/ui-gallery --out DIR           # every UI page in each theme and language, as pictures
 ```
 
-Build the Evo libraries and original NBT probes with the NBT toolchain
+Build the NBT EVO libraries and NBT probes with the NBT toolchain
 ([native applications](docs/native-apps.md)).
 
 ```sh
 make toolchain                       # once: the NBT toolchain release the SDK pins
 make qnx qnx-check
-make QNX_CPU=x86 module-probe guest-probe   # original NBT, in build/x86/
+make QNX_CPU=x86 module-probe guest-probe   # NBT, in build/x86/
 ```
 
 `qnx-check` checks that `kdMain` is exported and, with a QNX 6.5.0 SP1

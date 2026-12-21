@@ -54,9 +54,11 @@ Requirements: GNU make 4.3 or newer, Python 3, and the NBT toolchain (NBTFoundry
 - `make toolchain` installs the release this SDK is pinned to (`NBT_TOOLCHAIN_VERSION` in `module/flags.mk`) in `sdk/toolchain/`, where every application finds it. It checks the download against the SHA-256 the SDK pins (`module/toolchain.sha256`).
 - Or unpack a release anywhere and set `NBT_TOOLCHAIN` to its directory.
 
-### The original NBT (x86)
+<a id="the-original-nbt-x86"></a>
 
-The same sources build for the original NBT's Intel Atom with `QNX_CPU=x86`: an i386 module or guest, checked the same way (`tools/check_module.py --cpu x86`), packaged with `platform=qnx6.5-x86`. Use one build folder per CPU.
+### The NBT (x86)
+
+The same sources build for the NBT's Intel Atom with `QNX_CPU=x86`: an i386 module or guest, checked the same way (`tools/check_module.py --cpu x86`), packaged with `platform=qnx6.5-x86`. Use one build folder per CPU.
 - Toolchain 1.4.0 or newer (its `i686-nbt` runtime). Run `make toolchain` in the SDK to install the pinned release for both CPUs.
 - The GPU has no GLSL compiler. `VideoEgl::cpu_only()` is true: draw on the CPU and show each frame with `present_pixels()` (the runner's host ABI `video_present`; a guest's frame goes through the arena), or with `ui::Window::present_over()` when the UI kit's pages go over it. The runner gives a module or guest no GL entry point there: a GL call stops it. The UI kit, the front end and the libretro host take their CPU paths by themselves, so a libretro core needs only the x86 build.
 - `make vm-cpu QNX_CPU=x86`: each CPU-drawn screen of `tests/cpu_app.cpp` and the libretro host, as a module and a guest, must give the desktop's frames (`tests/cpu_frames.txt`, `tests/test_cpu.py`).
@@ -113,7 +115,7 @@ with NBT Manager.
 
 ## The runner
 
-`make nbt-runner` builds it with the QNX SDP (`QNX_ENV`, `QNX_SCREEN_LIBDIR`; `QNX_CPU=x86` for the original NBT, into `build/x86`). NBT Manager builds it from the SDK commit its `sdk.ref` names and ships it in its signed release (the `NBTRLS3` component `runner`, staged beside the manager's worker). It is an ordinary NBT application: it takes the manager's bridge descriptors, then runs the payload named by `--nbt-payload PATH`, which the manager passes for an installed payload with the note. With no `--nbt-payload`, it runs a payload appended to its own executable (a bundle), copied to the data folder (or `/dev/shmem`). Before running anything, it checks the payload's `.note.nbt` (ABI major and minor, module or guest): another major or a newer minor stops it with `needs runtime X.Y; this runner has A.B`, so an install's health check fails cleanly.
+`make nbt-runner` builds it with the QNX SDP (`QNX_ENV`, `QNX_SCREEN_LIBDIR`; `QNX_CPU=x86` for the NBT, into `build/x86`). NBT Manager builds it from the SDK commit its `sdk.ref` names and ships it in its signed release (the `NBTRLS3` component `runner`, staged beside the manager's worker). It is an ordinary NBT application: it takes the manager's bridge descriptors, then runs the payload named by `--nbt-payload PATH`, which the manager passes for an installed payload with the note. With no `--nbt-payload`, it runs a payload appended to its own executable (a bundle), copied to the data folder (or `/dev/shmem`). Before running anything, it checks the payload's `.note.nbt` (ABI major and minor, module or guest): another major or a newer minor stops it with `needs runtime X.Y; this runner has A.B`, so an install's health check fails cleanly.
 
 ## Testing without a head unit
 

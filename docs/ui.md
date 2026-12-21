@@ -59,7 +59,7 @@ while (!lifecycle.stopping()) {
   and stops there (the libretro host before SDK 0.21.1).
 - `show(surface)`: a screen of the application's own LVGL objects instead
   of a page ("Drawing"); the next `show(page)` draws its page whole.
-- The original NBT (`video().cpu_only()`): no GL. `show()` hands whole
+- The NBT (`video().cpu_only()`): no GL. `show()` hands whole
   frames to `present_pixels()`; `draw_over()` returns false. An application
   with a picture of its own drawn by the CPU calls
   `present_over(picture, page, now)` instead of drawing, `draw_over()` and

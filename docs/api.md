@@ -138,7 +138,7 @@ names the current stage, which a crash line repeats:
 [hello] pc in /lib/libc.so.3+0x3e8dc (memcpy+0x1c)
 ```
 
-On the original NBT (x86, no link register), `lr` is the innermost return
+On the NBT (x86, no link register), `lr` is the innermost return
 address found on the stack; `lr=0x0` and no `lr in` line when none is found.
 
 Logs are included in car crash reports. Never log VINs, Wi-Fi SSIDs or BSSIDs,
@@ -172,7 +172,7 @@ context current, then shows a black frame so the manager can bind the surface.
 
 - Head unit: a full-panel window bound to `NBT_SURFACE`, through libKD if it
   loads, else QNX Screen.
-- Original NBT (x86): no GL. `cpu_only()` is true and frames go through
+- NBT (x86): no GL. `cpu_only()` is true and frames go through
   `present_pixels(pixels, width, height, pitch, layout)` (XRGB8888 or RGB565),
   scaled by a whole factor and centred on black. The window is an NVIDIA
   KD/EGL one locked by the CPU (`nbt/app/video_kd.hpp`), on the WAL id that
@@ -594,7 +594,7 @@ Modules and guests cannot start programs: there these report `ENOSYS`.
 For applications that draw a software frame (an emulator) or want the same
 controls over their own renderer. Independent of libretro. Menus, notices
 and the frame rate come from the UI kit ([ui.md](ui.md)) over the
-application's picture (`WindowConfig::over_picture`). On the original NBT
+application's picture (`WindowConfig::over_picture`). On the NBT
 (`cpu_only()`) the frame stays with the CPU: `FrameVideo::init()` (there; on
 the desktop `init_cpu()`) keeps a copy of each upload, `cpu_frame()` gives
 it, and `ui::Window::present_over()` shows it, placed by `FrameVideo::place()`,
@@ -606,7 +606,7 @@ with the page over it.
 | `audio_queue.hpp` | `AudioQueue`: frames from the loop to `AudioPcm`'s thread, resampled to the device's rate, the ratio nudged (at most 0.5%) to hold its target fill: 32 ms, a quarter more each time the loop's frames came late three times, 64 ms at most. `render_callback` is an `AudioRenderFn`. |
 | `pad_profiles.hpp` | `PadMapper`: the application's actions from a `PadProfile` per pad family (byte 3 of the gamepad state, bridge 1.5), a `ControllerProfile` (keys, knob detents as pulses, BACK tap, hold for the menu, long hold to quit) and a `KeyboardProfile`. An action is held while any source holds it; changes reach an `InputSink`. The profile follows the pad plugged in. A second player takes a `PadMapper` of its own, fed the second pad's states only. |
 | `hints.hpp` | Inputs and buttons named as printed: "Cross", "Create", "Push"... |
-| `overlay.hpp` | `Overlay` (older; the UI kit replaces it): boxes and 8x8 text over the window's frame, restoring the GL state it changes; a frame with nothing drawn makes no GL call. `set_restore(false)` for a caller that sets all its state itself (no state read: for a guest each read is a round trip). `begin_pixels()` instead of `begin()`: the same boxes and text blended into an XRGB8888 picture drawn by the CPU (the original NBT). |
+| `overlay.hpp` | `Overlay` (older; the UI kit replaces it): boxes and 8x8 text over the window's frame, restoring the GL state it changes; a frame with nothing drawn makes no GL call. `set_restore(false)` for a caller that sets all its state itself (no state read: for a guest each read is a round trip). `begin_pixels()` instead of `begin()`: the same boxes and text blended into an XRGB8888 picture drawn by the CPU (the NBT). |
 | `pixel_convert.hpp` | `rgb1555_to_565`: a row of 0RGB1555 to RGB565, with NEON on the head unit. |
 | `save_file.hpp` | Whole-file writes through a synced `.next` and a rename; bounded reads that do not follow links. |
 

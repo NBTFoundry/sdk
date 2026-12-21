@@ -18,14 +18,16 @@ switch (video.decode(au, size)) {
 }
 ```
 
-## Original NBT
+<a id="original-nbt"></a>
+
+## NBT
 
 A program that decodes video links `$(NBT_SDK_H264_QNX_LIBS)` (OpenH264) after
 the SDK libraries; building it needs NASM and the OpenH264 submodule. Apps
 without `VideoDecoder` need neither. Read
 `nbt::app::projection` in `nbt/app/projection.hpp` before selecting a mode.
 Its `wireless_direct` and `wireless_hotspot` name the wireless transports:
-the original NBT has no Wi-Fi Direct, and its access point is
+the NBT has no Wi-Fi Direct, and its access point is
 `kWirelessOptIn` (experimental: only the user's explicit choice, never a
 default). `wireless` stays for older callers: an automatic choice may go
 wireless.
@@ -64,7 +66,9 @@ a mock driver. The firmware ABI, colour order, throughput, and camera
 coexistence still require physical validation. A driver hang or process
 fault cannot be recovered by the in-process fallback.
 
-## How it works on Evo
+<a id="how-it-works-on-evo"></a>
+
+## How it works on NBT EVO
 
 - **The head unit's own pipeline.** An mm-renderer context of the program,
   built as iDrive's CarPlay builds its own (NBT Manager's

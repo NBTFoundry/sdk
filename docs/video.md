@@ -32,6 +32,23 @@ Both use the real decoder and replace the display. For the physical panel,
 `make video-probe-qnx QNX_CPU=x86` builds the audio/video test application.
 Include the OpenH264 license with programs that link this decoder.
 
+### Experimental offscreen NVIDIA decode
+
+Set `NBT_VIDEO_NVVA=1` in the process environment before opening VideoDecoder
+on a bench unit. Unset it for software playback. The SDK loads the firmware's
+`libnmsdk.so` on the display worker. It requests five offscreen surfaces,
+reads NV12 back and converts to XRGB on the CPU for the same KD window.
+Look for `NVVA first frame read back` and check the actual picture and colours.
+
+The initial subset is 800×480 progressive Baseline, picture order type 2,
+IDR and reference P slices with up to four sliding short-term references,
+no reordering or adaptive marking, and access units up to 256 KiB. Unsupported
+headers and reported driver errors switch the session to OpenH264. A lost
+reference requires a fresh IDR. The host test also exercises this route with
+a mock driver. The firmware ABI, colour order, throughput, and camera
+coexistence still require physical validation. A driver hang or process
+fault cannot be recovered by the in-process fallback.
+
 ## How it works on Evo
 
 - **The head unit's own pipeline.** An mm-renderer context of the program,

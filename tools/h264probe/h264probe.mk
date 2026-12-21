@@ -86,8 +86,8 @@ vm-h264: $(H264_PROBE_QNX)
 test-software-video: $(BUILD_DIR)/software-video-test
 	$<
 $(BUILD_DIR)/software-video-test: tests/software_video_test.cpp src/video_decoder.cpp src/video_software.hpp \
-		src/video_i420.hpp $(OBJ_DIR)/host/tests/video_clip.o $(call h264_objs,host) $(LIB_DIR)/libnbt-sdk-host.a
-	$(CXX) -std=c++11 -O2 -Wall -Wextra -Werror -DNBT_TEST_SOFTWARE_VIDEO $(INC) $(OH264_INC) \
+		src/video_i420.hpp src/video_nvva.hpp src/video_nvva_h264.hpp $(OBJ_DIR)/host/tests/video_clip.o $(call h264_objs,host) $(LIB_DIR)/libnbt-sdk-host.a
+	$(CXX) -std=c++11 -O2 -Wall -Wextra -Werror -DNBT_TEST_SOFTWARE_VIDEO -rdynamic -ldl $(INC) $(OH264_INC) \
 		$(filter %.cpp %.o %.a,$^) -lpthread -o $@
 
 ifeq ($(QNX_CPU),x86)

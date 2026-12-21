@@ -7,6 +7,7 @@
 #include "video_mdev.hpp"
 #include "nbt/app/video.hpp"
 #include "video_i420.hpp"
+#include "video_nvva.hpp"
 
 namespace nbt {
 namespace app {
@@ -30,10 +31,17 @@ class SoftwareVideo {
     return decoder_->Initialize(&params) == 0;
   }
 
-  bool start() { return window_.init(surface_, NULL); }
+  bool start() {
+    if (!window_.init(surface_, NULL)) return false;
+    gpu_.start(width_, height_);
+    return true;
+  }
   void interrupt() {}  // KD has its own deadline.
   void events() {}
-  void finish() { window_.shutdown(); }
+  void finish() {
+    gpu_.close();
+    window_.shutdown();
+  }
 
   int send(MdevCode code, const uint8_t* data, size_t size, unsigned) {
     if (code == kMdevReset || code == kMdevFormat) return 0;
@@ -43,6 +51,11 @@ class SoftwareVideo {
       size -= sizeof(uint64_t);
     }
     if (!size || size > INT_MAX) return EINVAL;
+    const auto result = gpu_.decode(data, size, pixels_);
+    if (result == nvva::Decoder::AwaitIdr && code == kMdevPacket) return EAGAIN;
+    if (result == nvva::Decoder::Frame)
+      return window_.present_pixels(pixels_, width_, height_, width_ * 4) ? 0 : EIO;
+    if (result == nvva::Decoder::Config && code != kMdevConfig) return 0;
     uint8_t* planes[3] = {};
     SBufferInfo info = {};
     const int status = decoder_->DecodeFrameNoDelay(data, static_cast<int>(size), planes, &info);
@@ -68,6 +81,7 @@ class SoftwareVideo {
 
  private:
   VideoEgl window_;
+  nvva::Decoder gpu_;
   ISVCDecoder* decoder_;
   uint32_t* pixels_;
   int surface_, width_, height_;

@@ -160,6 +160,31 @@ void test_deep_window_with_alpha() {
   CHECK(fake_live() == 0);
 }
 
+/* 16-bit pictures into a 32-bit X, R, G, B bitmap (the desktop's test
+ * window, a deep desktop): each component as the generic conversion has it,
+ * alpha opaque where the bitmap has one. */
+void test_rgb565_into_xrgb() {
+  for (int deep = 0; deep < 2; ++deep) {
+    uint32_t out[3 * 2 * 2];
+    memset(out, 0x55, sizeof(out));
+    kd::Bitmap b;
+    memset(&b, 0, sizeof(b));
+    b.pixels = reinterpret_cast<unsigned char*>(out);
+    b.pitch = 3 * 2 * 4;
+    b.bytes = 4;
+    b.offset[0] = 16, b.offset[1] = 8, b.offset[2] = 0, b.offset[3] = 24;
+    b.bits[0] = b.bits[1] = b.bits[2] = 8;
+    b.bits[3] = deep ? 8 : 0;
+    const uint16_t in[3] = {0xf800, 0x07e0, 0x8410};  // red, green, grey (16, 32, 16)
+    kd::blit(b, 6, 2, in, kd::kRgb565, 3, 1, sizeof(in), 2, 0, 0);
+    const uint32_t a = deep ? 0xff000000u : 0;
+    const uint32_t grey = a | (16u * 255u / 31u) << 16 | (32u * 255u / 63u) << 8 | 16u * 255u / 31u;
+    CHECK(out[0] == (a | 0xff0000u) && out[1] == (a | 0xff0000u) && out[2] == (a | 0x00ff00u));
+    CHECK(out[4] == grey && out[5] == grey && out[6 + 5] == grey && out[6] == (a | 0xff0000u));
+    CHECK(kd::pack(b, 131, 129, 131) == (a | 131u << 16 | 129u << 8 | 131u));
+  }
+}
+
 void test_swap_wants_a_context() {
   setenv("NBT_FAKE_KD_SWAP_NEEDS_CURRENT", "1", 1);
   KdWindow window;
@@ -266,6 +291,7 @@ int main(int argc, char** argv) {
   test_refusals();
   test_rgb565_window();
   test_deep_window_with_alpha();
+  test_rgb565_into_xrgb();
   test_swap_wants_a_context();
   test_deadline();
   printf("kd: %d checks, %d failed\n", checks, failures);

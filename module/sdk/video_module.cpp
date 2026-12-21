@@ -28,7 +28,12 @@ VideoEgl::VideoEgl()
       surf_(EGL_NO_SURFACE),
       ctx_(EGL_NO_CONTEXT),
       kd_(NULL),
-      deadline_(NULL) {
+      deadline_(NULL)
+#if NBT_VIDEO_CPU_FRAMES
+      ,
+      host_cpu_(NULL)
+#endif
+{
   memset(&native_, 0, sizeof(native_));
 }
 

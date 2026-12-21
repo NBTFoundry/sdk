@@ -2,6 +2,7 @@
 #include <GLES2/gl2.h>
 #include <new>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "nbt/app/log.hpp"
@@ -81,7 +82,12 @@ VideoEgl::VideoEgl()
       surf_(EGL_NO_SURFACE),
       ctx_(EGL_NO_CONTEXT),
       kd_(NULL),
-      deadline_(NULL) {
+      deadline_(NULL)
+#if NBT_VIDEO_CPU_FRAMES
+      ,
+      host_cpu_(NULL)
+#endif
+{
   memset(&native_, 0, sizeof(native_));
 }
 
@@ -90,6 +96,114 @@ VideoEgl::~VideoEgl() {
 }
 
 #ifndef __QNXNTO__
+/* NBT_VIDEO_CPU: the desktop's window as the original NBT's, shown by
+ * present_pixels() alone (its pixels scaled as the KD window scales them,
+ * then put on the X11 window). */
+struct VideoEgl::HostCpu {
+  unsigned char* pixels; /* the window's, XRGB8888 */
+  XImage* image;         /* over them */
+  GC gc;
+  unsigned frames;
+  bool log;
+};
+
+namespace {
+
+/* NBT_VIDEO_CPU: unset, empty or "0": off; "WxH": on, that window size; else on. */
+bool host_cpu_wanted(int* width, int* height) {
+  const char* e = getenv("NBT_VIDEO_CPU");
+  if (!e || !e[0] || !strcmp(e, "0")) return false;
+  int w = 0, h = 0;
+  if (sscanf(e, "%dx%d", &w, &h) == 2 && w > 0 && h > 0 && w <= 4096 && h <= 4096) {
+    *width = w;
+    *height = h;
+  }
+  return true;
+}
+
+/* The sum of nbt-runner's fake video (runner/fake_gl.c): every byte of each
+ * row's pixels. */
+uint32_t pixel_sum(const void* pixels, int width, int height, size_t pitch, int bpp) {
+  uint32_t sum = 0;
+  for (int y = 0; y < height; ++y) {
+    const unsigned char* row = static_cast<const unsigned char*>(pixels) + static_cast<size_t>(y) * pitch;
+    for (int i = 0; i < width * bpp; ++i) sum = sum * 31 + row[i];
+  }
+  return sum;
+}
+
+}  // namespace
+
+bool VideoEgl::open_host_cpu() {
+  Display* xdpy = static_cast<Display*>(native_.x_display);
+  HostCpu* c = new (std::nothrow) HostCpu();
+  if (!c) return false;
+  memset(c, 0, sizeof(*c));
+  host_cpu_ = c;
+  c->pixels = static_cast<unsigned char*>(
+      calloc(static_cast<size_t>(win_w_) * 4, static_cast<size_t>(win_h_)));
+  const int screen = DefaultScreen(xdpy);
+  if (c->pixels) {
+    c->image = XCreateImage(xdpy, DefaultVisual(xdpy, screen),
+                            static_cast<unsigned>(DefaultDepth(xdpy, screen)), ZPixmap, 0,
+                            reinterpret_cast<char*>(c->pixels), static_cast<unsigned>(win_w_),
+                            static_cast<unsigned>(win_h_), 32, win_w_ * 4);
+  }
+  if (!c->image || c->image->bits_per_pixel != 32) {
+    log_info("video: no 32-bit image for the CPU's frames");
+    return false;
+  }
+  c->gc = XCreateGC(xdpy, static_cast<Window>(native_.x_window), 0, NULL);
+  const char* log = getenv("NBT_VIDEO_CPU_LOG");
+  c->log = log && !strcmp(log, "1");
+  log_info("video: desktop window %dx%d shown by the CPU (NBT_VIDEO_CPU)", win_w_, win_h_);
+  return true;
+}
+
+void VideoEgl::close_host_cpu() {
+  HostCpu* c = host_cpu_;
+  if (!c) return;
+  Display* xdpy = static_cast<Display*>(native_.x_display);
+  if (c->gc && xdpy) XFreeGC(xdpy, c->gc);
+  if (c->image) {
+    c->image->data = NULL; /* freed below, not by Xlib */
+    XDestroyImage(c->image);
+  }
+  free(c->pixels);
+  delete c;
+  host_cpu_ = NULL;
+}
+
+bool VideoEgl::present_host_cpu(const void* pixels, int width, int height, size_t pitch,
+                                PixelLayout layout) {
+  HostCpu* c = host_cpu_;
+  const int bpp = layout == kPixelsRgb565 ? 2 : 4;
+  if (!ready_ || !c || !pixels || width <= 0 || height <= 0 || width > win_w_ || height > win_h_ ||
+      pitch < static_cast<size_t>(width) * static_cast<size_t>(bpp)) {
+    return false;
+  }
+  const int scale = win_w_ / width < win_h_ / height ? win_w_ / width : win_h_ / height;
+  kd::Bitmap bitmap;
+  memset(&bitmap, 0, sizeof(bitmap));
+  bitmap.pixels = c->pixels;
+  bitmap.pitch = win_w_ * 4;
+  bitmap.bytes = 4;
+  bitmap.offset[0] = 16, bitmap.offset[1] = 8, bitmap.offset[2] = 0;
+  bitmap.bits[0] = bitmap.bits[1] = bitmap.bits[2] = 8;
+  kd::blit(bitmap, win_w_, win_h_, pixels, layout == kPixelsRgb565 ? kd::kRgb565 : kd::kXrgb8888,
+           width, height, pitch, scale, (win_w_ - width * scale) / 2, (win_h_ - height * scale) / 2);
+  Display* xdpy = static_cast<Display*>(native_.x_display);
+  XPutImage(xdpy, static_cast<Window>(native_.x_window), c->gc, c->image, 0, 0, 0, 0,
+            static_cast<unsigned>(win_w_), static_cast<unsigned>(win_h_));
+  XFlush(xdpy);
+  ++c->frames;
+  if (c->log) {
+    log_info("video: cpu frame %u %dx%d sum %08x", c->frames, width, height,
+             static_cast<unsigned>(pixel_sum(pixels, width, height, pitch, bpp)));
+  }
+  return true;
+}
+
 bool VideoEgl::open_host_window(const VideoConfig& config) {
   win_w_ = config.host_width > 0 ? config.host_width : kDefaultHostWidth;
   win_h_ = config.host_height > 0 ? config.host_height : kDefaultHostHeight;
@@ -211,6 +325,9 @@ bool VideoEgl::open_kd(int surface_id) {
 #endif
 
 bool VideoEgl::cpu_only() const {
+#ifndef __QNXNTO__
+  if (host_cpu_) return true;
+#endif
   return kd_ != NULL;
 }
 
@@ -224,6 +341,8 @@ bool VideoEgl::present_pixels(const void* pixels, int width, int height, size_t 
     return true;
   }
   log_info("display: frame not shown: %s", why);
+#elif !defined(__QNXNTO__)
+  if (host_cpu_) return present_host_cpu(pixels, width, height, pitch, layout);
 #else
   (void)pixels, (void)width, (void)height, (void)pitch, (void)layout;
 #endif
@@ -254,6 +373,17 @@ bool VideoEgl::init(int surface_id, const VideoConfig* config) {
   }
 #else
   (void)surface_id;
+  VideoConfig sized = cfg;
+  if (host_cpu_wanted(&sized.host_width, &sized.host_height)) {
+    if (!open_host_window(sized) || !open_host_cpu()) {
+      shutdown();
+      return false;
+    }
+    ready_ = true;
+    static const uint32_t kBlack = 0; /* as on the original NBT */
+    (void)present_pixels(&kBlack, 1, 1, 4);
+    return true;
+  }
   if (!open_host_window(cfg) || !init_host_egl()) {
     shutdown();
     return false;
@@ -318,6 +448,7 @@ void VideoEgl::shutdown() {
     if (surf_ != EGL_NO_SURFACE) eglDestroySurface(dpy_, surf_);
     eglTerminate(dpy_);
   }
+  close_host_cpu();
   Display* xdpy = static_cast<Display*>(native_.x_display);
   if (xdpy) {
     if (native_.x_window) XDestroyWindow(xdpy, static_cast<Window>(native_.x_window));
@@ -352,6 +483,7 @@ bool VideoEgl::poll_event(HostEvent* out) {
       return true;
     }
     if (ev.type == ConfigureNotify) {
+      if (host_cpu_) continue; /* the CPU's window keeps its size */
       if (ev.xconfigure.width > 0 && ev.xconfigure.height > 0 &&
           (ev.xconfigure.width != win_w_ || ev.xconfigure.height != win_h_)) {
         win_w_ = ev.xconfigure.width;

@@ -2,7 +2,7 @@
 /* The original NBT's screen (HU_NBT, x86): NVIDIA OpenKODE and EGL, a window
  * that the compositor (WalServer) shows under a WAL id, drawn by the CPU
  * through EGL_KHR_lock_surface, since its GLES 2 compiles no shader
- * (docs/video.md, "The original NBT"). The second implementation behind the
+ * (docs/api.md, "Video"). The second implementation behind the
  * window seam: VideoEgl presents through it on x86 head unit builds
  * (present_pixels), NBT Manager's screen and its display probe use it
  * directly. The unit's libraries are opened at run time, never linked;

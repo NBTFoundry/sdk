@@ -9,6 +9,24 @@
 namespace nbt {
 namespace app {
 
+/* 1 where a window may be shown by VideoEgl::present_pixels() alone
+ * (cpu_only()): the original NBT (x86) and the desktop, whose NBT_VIDEO_CPU
+ * tests that path; 0 on NBT Evo (ARM), whose builds carry none of it. */
+#if defined(__arm__)
+#define NBT_VIDEO_CPU_FRAMES 0
+#else
+#define NBT_VIDEO_CPU_FRAMES 1
+#endif
+/* 0 where nothing is drawn with OpenGL ES at all: the original NBT's builds
+ * (x86 head unit), whose GLES 2 compiles no shader. What draws with GL there
+ * (frontend::FrameVideo, frontend::Overlay) takes its CPU path or declines
+ * without a GL call: a module's GL calls would stop it. */
+#if defined(__QNXNTO__) && defined(__X86__)
+#define NBT_VIDEO_GL 0
+#else
+#define NBT_VIDEO_GL 1
+#endif
+
 /* Host (desktop) window options; ignored on the head unit, where the window
  * covers the panel. */
 struct VideoConfig {
@@ -70,7 +88,13 @@ struct VideoNative {
  * otherwise. On a Linux host it opens an X11 window. On the original NBT (x86
  * head unit builds) its GLES 2 compiles no shader: the window there is a KD
  * window on the surface's WAL id (nbt/app/video_kd.hpp), without a GL
- * context, shown only by present_pixels(). */
+ * context, shown only by present_pixels().
+ *
+ * On the desktop, NBT_VIDEO_CPU=1 (or =WxH, the window's size in pixels) gives
+ * the original NBT's kind of window, for testing that path: no GL context,
+ * shown only by present_pixels(); with NBT_VIDEO_CPU_LOG=1 each frame's size
+ * and sum are logged ("video: cpu frame <n> <w>x<h> sum <hex>", the sum of
+ * nbt-runner's fake video, NBT_RUNNER_FAKE_GL, over the same pixels). */
 class VideoEgl {
  public:
   VideoEgl();
@@ -116,6 +140,10 @@ class VideoEgl {
   bool open_host_window(const VideoConfig& config);
   bool init_host_egl();
   bool open_kd(int surface_id);
+  bool open_host_cpu();
+  void close_host_cpu();
+  bool present_host_cpu(const void* pixels, int width, int height, size_t pitch,
+                        PixelLayout layout);
 
   bool ready_;
   int win_w_;
@@ -126,6 +154,10 @@ class VideoEgl {
   VideoNative native_;
   KdWindow* kd_;         /* the original NBT's window, else NULL */
   KdDeadline* deadline_; /* its calls' deadline */
+#if NBT_VIDEO_CPU_FRAMES
+  struct HostCpu;
+  HostCpu* host_cpu_; /* the desktop's window shown by present_pixels() alone, else NULL */
+#endif
 };
 
 }  // namespace app

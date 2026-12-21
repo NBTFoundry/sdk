@@ -95,6 +95,16 @@ void convert_row(const Bitmap& bitmap, const unsigned char* in, Source source, i
     }
     return;
   }
+  if (source == kRgb565 && is_xrgb(bitmap)) {  // components() inline
+    for (int x = 0; x < count; ++x) {
+      uint16_t p;
+      memcpy(&p, in + x * 2, 2);
+      const uint32_t v = alpha | ((p >> 11 & 31u) * 255u / 31u) << 16 |
+                         ((p >> 5 & 63u) * 255u / 63u) << 8 | (p & 31u) * 255u / 31u;
+      for (int k = 0; k < scale; ++k) memcpy(out + (x * scale + k) * 4, &v, 4);
+    }
+    return;
+  }
   if (source == kRgb565 && is_565(bitmap)) {
     if (scale == 1) {
       memcpy(out, in, static_cast<size_t>(count) * 2);

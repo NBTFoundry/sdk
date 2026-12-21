@@ -40,10 +40,17 @@ If the firmware library is missing or initialization fails, playback starts
 in software. The display worker loads `libnmsdk.so`, requests five offscreen surfaces,
 reads NV12 back and converts to XRGB on the CPU for the same KD window.
 Look for `NVVA first frame read back` and check the actual picture and colours.
+The CPU converts each 2×2 block directly from NV12, sharing its chroma terms.
+This avoids a 192,000-byte planar scratch buffer and a separate chroma pass.
+The driver still transfers one full frame per picture. The first, every 300th
+and the final presentation report cumulative counts and mean time in decode
+(including readback and RGB conversion) and presentation. Peak total covers
+both stages for one frame and excludes queue time.
 
-The initial subset is 800×480 progressive Baseline, picture order type 2,
+The accelerated subset is 800×480 progressive 8-bit 4:2:0 Baseline, Main
+or High with default scaling, picture order type 0 or 2, CAVLC or CABAC,
 IDR and reference P slices with up to four sliding short-term references,
-no reordering or adaptive marking, and access units up to 256 KiB. Unsupported
+no weighted prediction, reordering or adaptive marking, and access units up to 256 KiB. Unsupported
 headers and reported driver errors switch the session to OpenH264. A lost
 reference requires a fresh IDR. The host test also exercises this route with
 a mock driver. The firmware ABI, colour order, throughput, and camera

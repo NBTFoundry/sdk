@@ -66,6 +66,11 @@ class Bits {
     }
     return value;
   }
+  // PPS extensions precede the stop bit and its zero padding.
+  bool more() const {
+    if (!remaining) return left != 1 || *p != 0x80;
+    return left || (byte & ((1u << remaining) - 1)) != (1u << (remaining - 1));
+  }
   unsigned ue() {
     unsigned n = 0;
     while (!read()) {
@@ -82,11 +87,11 @@ class Bits {
   }
 };
 
-// Progressive baseline with sliding short-term references and no display reorder.
+// Progressive 8-bit 4:2:0 with sliding short-term references and no display reorder.
 class Headers {
   bool sps = false, pps = false;
   unsigned sid = 0, pid = 0;
-  int32_t next_order = 0;
+  unsigned profile = 0;
 
  public:
   Picture pic = {};
@@ -94,13 +99,22 @@ class Headers {
     sps = pps = false;
     memset(&pic, 0, sizeof(pic));
     memset(pic.scaling, 16, sizeof(pic.scaling));
-    if (b.read(8) != 66) return false;
+    profile = b.read(8);
+    if (profile != 66 && profile != 77 && profile != 100) return false;
     b.read(16);
     sid = b.ue();
+    // High profile with default scaling, no transform bypass.
+    if (profile == 100 && (b.ue() != 1 || b.ue() || b.ue() || b.read(2))) return false;
     unsigned bits = b.ue();
-    if (sid > 31 || bits > 12 || b.ue() != 2) return false;
+    unsigned poc = b.ue();
+    if (sid > 31 || bits > 12 || (poc != 0 && poc != 2)) return false;
+    if (!poc) {
+      unsigned count = b.ue();
+      if (count > 12) return false;
+      pic.poc_bits_minus4 = count;
+    }
     pic.frame_bits_minus4 = bits;
-    pic.poc_type = 2;
+    pic.poc_type = poc;
     unsigned refs = b.ue();
     if (!refs || refs > 4 || b.read() || b.ue() * 16 + 16 != w || b.ue() * 16 + 16 != h ||
         !b.read())
@@ -115,7 +129,9 @@ class Headers {
   bool parameters(Bits& b) {
     pps = false;
     pid = b.ue();
-    if (!sps || pid > 255 || b.ue() != sid || b.read() || b.read() || b.ue()) return false;
+    if (!sps || pid > 255 || b.ue() != sid) return false;
+    pic.entropy = b.read();
+    if ((profile == 66 && pic.entropy) || b.read() || b.ue()) return false;
     unsigned l0 = b.ue(), l1 = b.ue();
     if (l0 >= pic.refs || l1 > 31 || b.read(3)) return false;
     pic.l0 = l0;
@@ -128,7 +144,17 @@ class Headers {
     pic.chroma = pic.chroma2 = chroma;
     pic.deblock = b.read();
     pic.constrained = b.read();
-    if (b.read() || !b.read()) return false;  // redundant pictures or PPS extension
+    if (b.read()) return false;
+    pic.transform = 0;
+    if (b.more()) {
+      if (profile != 100) return false;
+      pic.transform = b.read();
+      if (b.read()) return false;
+      int second = b.se();
+      if (second < -12 || second > 12) return false;
+      pic.chroma2 = second;
+    }
+    if (!b.read()) return false;
     pps = b.ok;
     return pps;
   }
@@ -159,8 +185,22 @@ class Headers {
       if (kind > 9 || kind % 5 != (key ? 2u : 0u) || b.ue() != pid) return false;
       unsigned bits = pic.frame_bits_minus4 + 4;
       unsigned frame = b.read(bits);
+      if (key && (frame || b.ue() > 65535)) return false;
+      // Track POC MSB wrap from the last short-term reference. Reject
+      // backwards presentation and missing references before submission.
+      int64_t previous = key ? 0 : pic.dpb[0].order[0];
+      int64_t order = key ? 0 : previous + 2;
+      if (!pic.poc_type) {
+        unsigned count = pic.poc_bits_minus4 + 4;
+        int range = 1 << count;
+        int lsb = b.read(count);
+        int delta = lsb - static_cast<int>(previous % range);
+        if (delta <= -range / 2) delta += range;
+        if (delta > range / 2) delta -= range;
+        order = key ? lsb : previous + delta;
+      }
+      if ((!key && order <= previous) || order > INT32_MAX) return false;
       if (key) {
-        if (frame || b.ue() > 65535) return false;
         b.read();
         if (b.read()) return false;  // long term
       } else {
@@ -169,6 +209,7 @@ class Headers {
         unsigned active = b.read() ? b.ue() : pic.l0;
         if (active >= pic.refs || !pic.dpb[active].surface || b.read() || b.read()) return false;
       }
+      if (!key && pic.entropy && b.ue() > 2) return false;
       int qp = 26 + pic.qp + b.se();
       if (qp < 0 || qp > 51) return false;
       if (pic.deblock) {
@@ -185,17 +226,14 @@ class Headers {
       if (pic.slices == 1) {
         if (first) return false;
         idr = key;
-        if (key) {
-          memset(pic.dpb, 0, sizeof(pic.dpb));
-          next_order = 0;
-        }
-        if (next_order > INT32_MAX - 2) return false;
-        pic.order[0] = pic.order[1] = next_order;
+        if (key) memset(pic.dpb, 0, sizeof(pic.dpb));
+
+        pic.order[0] = pic.order[1] = static_cast<int32_t>(order);
         pic.reference = 1;
         pic.frame = frame;
         out.data = n.data - 3;
         out.size = static_cast<uint32_t>(data + size - out.data);
-      } else if (first <= last || key != idr || frame != pic.frame)
+      } else if (first <= last || key != idr || frame != pic.frame || order != pic.order[0])
         return false;
       last = first;
     }
@@ -203,8 +241,7 @@ class Headers {
   }
   void remember(void* surface) {
     for (int i = pic.refs - 1; i > 0; --i) pic.dpb[i] = pic.dpb[i - 1];
-    pic.dpb[0] = {surface, 0, 1, 2, {next_order, next_order}, pic.frame};
-    next_order += 2;
+    pic.dpb[0] = {surface, 0, 1, 2, {pic.order[0], pic.order[1]}, pic.frame};
   }
 };
 }  // namespace nvva

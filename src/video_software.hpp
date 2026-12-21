@@ -2,6 +2,7 @@
 #pragma once
 #include <errno.h>
 #include <limits.h>
+#include <time.h>
 #include <new>
 #include "nbt/app/video_decoder.hpp"
 #include "video_mdev.hpp"
@@ -39,6 +40,7 @@ class SoftwareVideo {
   void interrupt() {}  // KD has its own deadline.
   void events() {}
   void finish() {
+    if (frames_) report();
     gpu_.close();
     window_.shutdown();
   }
@@ -51,10 +53,10 @@ class SoftwareVideo {
       size -= sizeof(uint64_t);
     }
     if (!size || size > INT_MAX) return EINVAL;
+    const uint64_t begin = micros();
     const auto result = gpu_.decode(data, size, pixels_);
     if (result == nvva::Decoder::AwaitIdr && code == kMdevPacket) return EAGAIN;
-    if (result == nvva::Decoder::Frame)
-      return window_.present_pixels(pixels_, width_, height_, width_ * 4) ? 0 : EIO;
+    if (result == nvva::Decoder::Frame) return present(begin, true);
     if (result == nvva::Decoder::Config && code != kMdevConfig) return 0;
     uint8_t* planes[3] = {};
     SBufferInfo info = {};
@@ -66,7 +68,7 @@ class SoftwareVideo {
         !planes[2])
       return EINVAL;
     to_xrgb(info, planes, pixels_);
-    return window_.present_pixels(pixels_, width_, height_, width_ * 4) ? 0 : EIO;
+    return present(begin, false);
   }
 
   void close() {
@@ -80,6 +82,37 @@ class SoftwareVideo {
   }
 
  private:
+  unsigned frames_ = 0, gpu_frames_ = 0;
+  uint64_t decode_us_ = 0, present_us_ = 0, peak_us_ = 0;
+  static uint64_t micros() {
+    struct timespec ts = {};
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return static_cast<uint64_t>(ts.tv_sec) * 1000000 + ts.tv_nsec / 1000;
+  }
+  void report() const {
+    log_info(
+        "video: presented=%u NVVA=%u OpenH264=%u mean decode+RGB=%llu us display=%llu us peak "
+        "total=%llu us",
+        frames_, gpu_frames_, frames_ - gpu_frames_,
+        static_cast<unsigned long long>(decode_us_ / frames_),
+        static_cast<unsigned long long>(present_us_ / frames_),
+        static_cast<unsigned long long>(peak_us_));
+  }
+  int present(uint64_t begin, bool gpu) {
+    const uint64_t ready = micros();
+    if (!window_.present_pixels(pixels_, width_, height_, width_ * 4)) {
+      log_info("video: private window presentation failed");
+      return EIO;
+    }
+    const uint64_t end = micros();
+    ++frames_;
+    if (gpu) ++gpu_frames_;
+    decode_us_ += ready - begin;
+    present_us_ += end - ready;
+    if (end - begin > peak_us_) peak_us_ = end - begin;
+    if (frames_ == 1 || frames_ % 300 == 0) report();
+    return 0;
+  }
   VideoEgl window_;
   nvva::Decoder gpu_;
   ISVCDecoder* decoder_;

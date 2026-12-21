@@ -41,7 +41,7 @@ class Decoder {
         !bind(render, "NVVADecoderRender") || !bind(readback, "NVVAVideoSurfaceGetBits") ||
         !bind(destroy, "NVVADeviceObjectDestroy") || !bind(release, "NVVADeviceDestroy"))
       return false;
-    yuv = new (std::nothrow) uint8_t[w * h * 2];
+    yuv = new (std::nothrow) uint8_t[w * h * 3 / 2];
     if (!yuv || !(device = create(0)) || !(decoder = make_decoder(device, 1, w, h, 4)))
       return false;
     for (auto& surface : surfaces)
@@ -79,34 +79,27 @@ class Decoder {
   Result decode(const uint8_t* data, size_t size, uint32_t* pixels) {
     if (!decoder) return Software;
     Buffer buffer = {};
+    const char* reason = size > 256 * 1024 ? "access unit too large" : "unsupported H.264 headers";
     if (size <= 256 * 1024 && headers.parse(data, size, w, h, buffer)) {
       if (!headers.pic.slices) return Config;
       void* target = surfaces[index];
-      // Format zero reads NV12. Deinterleave into planar scratch before conversion.
+      // Format zero reads NV12. Convert directly without a planar copy.
       uint8_t* dst[] = {yuv, yuv + w * h};
       unsigned pitch[] = {w, w};
-      if (render(decoder, target, &headers.pic, 1, &buffer) && readback(target, 0, dst, pitch)) {
+      if (!render(decoder, target, &headers.pic, 1, &buffer))
+        reason = "render failed";
+      else if (!readback(target, 0, dst, pitch))
+        reason = "readback failed";
+      else {
         if (!decoded) log_info("video: NVVA first frame read back");
         decoded = true;
         headers.remember(target);
         index = (index + 1) % 5;
-        uint8_t* u = yuv + w * h * 3 / 2;
-        uint8_t* planes[] = {yuv, u, u + w * h / 4};
-        for (unsigned i = 0; i < w * h / 4; ++i) {
-          planes[1][i] = dst[1][2 * i];
-          planes[2][i] = dst[1][2 * i + 1];
-        }
-        SBufferInfo info = {};
-        auto& image = info.UsrData.sSystemBuffer;
-        image.iWidth = w;
-        image.iHeight = h;
-        image.iStride[0] = w;
-        image.iStride[1] = w / 2;
-        to_xrgb(info, planes, pixels);
+        nv12_to_xrgb(dst[0], dst[1], pixels, w, h);
         return Frame;
       }
     }
-    log_info("video: NVVA unsupported stream or decode failure, switching to OpenH264");
+    log_info("video: NVVA %s, switching to OpenH264", reason);
     close();
     return decoded && !h264_classify(data, size).idr ? AwaitIdr : Software;
   }

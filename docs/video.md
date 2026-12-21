@@ -22,6 +22,11 @@ switch (video.decode(au, size)) {
 
 Build with NASM installed and the OpenH264 submodule initialized. Read
 `nbt::app::projection` in `nbt/app/projection.hpp` before selecting a mode.
+Its `wireless_direct` and `wireless_hotspot` name the wireless transports:
+the original NBT has no Wi-Fi Direct, and its access point is
+`kWirelessOptIn` (experimental: only the user's explicit choice, never a
+default). `wireless` stays for older callers: an automatic choice may go
+wireless.
 The software decoder accepts up to 800×480 at 30 fps. It presents centred
 frames on a private KD window. Window groups and cropping require Screen.
 Use the surface granted by Manager. A picture-only panel has zero overlay

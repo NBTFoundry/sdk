@@ -1,8 +1,8 @@
 <!-- SPDX-License-Identifier: MPL-2.0 -->
 # Video decoding
 
-`nbt/app/video_decoder.hpp`: H.264 to the panel through the head unit's video
-accelerator, for live sources (a phone's projection, a camera) and files.
+`nbt/app/video_decoder.hpp`: H.264 to the panel through the SDK video
+backend, for live sources (a phone's projection, a camera) and files.
 
 ```cpp
 nbt::app::VideoDecoder video;
@@ -18,7 +18,51 @@ switch (video.decode(au, size)) {
 }
 ```
 
-## How it works
+## Original NBT
+
+Build with NASM installed and the OpenH264 submodule initialized. Read
+`nbt::app::projection` in `nbt/app/projection.hpp` before selecting a mode.
+Its `wireless_direct` and `wireless_hotspot` name the wireless transports:
+the original NBT has no Wi-Fi Direct, and its access point is
+`kWirelessOptIn` (experimental: only the user's explicit choice, never a
+default). `wireless` stays for older callers: an automatic choice may go
+wireless.
+The software decoder accepts up to 800×480 at 30 fps. It presents centred
+frames on a private KD window. Window groups and cropping require Screen.
+Use the surface granted by Manager. A picture-only panel has zero overlay
+and bar ids. Manager owns camera preemption and visibility.
+
+Run `make test-software-video` or `make vm-software-video QNX_CPU=x86`.
+Both use the real decoder and replace the display. For the physical panel,
+`make video-probe-qnx QNX_CPU=x86` builds the audio/video test application.
+Include the OpenH264 license with programs that link this decoder.
+
+### Experimental offscreen NVIDIA decode
+
+VideoDecoder tries NVVA by default for 800×480 streams. Set
+`NBT_VIDEO_NVVA=0` before opening the decoder to force OpenH264.
+If the firmware library is missing or initialization fails, playback starts
+in software. The display worker loads `libnmsdk.so`, requests five offscreen surfaces,
+reads NV12 back and converts to XRGB on the CPU for the same KD window.
+Look for `NVVA first frame read back` and check the actual picture and colours.
+The CPU converts each 2×2 block directly from NV12, sharing its chroma terms.
+This avoids a 192,000-byte planar scratch buffer and a separate chroma pass.
+The driver still transfers one full frame per picture. The first, every 300th
+and the final presentation report cumulative counts and mean time in decode
+(including readback and RGB conversion) and presentation. Peak total covers
+both stages for one frame and excludes queue time.
+
+The accelerated subset is 800×480 progressive 8-bit 4:2:0 Baseline, Main
+or High with default scaling, picture order type 0 or 2, CAVLC or CABAC,
+IDR and reference P slices with up to four sliding short-term references,
+no weighted prediction, reordering or adaptive marking, and access units up to 256 KiB. Unsupported
+headers and reported driver errors switch the session to OpenH264. A lost
+reference requires a fresh IDR. The host test also exercises this route with
+a mock driver. The firmware ABI, colour order, throughput, and camera
+coexistence still require physical validation. A driver hang or process
+fault cannot be recovered by the in-process fallback.
+
+## How it works on Evo
 
 - **The head unit's own pipeline.** An mm-renderer context of the program,
   built as iDrive's CarPlay builds its own (NBT Manager's

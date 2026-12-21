@@ -4,6 +4,7 @@
 #include <sys/stat.h>
 
 #include "nbt/app/video_decoder.hpp"
+#include "nbt/app/projection.hpp"
 
 namespace nbt {
 namespace app {
@@ -31,6 +32,9 @@ int64_t video_free_memory() {
 bool video_fits(const VideoStream& stream) {
   if (stream.width <= 0 || stream.height <= 0 || stream.width > kVideoMaxWidth ||
       stream.height > kVideoMaxHeight)
+    return false;
+  if (stream.width > projection.max_width || stream.height > projection.max_height ||
+      stream.fps > projection.max_fps)
     return false;
   const int64_t free = video_free_memory();
   return free < 0 || static_cast<uint64_t>(free) >= video_memory_needed(stream);

@@ -78,6 +78,10 @@ NBT_SDK_HOST_LDLIBS := -lX11 -lEGL -lGLESv2 -lm -ldl -lpthread
 # compiled with $(NBT_QNX_CXX) $(NBT_QNX_CXXFLAGS) $(NBT_QNX_SDK_INC). kdMain must
 # be exported for libKD (see qnx/exports.list).
 NBT_SDK_QNX_LDLIBS = --dynamic-list=$(NBT_SDK_ROOT)/qnx/exports.list $(NBT_QNX_DISPLAY_LIBS) -lsocket -lm
+# "screen" where the unit's programs link libscreen (Evo), empty on the original NBT.
+NBT_SDK_SCREEN = $(if $(filter x86,$(QNX_CPU)),,screen)
+# Programs that present through VideoDecoder or have no graphics of their own.
+NBT_SDK_PROJECTION_LDLIBS = --dynamic-list=$(NBT_SDK_ROOT)/qnx/exports.list $(if $(NBT_SDK_SCREEN),-lscreen) -lsocket -lm
 
 NBT_SDK_MAKE = $(MAKE) --no-print-directory -C $(NBT_SDK_ROOT) BUILD_DIR=$(NBT_SDK_BUILD_DIR) \
 	QNX_ENV="$(QNX_ENV)" QNX_SCREEN_LIBDIR="$(QNX_SCREEN_LIBDIR)" NBT_TOOLCHAIN="$(NBT_TOOLCHAIN)" \

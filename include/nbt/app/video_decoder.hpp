@@ -2,15 +2,12 @@
 #ifndef NBT_APP_VIDEO_DECODER_HPP
 #define NBT_APP_VIDEO_DECODER_HPP
 
-/* H.264 to the panel through the head unit's hardware decoder (docs/video.md).
+/* H.264 access units to a Manager surface (docs/video.md).
  *
- * The application hands over access units as they arrive (a phone's stream,
- * a camera, a file); the head unit decodes them and shows the pictures in a
- * window on the LayerManager surface the application names, without a copy
- * of a picture through the application. On the head unit the pipeline is
- * mm-renderer's (its H.264 decoder on the video accelerator and its screen
- * writer), fed through a channel of the application's own: nothing is shared
- * with iDrive's CarPlay. On the desktop the stream is checked and, with
+ * Evo uses mm-renderer and a Screen window. Original NBT tries NVVA at
+ * 800x480 and falls back to OpenH264. Both use the same private KD window
+ * on original NBT. See projection.hpp for
+ * stream limits. On the desktop the stream is checked and, with
  * NBT_VIDEO_CAPTURE=<file>, written there as it would be decoded (tests).
  *
  * Live video: each picture is shown as soon as it is decoded. The decoder

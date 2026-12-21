@@ -134,7 +134,8 @@ int Lifecycle::init(int argc, char** argv) {
   if (hold_fd_ >= 0 && has_cap("panel") && panel) {
     int ids[3] = {0, 0, 0}, used = 0;
     if (sscanf(panel, "%d,%d,%d%n", &ids[0], &ids[1], &ids[2], &used) == 3 && !panel[used] &&
-        ids[0] > 0 && ids[1] > 0 && ids[2] > 0 && ids[0] <= 65535 && ids[1] <= 65535 &&
+        ids[0] > 0 && ((ids[1] > 0 && ids[2] > 0) || (!ids[1] && !ids[2])) &&
+        ids[0] <= 65535 && ids[1] <= 65535 &&
         ids[2] <= 65535) {
       memcpy(panel_, ids, sizeof(panel_));
     }

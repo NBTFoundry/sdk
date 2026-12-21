@@ -613,7 +613,14 @@ void test_bridge_16() {
     CHECK(lc.init(1, argv) == 0 && lc.panel_surfaces(&picture, &overlay, &bar) && picture == 1282 &&
           overlay == 1281 && bar == 1283);
   }
-  const char* const bad_panels[] = {"1282,1281", "1282,1281,1283,1", "0,1281,1283",
+  setenv("NBT_PANEL", "1282,0,0", 1);
+  {
+    Lifecycle lc;
+    int picture = 0, overlay = -1, bar = -1;
+    CHECK(lc.init(1, argv) == 0 && lc.panel_surfaces(&picture, &overlay, &bar) &&
+          picture == 1282 && overlay == 0 && bar == 0);
+  }
+  const char* const bad_panels[] = {"1282,0,1283", "1282,1281,0", "1282,1281", "1282,1281,1283,1", "0,1281,1283",
                                     "1282,1281,70000", "1282,1281,1283x"};
   for (unsigned i = 0; i < sizeof(bad_panels) / sizeof(bad_panels[0]); ++i) {
     setenv("NBT_PANEL", bad_panels[i], 1);

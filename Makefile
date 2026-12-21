@@ -454,10 +454,12 @@ $(SMOKE_QNX): $(OBJ_DIR)/qnx/tests/smoke_app.o $(QNX_LIBS) qnx/exports.list
 # video-probe: the video decoder in the car on a test pattern
 # (tests/video_probe_app.cpp); `make video-probe-qnx`, then packaged for a kit.
 VIDEO_PROBE_QNX := $(BUILD_DIR)/video-probe-qnx
-$(VIDEO_PROBE_QNX): private QNX_LDLIBS := $(if $(filter x86,$(QNX_CPU)),-lsocket -lm,$(QNX_LDLIBS))
+# Its own variable, not a target-specific one: `private` needs GNU Make 3.82, and the
+# QNX 6.5 environment puts its 3.81 first in PATH.
+VIDEO_PROBE_LDLIBS = $(if $(filter x86,$(QNX_CPU)),-lsocket -lm,$(QNX_LDLIBS))
 $(VIDEO_PROBE_QNX): $(OBJ_DIR)/qnx/tests/video_probe_app.o $(OBJ_DIR)/qnx/tests/video_clip.o \
 		$(QNX_LIBS) $(H264_QNX_LIBS) qnx/exports.list
-	$(call nbt_qnx_link,$@,$(filter %.o %.a,$^),$(QNX_LDLIBS))
+	$(call nbt_qnx_link,$@,$(filter %.o %.a,$^),$(VIDEO_PROBE_LDLIBS))
 $(OBJ_DIR)/qnx/tests/video_clip.o: tests/data/avsync-800x480.h264 tests/data/avsync-48k-mono.s16
 .PHONY: video-probe-qnx
 video-probe-qnx: $(VIDEO_PROBE_QNX)

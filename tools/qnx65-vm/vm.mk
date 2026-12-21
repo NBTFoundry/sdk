@@ -99,7 +99,7 @@ UI_DIGESTS := $(BUILD_DIR)/ui-pages.txt
 $(UI_DIGESTS): $(UI_APP)
 	NBT_LAUNCH=check NBT_DATA_DIR=$(BUILD_DIR) timeout 60 $(UI_APP) 2>&1 \
 		| sed -n 's/.*\(ui page .*\)/\1/p' > $@
-	@test "$$(wc -l < $@)" -eq 72 || { echo "ui-app: expected 72 pages"; exit 1; }
+	@test "$$(wc -l < $@)" -eq 96 || { echo "ui-app: expected 96 pages"; exit 1; }
 VM_UI_RUN = NBT_LAUNCH=check $(VM_ENV) nbt-runner --stop-after-ms 90000 --nbt-payload /proc/boot/ui-app.$(1)
 .PHONY: vm-ui
 vm-ui: $(NBT_RUNNER) $(BUILD_DIR)/ui-app.so $(BUILD_DIR)/ui-app.guest $(UI_DIGESTS)

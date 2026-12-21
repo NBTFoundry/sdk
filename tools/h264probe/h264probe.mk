@@ -92,7 +92,7 @@ $(BUILD_DIR)/software-video-test: tests/software_video_test.cpp src/video_decode
 
 ifeq ($(QNX_CPU),x86)
 $(BUILD_DIR)/software-video-test-qnx: $(OBJ_DIR)/qnx/tests/software_video_test.o \
-		$(OBJ_DIR)/qnx/tests/video_clip.o $(LIB_DIR)/libnbt-sdk-qnx.a
+		$(OBJ_DIR)/qnx/tests/video_clip.o $(LIB_DIR)/libnbt-sdk-qnx.a $(H264_QNX_LIBS)
 	$(call nbt_qnx_link,$@,$^,-lm)
 .PHONY: vm-software-video
 vm-software-video: $(BUILD_DIR)/software-video-test-qnx

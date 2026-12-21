@@ -47,10 +47,12 @@ def before(found, name):
     return seen
 
 
-def built(goals, build_dir):
-    """The files the SDK's make would build for goals into an empty build_dir."""
+def built(goals, build_dir, cpu):
+    """The files the SDK's make would build for goals into an empty build_dir,
+    for QNX_CPU cpu (NBT Evo's armle-v7 or the original NBT's x86)."""
     env = dict(os.environ, LC_ALL="C")
-    run = subprocess.run(["make", "-n", "-d", "-C", str(ROOT), "BUILD_DIR=" + build_dir, *goals],
+    run = subprocess.run(["make", "-n", "-d", "-C", str(ROOT), "BUILD_DIR=" + build_dir,
+                          "QNX_CPU=" + cpu, *goals],
                          capture_output=True, text=True, env=env)
     if run.returncode:
         raise RuntimeError(run.stdout[-2000:] + run.stderr[-2000:])
@@ -68,21 +70,25 @@ class SubmakeTest(unittest.TestCase):
         found = submakes()
         self.assertIn("nbt-sdk-host", found)
         self.assertIn("nbt-sdk-host", before(found, "check-static-init"))
-        with tempfile.TemporaryDirectory(prefix="nbt-submakes-") as temp:
-            try:
-                files = {name: built(goals, temp) for name, (goals, _) in found.items()}
-            except RuntimeError as error:
-                if "No NBT toolchain" in str(error):
-                    self.skipTest("no NBT toolchain: make toolchain")
-                raise
+        files = {}
+        for cpu in ("armle-v7", "x86"):
+            with tempfile.TemporaryDirectory(prefix="nbt-submakes-") as temp:
+                try:
+                    files[cpu] = {name: built(goals, temp, cpu) for name, (goals, _) in found.items()}
+                except RuntimeError as error:
+                    if "No NBT toolchain" in str(error):
+                        self.skipTest("no NBT toolchain: make toolchain")
+                    raise
+        # A sub-make may have nothing to build for one unit (OpenH264 is the
+        # original NBT's only), never for both.
         for name in found:
-            self.assertTrue(files[name], "make -n %s builds nothing" % name)
-        for a, b in itertools.combinations(sorted(found), 2):
-            if a in before(found, b) or b in before(found, a):
-                continue
-            common = sorted(files[a] & files[b])
-            self.assertFalse(common, "%s and %s both build %s" % (a, b, ", ".join(common[:5])))
-
+            self.assertTrue(files["armle-v7"][name] or files["x86"][name], "make -n %s builds nothing" % name)
+        for cpu, by_name in files.items():
+            for a, b in itertools.combinations(sorted(found), 2):
+                if a in before(found, b) or b in before(found, a):
+                    continue
+                common = sorted(by_name[a] & by_name[b])
+                self.assertFalse(common, "%s and %s both build %s (%s)" % (a, b, ", ".join(common[:5]), cpu))
 
 if __name__ == "__main__":
     unittest.main()

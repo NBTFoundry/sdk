@@ -98,13 +98,23 @@ nbt-sdk-asan:
 	+@$(NBT_SDK_MAKE) libs-asan
 nbt-sdk-qnx:
 	+@$(NBT_SDK_MAKE) libs-qnx
-nbt-sdk-qnx-sdp:
+# After the runner: on x86 both build the original NBT's display (src/video_kd*).
+nbt-sdk-qnx-sdp: | nbt-sdk-runner
 	+@$(NBT_SDK_MAKE) libs-qnx-sdp
+# OpenH264 for nbt::app::VideoDecoder on the original NBT (x86 assembly: needs
+# NASM). Only a program that decodes video links it, after the SDK libraries:
+#   $(call nbt_qnx_link,$@,$(OBJS) $(NBT_SDK_QNX_LIBS) $(NBT_SDK_H264_QNX_LIBS),...)
+# Empty on NBT Evo.
+NBT_SDK_H264_QNX_LIBS = $(if $(filter x86,$(QNX_CPU)),$(NBT_SDK_LIB_DIR)/libnbt-h264-qnx.a)
+.PHONY: nbt-sdk-h264-qnx
+nbt-sdk-h264-qnx: | nbt-sdk-qnx
+	+@$(NBT_SDK_MAKE) libs-h264-qnx
 
 $(sort $(NBT_SDK_FRONT_HOST_LIBS) $(NBT_SDK_TEXT_HOST_LIBS) $(NBT_SDK_TLS_HOST_LIBS)): nbt-sdk-host ;
 $(sort $(NBT_SDK_FRONT_ASAN_LIBS) $(NBT_SDK_TEXT_ASAN_LIBS) $(NBT_SDK_TLS_ASAN_LIBS)): nbt-sdk-asan ;
 $(sort $(NBT_SDK_FRONT_QNX_LIBS) $(NBT_SDK_TEXT_QNX_LIBS) $(NBT_SDK_TLS_QNX_LIBS)): nbt-sdk-qnx ;
 $(NBT_SDK_UI_SDP_LIBS): nbt-sdk-qnx-sdp ;
+$(NBT_SDK_LIB_DIR)/libnbt-h264-qnx.a: nbt-sdk-h264-qnx ;
 # An application's check-static-init runs the SDK's ($(NBT_SDK_MAKE)
 # check-static-init), which checks the host libraries' objects: they are built
 # first, by nbt-sdk-host, never by both sub-makes at once.

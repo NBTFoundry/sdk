@@ -152,6 +152,11 @@ ui_libs = $(LIB_DIR)/libnbt-ui-$(1).a $(LIB_DIR)/libnbt-ui-text-$(1).a $(LIB_DIR
 HOST_LIBS := $(call libs,host)
 ASAN_LIBS := $(call libs,asan)
 QNX_LIBS := $(call libs,qnx)
+# OpenH264 for VideoDecoder on the original NBT, in its own library: its x86
+# assembly needs NASM, so only a program that decodes video links it, after
+# libnbt-sdk-qnx.a (nbt-sdk.mk's NBT_SDK_H264_QNX_LIBS; tools/h264probe/h264probe.mk).
+# Nothing on Evo.
+H264_QNX_LIBS := $(if $(filter x86,$(QNX_CPU)),$(LIB_DIR)/libnbt-h264-qnx.a)
 
 UNIT_TEST := $(BUILD_DIR)/sdk-unit-test
 # The original NBT's display on a faked NVIDIA stack (tests/kd_test.cpp, tests/fake_kd.c).
@@ -451,14 +456,14 @@ $(SMOKE_QNX): $(OBJ_DIR)/qnx/tests/smoke_app.o $(QNX_LIBS) qnx/exports.list
 VIDEO_PROBE_QNX := $(BUILD_DIR)/video-probe-qnx
 $(VIDEO_PROBE_QNX): private QNX_LDLIBS := $(if $(filter x86,$(QNX_CPU)),-lsocket -lm,$(QNX_LDLIBS))
 $(VIDEO_PROBE_QNX): $(OBJ_DIR)/qnx/tests/video_probe_app.o $(OBJ_DIR)/qnx/tests/video_clip.o \
-		$(QNX_LIBS) qnx/exports.list
+		$(QNX_LIBS) $(H264_QNX_LIBS) qnx/exports.list
 	$(call nbt_qnx_link,$@,$(filter %.o %.a,$^),$(QNX_LDLIBS))
 $(OBJ_DIR)/qnx/tests/video_clip.o: tests/data/avsync-800x480.h264 tests/data/avsync-48k-mono.s16
 .PHONY: video-probe-qnx
 video-probe-qnx: $(VIDEO_PROBE_QNX)
 	$(call qnx_import_check,$(VIDEO_PROBE_QNX))
 
-qnx: libs-qnx $(SMOKE_QNX) $(ASOUND_SO)
+qnx: libs-qnx libs-h264-qnx $(SMOKE_QNX) $(ASOUND_SO)
 
 # The car runs QNX 6.5.0 SP1: imports must exist there, not just in the 6.6 SDP.
 QNX65_SP1_SYSROOT ?= $(HOME)/src/tools/qnx-6.5sp1-tools/sdk/target/qnx6
@@ -499,9 +504,14 @@ include module/module.mk
 include guest/guest.mk
 include runner/runner.mk
 include tools/h264probe/h264probe.mk
+.PHONY: libs-h264-qnx
+libs-h264-qnx: $(H264_QNX_LIBS)
 ifeq ($(QNX_CPU),x86)
 $(OBJ_DIR)/qnx/src/video_decoder.o: INC += $(OH264_INC)
-$(LIB_DIR)/libnbt-sdk-qnx.a: $(call h264_objs,qnx)
+$(LIB_DIR)/libnbt-h264-qnx.a: $(call h264_objs,qnx)
+	@mkdir -p $(dir $@)
+	rm -f $@
+	$(NBT_MOD_AR) rcs $@ $^
 endif
 include tools/qnx65-vm/vm.mk
 include tests/loopback.mk

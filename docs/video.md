@@ -20,7 +20,9 @@ switch (video.decode(au, size)) {
 
 ## Original NBT
 
-Build with NASM installed and the OpenH264 submodule initialized. Read
+A program that decodes video links `$(NBT_SDK_H264_QNX_LIBS)` (OpenH264) after
+the SDK libraries; building it needs NASM and the OpenH264 submodule. Apps
+without `VideoDecoder` need neither. Read
 `nbt::app::projection` in `nbt/app/projection.hpp` before selecting a mode.
 Its `wireless_direct` and `wireless_hotspot` name the wireless transports:
 the original NBT has no Wi-Fi Direct, and its access point is

@@ -2,7 +2,8 @@
 /* What the libretro host shows, on the SDK's UI kit (docs/ui.md) in NBT
  * Manager's look and language: the game list, the pause menu over the game
  * (dimmed), the loading screen, and over a running game its notices and
- * frame rate (only those parts are drawn over it). */
+ * frame rate (only those parts are drawn over it). On the original NBT the
+ * CPU puts them together (ui::Window::present_over). */
 #include <stdio.h>
 #include <string.h>
 
@@ -80,6 +81,31 @@ const char* fps_badge(Host& h) {
   return h.fps_text;
 }
 
+/* The game's last frame with `page` over it, shown. On a window shown by
+ * the CPU (the original NBT) the frame is placed as FrameVideo would draw it
+ * and the window puts them together. */
+void show_frame(Host& h, ui::Page& page, uint64_t now) {
+  app::VideoEgl& video = h.window.video();
+#if NBT_VIDEO_CPU_FRAMES
+  if (video.cpu_only()) {
+    ui::Picture p = ui::picture(NULL, 0, 0, 0);
+    int w = 0, height = 0;
+    if (h.frame.cpu_frame(&p.pixels, &w, &height, &p.pitch, &p.layout)) {
+      p.width = w;
+      p.height = height;
+      frontend::FrameVideo::place(h.window.width(), h.window.height(), w, height, h.frame_options,
+                                  &p.x, &p.y, &p.w, &p.h);
+      p.rotation = h.frame_options.rotation;
+    }
+    h.window.present_over(p, page, now);
+    return;
+  }
+#endif
+  h.frame.draw(video.window_width(), video.window_height(), h.frame_options);
+  h.window.draw_over(page, now);
+  video.swap();
+}
+
 }  // namespace
 
 size_t GameItems::count() const {
@@ -132,10 +158,7 @@ void fill_page(Host& h, uint64_t now) {
 
 void present(Host& h, uint64_t now) {
   fill_page(h, now);
-  app::VideoEgl& video = h.window.video();
-  h.frame.draw(video.window_width(), video.window_height(), h.frame_options);
-  h.window.draw_over(h.page, now);
-  video.swap();
+  show_frame(h, h.page, now);
   h.screen_dirty = false;
   h.drawn_ms = now;
   const unsigned due = h.window.renderer().due_ms(now);
@@ -149,10 +172,7 @@ void draw_loading(Host& h, uint64_t now) {
   ui::textf(h.lines[0], sizeof(h.lines[0]), kit(ui::kit::K_LOADING_NAME), h.title);
   p.add_line(h.lines[0]);
   if (h.load_fraction >= 0.0f) p.progress = static_cast<int>(h.load_fraction * 100.0f + 0.5f);
-  app::VideoEgl& video = h.window.video();
-  h.frame.draw(video.window_width(), video.window_height(), h.frame_options);
-  h.window.draw_over(p, now);
-  video.swap();
+  show_frame(h, p, now);
   h.load_drawn_ms = now;
   ++h.load_draws;
   h.screen_dirty = true; /* whatever comes next draws over it */

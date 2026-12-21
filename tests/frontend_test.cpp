@@ -14,6 +14,7 @@
 #include "nbt/frontend/audio_queue.hpp"
 #include "nbt/frontend/frame_video.hpp"
 #include "nbt/frontend/hints.hpp"
+#include "nbt/frontend/overlay.hpp"
 #include "nbt/frontend/pixel_convert.hpp"
 #include "nbt/frontend/pad_profiles.hpp"
 #include "nbt/frontend/save_file.hpp"
@@ -506,6 +507,58 @@ void test_pixel_convert() {
   }
 }
 
+namespace {
+/* Without GL (the original NBT): the overlay blends into the application's
+ * pixels, clipped; FrameVideo keeps each frame packed, 1555 as 565. */
+void test_cpu_drawing() {
+#if NBT_VIDEO_CPU_FRAMES
+  uint32_t px[6 * 10];
+  for (int i = 0; i < 6 * 10; ++i) px[i] = 0xff0000ffu;  // blue
+  Overlay overlay;
+  overlay.begin_pixels(px, 4, 10, 6 * 4);  // 4 wide, rows 6 apart
+  overlay.box(-2, -2, 4, 4, 0xff000080u);  // red at half: the top left 2x2
+  overlay.box(3, 0, 10, 1, 0x00ff00ffu);   // green, clipped to column 3
+  overlay.box(0, 5, 4, 1, 0xffffff00u);    // alpha 0: nothing
+  overlay.text(0, 2, 1, "!", 0xffffffffu); // '!': lit at column 3 of its rows
+  overlay.end();
+  CHECK(px[0] == 0xff80007fu && px[6 + 1] == 0xff80007fu);
+  CHECK(px[2] == 0xff0000ffu && px[6 * 2] == 0xff0000ffu);
+  CHECK(px[3] == 0xff00ff00u && px[4] == 0xff0000ffu);  // past the width: untouched
+  CHECK(px[6 * 5] == 0xff0000ffu);
+  CHECK(px[6 * 2 + 3] == 0xffffffffu && px[6 * 2 + 2] == 0xff0000ffu);
+  overlay.box(0, 0, 1, 1, 0xffffffffu);  // after end(): nothing
+  CHECK(px[0] == 0xff80007fu);
+
+  FrameVideo video;
+  const void* pixels = NULL;
+  int w = 0, h = 0;
+  size_t pitch = 0;
+  app::PixelLayout layout = app::kPixelsXrgb8888;
+  CHECK(!video.cpu_frame(&pixels, &w, &h, &pitch, &layout));
+  CHECK(video.init_cpu() && video.ready());
+  CHECK(!video.cpu_frame(&pixels, &w, &h, &pitch, &layout));  // no frame yet
+  const uint16_t in[2 * 4] = {0x7c00, 0x03e0, 0xdead, 0xdead, 0x001f, 0x7fff, 0xdead, 0xdead};
+  CHECK(video.upload(in, 2, 2, 8, k0rgb1555));
+  CHECK(video.cpu_frame(&pixels, &w, &h, &pitch, &layout));
+  CHECK(w == 2 && h == 2 && pitch == 4 && layout == app::kPixelsRgb565);
+  const uint16_t* out = static_cast<const uint16_t*>(pixels);
+  CHECK(out[0] == 0xf800 && out[1] == 0x07e0 && out[2] == 0x001f && out[3] == 0xffff);
+  const uint32_t wide[3] = {1, 2, 3};
+  CHECK(video.upload(wide, 1, 3, 4, kXrgb8888));
+  CHECK(video.cpu_frame(&pixels, &w, &h, &pitch, &layout));
+  CHECK(w == 1 && h == 3 && pitch == 4 && layout == app::kPixelsXrgb8888);
+  CHECK(static_cast<const uint32_t*>(pixels)[2] == 3);
+  CHECK(!video.upload(wide, 2, 1, 4, kXrgb8888));  // pitch shorter than a row
+  CHECK(!video.upload(wide, FrameVideo::kMaxWidth + 1, 1, 8192, kXrgb8888));
+  video.shutdown();
+  CHECK(!video.ready() && !video.cpu_frame(&pixels, &w, &h, &pitch, &layout));
+  ++g_suites;
+#endif
+}
+
+
+}  // namespace
+
 int main() {
   test_pixel_convert();
   test_audio_queue();
@@ -516,6 +569,7 @@ int main() {
   test_file_list();
   test_core_options();
   test_placement();
+  test_cpu_drawing();
   printf("ALL %d FRONT END TEST SUITES PASSED\n", g_suites);
   return 0;
 }

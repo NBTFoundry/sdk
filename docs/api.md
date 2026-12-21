@@ -178,6 +178,17 @@ context current, then shows a black frame so the manager can bind the surface.
   KD/EGL one locked by the CPU (`nbt/app/video_kd.hpp`), on the WAL id that
   reads `NBT_SURFACE`'s decimal digits as hex. A display call that does not
   return within its deadline ends the program. `swap()` does nothing there.
+  Programs link no EGL, GLES 2 or QNX Screen there (`libnbt-gl-none`
+  answers gl* calls with nothing; a module's or guest's GL calls stop it), and
+  `NBT_VIDEO_GL` is 0. What the SDK draws with GL takes its CPU path by
+  itself: the UI kit's pages and surfaces, `ui::Window::present_over()` for
+  a picture with a page over it, the front end's `FrameVideo` and
+  `Overlay`, the libretro host.
+- Desktop test of that path: `NBT_VIDEO_CPU=1` (or `=WxH`) opens a window
+  without GL, shown by `present_pixels()` alone; `NBT_VIDEO_CPU_LOG=1` logs
+  each frame's size and sum (`video: cpu frame N WxH sum X`), the sum
+  nbt-runner's fake video logs in the QNX 6.5 VM (`tests/test_cpu.py`,
+  `make vm-cpu QNX_CPU=x86`).
 - Linux host: an X11 window (`config.host_title`, default size 1280×480).
   `poll_event()` reports key presses as `HostKey` values (printable ASCII
   lower-cased, or a named key), window resizes and the close button.
@@ -583,7 +594,11 @@ Modules and guests cannot start programs: there these report `ENOSYS`.
 For applications that draw a software frame (an emulator) or want the same
 controls over their own renderer. Independent of libretro. Menus, notices
 and the frame rate come from the UI kit ([ui.md](ui.md)) over the
-application's picture (`WindowConfig::over_picture`).
+application's picture (`WindowConfig::over_picture`). On the original NBT
+(`cpu_only()`) the frame stays with the CPU: `FrameVideo::init()` (there; on
+the desktop `init_cpu()`) keeps a copy of each upload, `cpu_frame()` gives
+it, and `ui::Window::present_over()` shows it, placed by `FrameVideo::place()`,
+with the page over it.
 
 | Header | API |
 | --- | --- |
@@ -591,7 +606,7 @@ application's picture (`WindowConfig::over_picture`).
 | `audio_queue.hpp` | `AudioQueue`: frames from the loop to `AudioPcm`'s thread, resampled to the device's rate, the ratio nudged (at most 0.5%) to hold its target fill: 32 ms, a quarter more each time the loop's frames came late three times, 64 ms at most. `render_callback` is an `AudioRenderFn`. |
 | `pad_profiles.hpp` | `PadMapper`: the application's actions from a `PadProfile` per pad family (byte 3 of the gamepad state, bridge 1.5), a `ControllerProfile` (keys, knob detents as pulses, BACK tap, hold for the menu, long hold to quit) and a `KeyboardProfile`. An action is held while any source holds it; changes reach an `InputSink`. The profile follows the pad plugged in. A second player takes a `PadMapper` of its own, fed the second pad's states only. |
 | `hints.hpp` | Inputs and buttons named as printed: "Cross", "Create", "Push"... |
-| `overlay.hpp` | `Overlay` (older; the UI kit replaces it): boxes and 8x8 text over the window's frame, restoring the GL state it changes; a frame with nothing drawn makes no GL call. `set_restore(false)` for a caller that sets all its state itself (no state read: for a guest each read is a round trip). |
+| `overlay.hpp` | `Overlay` (older; the UI kit replaces it): boxes and 8x8 text over the window's frame, restoring the GL state it changes; a frame with nothing drawn makes no GL call. `set_restore(false)` for a caller that sets all its state itself (no state read: for a guest each read is a round trip). `begin_pixels()` instead of `begin()`: the same boxes and text blended into an XRGB8888 picture drawn by the CPU (the original NBT). |
 | `pixel_convert.hpp` | `rgb1555_to_565`: a row of 0RGB1555 to RGB565, with NEON on the head unit. |
 | `save_file.hpp` | Whole-file writes through a synced `.next` and a rename; bounded reads that do not follow links. |
 

@@ -376,7 +376,14 @@ int play(Host& h) {
   /* The menus on the UI kit, over the game's frame drawn in its GL context. */
   const ui::WindowConfig window = {h.config.title ? h.config.title : "NBT", 0, 0, true, NULL, 0};
   app::log_stage("video");
+#if NBT_VIDEO_CPU_FRAMES
+  /* The original NBT: the frame kept for the CPU, shown under the menus by
+   * the window (present_over). */
+  const bool opened = h.window.open(h.lifecycle, window);
+  if (!opened || !(h.window.video().cpu_only() ? h.frame.init_cpu() : h.frame.init())) {
+#else
   if (!h.window.open(h.lifecycle, window) || !h.frame.init()) {
+#endif
     app::log_info("video unavailable");
     return 1;
   }

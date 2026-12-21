@@ -74,7 +74,12 @@ FrameVideo::FrameVideo()
       texture_h_(0),
       texture_format_(kRgb565),
       texture_filter_(-1),
-      staging_(NULL) {
+      staging_(NULL)
+#if NBT_VIDEO_CPU_FRAMES
+      ,
+      cpu_(false)
+#endif
+{
   memset(programs_, 0, sizeof(programs_));
 }
 
@@ -118,6 +123,9 @@ FrameVideo::Program* FrameVideo::program(bool sharp, bool bgr) {
 }
 
 bool FrameVideo::init() {
+#if !NBT_VIDEO_GL
+  return init_cpu();  // nothing draws with GL there
+#else
   staging_ = static_cast<unsigned char*>(malloc(kMaxWidth * kMaxHeight * 4));
   if (!staging_ || !program(false, false)) return false;
   glGenTextures(1, &texture_);
@@ -134,7 +142,61 @@ bool FrameVideo::init() {
   glBufferData(GL_ARRAY_BUFFER, sizeof(kQuad), kQuad, GL_STATIC_DRAW);
   glBindBuffer(GL_ARRAY_BUFFER, 0);
   return true;
+#endif
 }
+
+bool FrameVideo::init_cpu() {
+#if NBT_VIDEO_CPU_FRAMES
+  shutdown();
+  staging_ = static_cast<unsigned char*>(malloc(kMaxWidth * kMaxHeight * 4));
+  cpu_ = staging_ != NULL;
+  return cpu_;
+#else
+  return false;
+#endif
+}
+
+bool FrameVideo::cpu_frame(const void** pixels, int* width, int* height, size_t* pitch,
+                           app::PixelLayout* layout) const {
+#if NBT_VIDEO_CPU_FRAMES
+  if (!cpu_ || !staging_ || !width_ || !height_) return false;
+  const bool wide = texture_format_ == kXrgb8888;
+  *pixels = staging_;
+  *width = width_;
+  *height = height_;
+  *pitch = static_cast<size_t>(width_) * (wide ? 4 : 2);
+  *layout = wide ? app::kPixelsXrgb8888 : app::kPixelsRgb565;
+  return true;
+#else
+  (void)pixels, (void)width, (void)height, (void)pitch, (void)layout;
+  return false;
+#endif
+}
+
+#if NBT_VIDEO_CPU_FRAMES
+/* init_cpu(): the frame into staging_, rows packed, 0RGB1555 as RGB565. */
+bool FrameVideo::keep(const void* pixels, int width, int height, size_t pitch, PixelFormat format) {
+  const size_t bpp = format == kXrgb8888 ? 4 : 2;
+  const size_t row = static_cast<size_t>(width) * bpp;
+  if (!staging_ || !pixels || width <= 0 || height <= 0 || width > kMaxWidth || height > kMaxHeight ||
+      pitch < row) {
+    return false;
+  }
+  const unsigned char* src = static_cast<const unsigned char*>(pixels);
+  for (int y = 0; y < height; ++y) {
+    if (format == k0rgb1555) {
+      rgb1555_to_565(reinterpret_cast<const uint16_t*>(src + y * pitch),
+                     reinterpret_cast<uint16_t*>(staging_ + y * row), static_cast<size_t>(width));
+    } else {
+      memcpy(staging_ + y * row, src + y * pitch, row);
+    }
+  }
+  width_ = width;
+  height_ = height;
+  texture_format_ = format == kXrgb8888 ? kXrgb8888 : kRgb565;
+  return true;
+}
+#endif
 
 void FrameVideo::shutdown() {
   if (texture_) glDeleteTextures(1, &texture_);
@@ -148,10 +210,16 @@ void FrameVideo::shutdown() {
   width_ = height_ = texture_w_ = texture_h_ = 0;
   free(staging_);
   staging_ = NULL;
+#if NBT_VIDEO_CPU_FRAMES
+  cpu_ = false;
+#endif
 }
 
 bool FrameVideo::upload(const void* pixels, int width, int height, size_t pitch,
                         PixelFormat format) {
+#if NBT_VIDEO_CPU_FRAMES
+  if (cpu_) return keep(pixels, width, height, pitch, format);
+#endif
   if (!texture_ || !pixels || width <= 0 || height <= 0 || width > kMaxWidth ||
       height > kMaxHeight) {
     return false;
@@ -226,6 +294,16 @@ void FrameVideo::place(int window_w, int window_h, int w, int h, const FrameOpti
 void FrameVideo::draw(int window_w, int window_h, const FrameOptions& options, int* x, int* y,
                       int* w, int* h) {
   int rx = 0, ry = 0, rw = 0, rh = 0;
+#if NBT_VIDEO_CPU_FRAMES
+  if (cpu_) {  // no GL: only where it would go
+    if (width_ && height_) place(window_w, window_h, width_, height_, options, &rx, &ry, &rw, &rh);
+    if (x) *x = rx;
+    if (y) *y = ry;
+    if (w) *w = rw;
+    if (h) *h = rh;
+    return;
+  }
+#endif
   glViewport(0, 0, window_w, window_h);
   glDisable(GL_BLEND);
   glDisable(GL_DEPTH_TEST);

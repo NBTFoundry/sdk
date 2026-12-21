@@ -84,7 +84,13 @@ Overlay::Overlay()
       saved_cull_(GL_FALSE),
       begun_(false),
       entered_(false),
-      restore_(true) {
+      restore_(true)
+#if NBT_VIDEO_CPU_FRAMES
+      ,
+      cpu_pixels_(NULL),
+      cpu_pitch_(0)
+#endif
+{
   memset(saved_viewport_, 0, sizeof(saved_viewport_));
   memset(saved_enabled_, 0, sizeof(saved_enabled_));
 }
@@ -94,6 +100,9 @@ Overlay::~Overlay() {
 }
 
 bool Overlay::init() {
+#if !NBT_VIDEO_GL
+  return false;  // nothing draws with GL there: begin_pixels() only
+#else
   vertices_ = static_cast<float*>(malloc(kMaxQuads * 6 * kFloatsPerVertex * sizeof(float)));
   unsigned char* atlas = static_cast<unsigned char*>(calloc(kAtlasW * kAtlasH, 1));
   const GLuint vs = compile(GL_VERTEX_SHADER, kVertex), fs = compile(GL_FRAGMENT_SHADER, kFragment);
@@ -151,6 +160,7 @@ bool Overlay::init() {
   free(atlas);
   glGenBuffers(1, &buffer_);
   return true;
+#endif
 }
 
 void Overlay::shutdown() {
@@ -179,6 +189,42 @@ void Overlay::begin(int window_w, int window_h) {
   window_h_ = window_h;
   quads_ = 0;
 }
+
+void Overlay::begin_pixels(void* pixels, int width, int height, size_t pitch) {
+#if NBT_VIDEO_CPU_FRAMES
+  if (begun_ || !pixels || width <= 0 || height <= 0 || pitch < static_cast<size_t>(width) * 4) return;
+  begun_ = true;
+  entered_ = false;
+  window_w_ = width;
+  window_h_ = height;
+  cpu_pixels_ = static_cast<unsigned char*>(pixels);
+  cpu_pitch_ = pitch;
+#else
+  (void)pixels, (void)width, (void)height, (void)pitch;
+#endif
+}
+
+#if NBT_VIDEO_CPU_FRAMES
+/* A box blended into begin_pixels()'s pixels, clipped to them. */
+void Overlay::cpu_box(int x, int y, int w, int h, uint32_t rgba) {
+  const int x0 = x > 0 ? x : 0, y0 = y > 0 ? y : 0;
+  const int x1 = x + w < window_w_ ? x + w : window_w_, y1 = y + h < window_h_ ? y + h : window_h_;
+  const uint32_t a = rgba & 255u;
+  if (!a || x0 >= x1 || y0 >= y1) return;
+  const uint32_t r = (rgba >> 24) & 255u, g = (rgba >> 16) & 255u, b = (rgba >> 8) & 255u;
+  for (int row = y0; row < y1; ++row) {
+    unsigned char* p =
+        cpu_pixels_ + static_cast<size_t>(row) * cpu_pitch_ + static_cast<size_t>(x0) * 4;
+    for (int col = x0; col < x1; ++col, p += 4) {
+      const uint32_t over[3] = {b, g, r};
+      for (int c = 0; c < 3; ++c) {
+        const uint32_t t = over[c] * a + p[c] * (255u - a) + 128u;
+        p[c] = static_cast<unsigned char>((t + (t >> 8)) >> 8);
+      }
+    }
+  }
+}
+#endif
 
 /* The state is read and set at the first thing drawn: a frame with no text
  * costs no OpenGL call (each query is a round trip for a guest). */
@@ -232,6 +278,12 @@ void Overlay::quad(float x0, float y0, float x1, float y1, int glyph, uint32_t r
 }
 
 void Overlay::box(int x, int y, int w, int h, uint32_t rgba) {
+#if NBT_VIDEO_CPU_FRAMES
+  if (cpu_pixels_) {
+    if (begun_ && w > 0 && h > 0) cpu_box(x, y, w, h, rgba);
+    return;
+  }
+#endif
   if (w > 0 && h > 0) {
     quad(static_cast<float>(x), static_cast<float>(y), static_cast<float>(x + w),
          static_cast<float>(y + h), kSolid, rgba);
@@ -241,6 +293,21 @@ void Overlay::box(int x, int y, int w, int h, uint32_t rgba) {
 void Overlay::text(int x, int y, int scale, const char* text, uint32_t rgba) {
   if (!text || scale < 1) return;
   const int step = kGlyph * scale;
+#if NBT_VIDEO_CPU_FRAMES
+  if (cpu_pixels_) {  // each lit pixel of a glyph a scale x scale box
+    for (int i = 0; begun_ && text[i]; ++i, x += step) {
+      const unsigned char c = static_cast<unsigned char>(text[i]);
+      if (c <= 0x20 || c > 0x7e) continue;
+      for (int row = 0; row < kGlyph; ++row) {
+        const unsigned bits = static_cast<unsigned char>(nbt_font8x8_basic[c][row]);
+        for (int col = 0; col < kGlyph; ++col) {
+          if (bits >> col & 1u) cpu_box(x + col * scale, y + row * scale, scale, scale, rgba);
+        }
+      }
+    }
+    return;
+  }
+#endif
   for (int i = 0; text[i]; ++i, x += step) {
     const unsigned char c = static_cast<unsigned char>(text[i]);
     if (c <= 0x20 || c > 0x7e) continue; /* a space, or nothing to draw */
@@ -276,6 +343,13 @@ void Overlay::flush() {
 
 void Overlay::end() {
   if (!begun_) return;
+#if NBT_VIDEO_CPU_FRAMES
+  if (cpu_pixels_) {
+    cpu_pixels_ = NULL;
+    begun_ = false;
+    return;
+  }
+#endif
   flush();
   begun_ = false;
   if (!entered_) return;

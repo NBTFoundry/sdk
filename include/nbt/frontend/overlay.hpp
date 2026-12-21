@@ -6,6 +6,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "nbt/app/video.hpp"
+
 namespace nbt {
 namespace frontend {
 
@@ -15,7 +17,12 @@ namespace frontend {
  * its own; begin() saves the state it changes and end() restores it (program,
  * array buffer, texture 0, blending, depth, scissor and culling, viewport, and
  * whether attributes 0-2 are enabled; their pointers are left as it set them).
- * Both happen only in a frame that draws something. Colours are 0xRRGGBBAA. */
+ * Both happen only in a frame that draws something. Colours are 0xRRGGBBAA.
+ *
+ * On a picture drawn by the CPU (a window shown by present_pixels() alone:
+ * the original NBT) begin_pixels() takes begin()'s place: box() and text()
+ * then blend into those pixels, without GL and without init(). On the
+ * original NBT's builds (NBT_VIDEO_GL 0) init() fails without a GL call. */
 class Overlay {
  public:
   enum { kGlyph = 8, kMaxQuads = 2048 };
@@ -33,6 +40,10 @@ class Overlay {
   void set_restore(bool restore) { restore_ = restore; }
 
   void begin(int window_w, int window_h);
+  /* `width` x `height` pixels, B, G, R, X in memory (XRGB8888, as
+   * present_pixels() takes them), rows `pitch` bytes apart, drawn into until
+   * end(). Nothing where NBT_VIDEO_CPU_FRAMES is 0 (NBT Evo). */
+  void begin_pixels(void* pixels, int width, int height, size_t pitch);
   void box(int x, int y, int w, int h, uint32_t rgba);
   /* At (x, y) the top left corner; `scale` pixels per font pixel. */
   void text(int x, int y, int scale, const char* text, uint32_t rgba);
@@ -47,6 +58,7 @@ class Overlay {
   Overlay& operator=(const Overlay&);
 
   void quad(float x0, float y0, float x1, float y1, int glyph, uint32_t rgba);
+  void cpu_box(int x, int y, int w, int h, uint32_t rgba);
   void flush();
   void enter();
 
@@ -61,6 +73,10 @@ class Overlay {
   GLboolean saved_blend_, saved_depth_, saved_scissor_, saved_cull_;
   GLint saved_enabled_[3];
   bool begun_, entered_, restore_;
+#if NBT_VIDEO_CPU_FRAMES
+  unsigned char* cpu_pixels_; /* begin_pixels(), until end() */
+  size_t cpu_pitch_;
+#endif
 };
 
 }  // namespace frontend

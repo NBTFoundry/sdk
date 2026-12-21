@@ -6,6 +6,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "nbt/app/video.hpp"
+
 namespace nbt {
 namespace frontend {
 
@@ -29,17 +31,34 @@ struct FrameOptions {
 };
 
 /* A software-rendered frame (an emulator's) drawn on the current OpenGL ES 2
- * context: uploaded as a texture, then scaled into the window on black. */
+ * context: uploaded as a texture, then scaled into the window on black. On a
+ * window shown by present_pixels() alone (VideoEgl::cpu_only(): the original
+ * NBT) it only keeps the frame for the CPU (init_cpu(), cpu_frame()): the
+ * application shows it with ui::Window::present_over(), placed by place(),
+ * each pixel the nearest of the frame's (the filters are GL's). */
 class FrameVideo {
  public:
   enum { kMaxWidth = 1024, kMaxHeight = 1024 };
 
   FrameVideo();
   ~FrameVideo();
-  /* With the context current. */
+  /* With the context current. On the original NBT's builds (NBT_VIDEO_GL
+   * 0) init_cpu(). */
   bool init();
+  /* Without GL: upload() keeps a copy of each frame (0RGB1555 as RGB565), for
+   * cpu_frame(); draw() draws nothing, it only gives the rectangle. Where
+   * NBT_VIDEO_CPU_FRAMES is 0 (NBT Evo) it fails. */
+  bool init_cpu();
   void shutdown();
+#if NBT_VIDEO_CPU_FRAMES
+  bool ready() const { return cpu_ ? staging_ != NULL : texture_ != 0; }
+#else
   bool ready() const { return texture_ != 0; }
+#endif
+  /* init_cpu()'s last frame: its pixels, size, row pitch and layout; false
+   * before the first, or without init_cpu(). */
+  bool cpu_frame(const void** pixels, int* width, int* height, size_t* pitch,
+                 app::PixelLayout* layout) const;
 
   /* A frame of `width` x `height` pixels, `pitch` bytes per row; false when
    * it is larger than kMaxWidth x kMaxHeight. */
@@ -67,6 +86,7 @@ class FrameVideo {
     GLfloat sx, sy;
   };
   Program* program(bool sharp, bool bgr);
+  bool keep(const void* pixels, int width, int height, size_t pitch, PixelFormat format);
 
   Program programs_[4]; /* by filter (plain, sharp) and byte order (RGB, BGR) */
   GLuint texture_, buffer_;
@@ -74,6 +94,9 @@ class FrameVideo {
   PixelFormat texture_format_;
   GLint texture_filter_; /* the texture's filter, -1 not set yet */
   unsigned char* staging_; /* rows packed tightly for upload */
+#if NBT_VIDEO_CPU_FRAMES
+  bool cpu_;           /* init_cpu(): staging_ holds the last frame, texture_format_ its layout */
+#endif
 };
 
 }  // namespace frontend

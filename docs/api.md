@@ -746,5 +746,27 @@ while it remains valid. The driver skips identical images and waits for
 the terminal to acknowledge segments. Clear promptly when data becomes
 stale. Items expire after 1.2 seconds without renewal. Never send demo
 values to the car. Avoid scrolling, animations and nonessential content.
-A renderer with a supported profile must be running. Apps need no MOST
+Manager starts its bundled driver for the selected vehicle profile. Apps need no MOST
 or SOME/IP permissions for this API. See Manager's `docs/hud-bridge.md`.
+
+### Custom cluster graphics
+
+Use a fresh canvas per frame. Coordinates are inclusive, from (0, 0)
+through (159, 95). A frame holds up to 16 lines or filled rectangles.
+Each operation returns false on overflow or invalid input. The colors
+are Black, White, Cyan and Amber. Vector terminals use the closest
+available palette roles, which can vary with the day/night setting.
+
+```cpp
+if (hud.features() & Hud::Graphics) {
+  Hud::Canvas canvas;
+  if (canvas.box(10, 52, 65, 65, Hud::Cyan) &&
+      canvas.line(80, 46, 80, 70, Hud::White))
+    hud.draw(canvas);
+}
+```
+
+The navigation field is shared. Vehicle settings determine whether it
+appears in the cluster or HUD. Manager queues the latest request per
+app, rotates equal priorities and gives navigation precedence. Continue
+refreshing while waiting. A successful send never guarantees display.

@@ -59,6 +59,26 @@ bool Hud::map(const uint8_t* pixels, size_t bytes) {
   memcpy(packet.pixels, pixels, bytes);
   return send(fd_, &packet, sizeof(packet), 0) == static_cast<ssize_t>(sizeof(packet));
 }
+bool Hud::Canvas::add(unsigned x, unsigned y, unsigned a, unsigned b, Color c, bool fill) {
+  if (x >= 160 || a >= 160 || y >= 96 || b >= 96 || c < Black || c > Amber || data_.detail >= 16)
+    return false;
+  const unsigned values[] = {x, y, a, b, static_cast<unsigned>(c), fill};
+  for (unsigned i = 0; i < 6; i++) data_.label[6 * data_.detail + i] = static_cast<char>(values[i]);
+  ++data_.detail;
+  return true;
+}
+bool Hud::Canvas::line(unsigned x, unsigned y, unsigned a, unsigned b, Color c) {
+  return add(x, y, a, b, c, false);
+}
+bool Hud::Canvas::box(unsigned x, unsigned y, unsigned a, unsigned b, Color c) {
+  return add(x, y, a, b, c, true);
+}
+bool Hud::draw(const Canvas& canvas) {
+  if (!canvas.data_.detail || !(features() & Graphics)) return false;
+  nbt_hud_frame f = nbt_hud_make(NBT_HUD_DRAW, monotonic_ms(), 0, canvas.data_.detail);
+  memcpy(f.label, canvas.data_.label, sizeof(f.label));
+  return send(fd_, &f, sizeof(f), 0) == sizeof(f);
+}
 bool Hud::clear() {
   return send_frame(nbt_hud_make(NBT_HUD_CLEAR, monotonic_ms()), "");
 }

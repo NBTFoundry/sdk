@@ -12,7 +12,8 @@ class Hud {
     Text = NBT_HUD_LINES,
     Instruments = NBT_HUD_INSTRUMENTS,
     Guidance = NBT_HUD_GUIDANCE,
-    Map = NBT_HUD_MAP
+    Map = NBT_HUD_MAP,
+    Graphics = NBT_HUD_GRAPHICS
   };
   enum Gear {
     Unknown = 0,
@@ -63,6 +64,19 @@ class Hud {
   bool guidance(Turn turn, unsigned metres, const char* road = "");
   // 160 x 96, 2 bits per pixel, high bits first. Black, white, cyan, amber.
   bool map(const uint8_t* pixels, size_t bytes);
+  enum Color { Black, White, Cyan, Amber };
+  class Canvas {
+   public:
+    Canvas() : data_() {}
+    bool line(unsigned x, unsigned y, unsigned endX, unsigned endY, Color color);
+    bool box(unsigned x, unsigned y, unsigned endX, unsigned endY, Color color);
+
+   private:
+    friend class Hud;
+    bool add(unsigned x, unsigned y, unsigned endX, unsigned endY, Color color, bool fill);
+    nbt_hud_frame data_;
+  };
+  bool draw(const Canvas& canvas);
   bool clear();
 
  private:

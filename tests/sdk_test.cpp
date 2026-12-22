@@ -926,6 +926,17 @@ static void test_hud() {
         !strcmp(f.label, "Rue René"));
   CHECK(hud.clear() && recv(fd[1], &f, sizeof(f), 0) == sizeof(f) && f.kind == NBT_HUD_CLEAR);
   uint8_t raster[NBT_HUD_BYTES] = {};
+  Hud::Canvas canvas;
+  CHECK(!canvas.box(160, 0, 1, 1, Hud::White));
+  CHECK(canvas.line(159, 95, 0, 0, Hud::Cyan));
+  CHECK(!hud.draw(canvas));
+  f = nbt_hud_make(NBT_HUD_FEATURES, nbt::app::monotonic_ms(), 0, Hud::Graphics);
+  CHECK(send(fd[1], &f, sizeof(f), 0) == sizeof(f));
+  for (unsigned i = 1; i < 16; ++i) CHECK(canvas.box(i, i, 50, 45, Hud::Amber));
+  CHECK(!canvas.line(1, 1, 2, 2, Hud::White));
+  CHECK(hud.draw(canvas));
+  CHECK(recv(fd[1], &f, sizeof(f), 0) == sizeof(f) && f.kind == NBT_HUD_DRAW &&
+        nbt_hud_valid(f, nbt::app::monotonic_ms()));
   CHECK(!hud.map(raster, sizeof(raster)));
   f = nbt_hud_make(NBT_HUD_FEATURES, nbt::app::monotonic_ms(), 0, Hud::Map);
   CHECK(send(fd[1], &f, sizeof(f), 0) == sizeof(f));

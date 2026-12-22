@@ -27,6 +27,7 @@ same code. Change them in the manager first, then copy them here.
   include/nbt/mic/input.hpp           include/nbt/mic/input.hpp
   src/readers/mic_wire.cpp            src/sdk/mic_wire.cpp
   src/readers/mic_input.cpp           src/sdk/mic_input.cpp
+  include/nbt/hud_wire.h              include/nbt/hud_wire.h
   include/nbt/someip_wire.h           include/nbt/someip_wire.h
   src/readers/someip_wire.cpp         src/sdk/someip_wire.cpp
 

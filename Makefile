@@ -120,6 +120,7 @@ READER_FILES := \
 	src/readers/spp_wire.cpp:src/sdk/spp_wire.cpp \
 	include/nbt/tap_wire.h:include/nbt/tap_wire.h \
 	src/readers/tap_wire.cpp:src/sdk/tap_wire.cpp \
+	include/nbt/hud_wire.h:include/nbt/hud_wire.h \
 	include/nbt/capture_wire.h:include/nbt/capture_wire.h \
 	src/readers/capture_wire.cpp:src/sdk/capture_wire.cpp
 

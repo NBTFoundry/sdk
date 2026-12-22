@@ -1,4 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
+#include "nbt/app/hud.hpp"
+#include "nbt/app/clock.hpp"
+#include <sys/socket.h>
+#include <fcntl.h>
+#include <unistd.h>
 #include "sdk_test.hpp"
 
 namespace {
@@ -900,7 +905,41 @@ static void test_completion() {
   g_tests_run++;
 }
 
+static void test_hud() {
+  using nbt::app::Hud;
+  Hud hud;
+  CHECK(!hud.clear());
+  int fd[2];
+  CHECK(socketpair(AF_UNIX, SOCK_DGRAM, 0, fd) == 0);
+  CHECK(fcntl(fd[0], F_SETFL, O_NONBLOCK) == 0 && hud.init(fd[0]));
+  CHECK(!hud.features());
+  nbt_hud_frame f = nbt_hud_make(NBT_HUD_FEATURES, nbt::app::monotonic_ms(), 0, 7);
+  CHECK(send(fd[1], &f, sizeof(f), 0) == sizeof(f));
+  CHECK(hud.features() == 7 && !(hud.features() & Hud::Map));
+  CHECK(!hud.text("") && !hud.text("bad\nline") && !hud.text("\xc0\x80"));
+  CHECK(!hud.instruments(-1, Hud::Unknown) && !hud.instruments(20001, Hud::First));
+  CHECK(hud.instruments(3500, Hud::Third));
+  CHECK(recv(fd[1], &f, sizeof(f), 0) == sizeof(f) && f.kind == NBT_HUD_DRIVE &&
+        nbt_hud_number(f) == 3500 && f.detail == 6);
+  CHECK(hud.guidance(Hud::Left, 250, "Rue René"));
+  CHECK(recv(fd[1], &f, sizeof(f), 0) == sizeof(f) && f.kind == NBT_HUD_TURN &&
+        !strcmp(f.label, "Rue René"));
+  CHECK(hud.clear() && recv(fd[1], &f, sizeof(f), 0) == sizeof(f) && f.kind == NBT_HUD_CLEAR);
+  uint8_t raster[NBT_HUD_BYTES] = {};
+  CHECK(!hud.map(raster, sizeof(raster)));
+  f = nbt_hud_make(NBT_HUD_FEATURES, nbt::app::monotonic_ms(), 0, Hud::Map);
+  CHECK(send(fd[1], &f, sizeof(f), 0) == sizeof(f));
+  CHECK(!hud.map(raster, sizeof(raster) - 1));
+  CHECK(hud.map(raster, sizeof(raster)));
+  nbt_hud_packet packet;
+  CHECK(recv(fd[1], &packet, sizeof(packet), 0) == sizeof(packet) &&
+        packet.frame.kind == NBT_HUD_IMAGE);
+  close(fd[0]);
+  close(fd[1]);
+}
+
 int main() {
+  test_hud();
   test_completion();
   g_tests_run += video_tests();
   g_tests_run += accessory_tests();

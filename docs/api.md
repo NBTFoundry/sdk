@@ -706,3 +706,45 @@ answer `GET_CORE_OPTIONS_VERSION`. Software rendering only.
 - `nbt/app/bridge.hpp`: `bridge_cap_has`, `bridge_status_sanitize`,
   `bridge_status_format`, `datagram_input_fd`.
 - `nbt/app/version.hpp`: `NBT_APP_SDK_VERSION`.
+
+## Head-up display and cluster (native bridge 1.25)
+
+Request `--bridge 1.25 --bridge-optional hud`. Use one `nbt::app::Hud`
+from `<nbt/app/hud.hpp>` in a user launch. Keep the primary display usable
+when HUD output is unavailable. An optional capability still sets the
+package minimum to bridge 1.25.
+
+```cpp
+using nbt::app::Hud;
+Hud hud;
+hud.init();
+
+// On a 250 ms timer, with current values from the app
+const unsigned supported = hud.features();
+if (supported & Hud::Guidance)
+  hud.guidance(Hud::Left, 350, "Station Road");
+
+// On route end or exit
+hud.clear();
+```
+
+Choose one current item per app. Manager selects the content across apps.
+Methods return whether the nonblocking send succeeded. Only the car can
+confirm where it appeared. Read `features()` regularly, including after
+startup and route changes. Zero means no current offer. Each feature is
+independent, so test bits individually.
+
+| Bit | Call | Data |
+| --- | --- | --- |
+| `Hud::Text` | `hud.text("Now playing")` | One printable UTF-8 line, 1–96 bytes. The display can shorten it. |
+| `Hud::Instruments` | `hud.instruments(3200, Hud::Third)` | 0–20000 RPM or -1 for absent. Park, Reverse, Neutral, First through Twelfth, or Unknown. Supply at least one value. |
+| `Hud::Guidance` | `hud.guidance(Hud::Left, 350, "Station Road")` | Maneuver, 0–999999 metres and optional road name up to 96 UTF-8 bytes. |
+| `Hud::Map` | `hud.map(pixels, sizeof pixels)` | A navigation image supplied by the app. 160 × 96 pixels, 3840 bytes, rows from top left. Four pixels per byte, high bits first. 0 black, 1 white, 2 cyan, 3 amber. |
+
+Refresh live items two to five times per second. Repeat the latest map
+while it remains valid. The driver skips identical images and waits for
+the terminal to acknowledge segments. Clear promptly when data becomes
+stale. Items expire after 1.2 seconds without renewal. Never send demo
+values to the car. Avoid scrolling, animations and nonessential content.
+A renderer with a supported profile must be running. Apps need no MOST
+or SOME/IP permissions for this API. See Manager's `docs/hud-bridge.md`.

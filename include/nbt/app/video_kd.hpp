@@ -129,7 +129,8 @@ struct ConfigInfo {
 unsigned wal_id(int surface);
 
 /* Opens the three libraries in `dir` (the unit's /lib) and resolves every
- * call; false, with the reason in `why`, when one is missing. They stay
+ * call, initializing KD before EGL extension lookup. Missing symbols
+ * return false with the reason in `why`. The libraries stay
  * mapped after unload(): a driver's threads may outlive the calls. */
 bool load(Api& api, const char* dir, char* why, size_t size);
 void unload(Api& api);

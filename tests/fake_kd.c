@@ -310,6 +310,8 @@ static unsigned unlockSurface(void* dpy, void* s) {
   return 1;
 }
 void* eglGetProcAddress(const char* name) {
+  before("eglGetProcAddress");
+  if (!initialized) return NULL;
   return !strcmp(name, "eglLockSurfaceKHR")     ? (void*)lockSurface
          : !strcmp(name, "eglUnlockSurfaceKHR") ? (void*)unlockSurface
                                                 : NULL;

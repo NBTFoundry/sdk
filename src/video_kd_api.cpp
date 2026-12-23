@@ -197,6 +197,8 @@ bool load(Api& api, const char* dir, char* why, size_t size) {
     unload(api);
     return false;
   }
+  // Original NBT can fault even on the first extension lookup (Manager #21).
+  (void)initialize(api);
   // The lock-surface calls only through eglGetProcAddress (EGL 1.4 extensions).
   void* lock_call = api.eglGetProcAddress("eglLockSurfaceKHR");
   void* unlock_call = api.eglGetProcAddress("eglUnlockSurfaceKHR");

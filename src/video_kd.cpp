@@ -175,7 +175,6 @@ bool KdWindow::create(const KdWindowConfig& config, char* why, size_t size) {
     snprintf(why, size, "EGL has no lock surface");
     return false;
   }
-  (void)kd::initialize(api_);  // before any other call
   width_ = 1280;
   height_ = 480;
   (void)kd::desktop_size(api_, &width_, &height_);

@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-// The requests; the channel (init, request) is src/diag_channel.cpp, or
-// module/sdk/diag_module.cpp in modules and guests.
+// The requests; the channel (init, request) is src/diag_channel.cpp.
 #include "nbt/app/diag.hpp"
 
 #include <string.h>

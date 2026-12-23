@@ -117,7 +117,9 @@ enum {
   NBT_APP_CONTROLLER = 16, /* bridge input: iDrive controller datagrams */
   NBT_APP_GAMEPAD = 32,   /* bridge input: gamepad datagrams */
   NBT_APP_TOUCH = 64,     /* bridge input: touch frames */
-  NBT_APP_COMPANION = 128 /* a page in the phone app: companion_publish */
+  NBT_APP_COMPANION = 128, /* a page in the phone app: companion_publish */
+  NBT_APP_DIAG = 256,     /* diagnostics: bridge_send, bridge_recv on NBT_BRIDGE_DIAG */
+  NBT_APP_HUD = 512       /* the head-up display: the same on NBT_BRIDGE_HUD */
 };
 typedef struct nbt_app_info {
   uint32_t flags;      /* NBT_APP_* */
@@ -128,8 +130,14 @@ typedef struct nbt_app_info {
 /* app_tick and app_poll results. */
 enum { NBT_APP_EV_STOP = 1, NBT_APP_EV_SHOW = 2, NBT_APP_EV_SETTINGS = 4 };
 
-/* bridge_recv sources. */
-enum { NBT_BRIDGE_CONTROLLER = 0, NBT_BRIDGE_GAMEPAD = 1, NBT_BRIDGE_TOUCH = 2 };
+/* bridge_recv sources; the last two are bridge_send's too. */
+enum {
+  NBT_BRIDGE_CONTROLLER = 0,
+  NBT_BRIDGE_GAMEPAD = 1,
+  NBT_BRIDGE_TOUCH = 2,
+  NBT_BRIDGE_DIAG = 3, /* include/nbt/diag_wire.h */
+  NBT_BRIDGE_HUD = 4   /* include/nbt/hud_wire.h */
+};
 
 /* Fills `frames` stereo S16 frames (2 * frames values). */
 typedef void (*nbt_audio_render_fn)(void* context, int16_t* out_lr, int32_t frames);
@@ -279,6 +287,11 @@ typedef struct nbt_host_v1 {
    * or malformed, -NBT_EIO when the display refused. Set only on such a head
    * unit: where it is missing, the application draws with GL (NBT Evo). */
   int32_t (*video_present)(const void* pixels, int32_t width, int32_t height, int32_t stride, int32_t format);
+  /* One datagram to NBT Manager, whole, without waiting: `len`, -NBT_EBADF
+   * when `source` was not granted, -NBT_EAGAIN when its queue is full.
+   * Optional, as the phone page: NBT_APP_DIAG and NBT_APP_HUD say what a
+   * runner that has it was given. */
+  int32_t (*bridge_send)(int32_t source, const void* buf, uint32_t len);
 } nbt_host_v1;
 
 /* The single export of a module. argv[0] is the application's name. Returns

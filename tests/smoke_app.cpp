@@ -13,11 +13,14 @@
  *   companion <name> page=<0|1>    (with --companion: a title, a button and a
  *                                   list of 30 rows, 10 at a time)
  *   companion <name> event <id> <value>, companion <name> window <first>
+ *   channels <name> diag=<status> <data>, channels <name> hud=<features> sent=<0|1>
+ *                          (with --channels: engine speed asked for once, then
+ *                           what the head-up display can show, and a frame)
  *   show
  *   stop
  *
  * Options: --crash (fault after installing the crash handler), --video,
- * --audio, --companion, --gesture <tap>,<double>,<hold>,<long> (milliseconds),
+ * --audio, --companion, --channels, --gesture <tap>,<double>,<hold>,<long> (milliseconds),
  * --status-file <path> (its first line is the status text, read each tick)
  * and --stop-after-ms <n> (ask to stop after n ms, as a close would). */
 #include <signal.h>
@@ -32,6 +35,8 @@
 #include "nbt/app/back_gesture.hpp"
 #include "nbt/app/clock.hpp"
 #include "nbt/app/companion.hpp"
+#include "nbt/app/diag.hpp"
+#include "nbt/app/hud.hpp"
 #include "nbt/app/lifecycle.hpp"
 #include "nbt/app/log.hpp"
 #include "nbt/app/parse.hpp"
@@ -49,6 +54,7 @@ struct Options {
   bool video;
   bool audio;
   bool companion;
+  bool channels;
   const char* status_file;
   unsigned long stop_after_ms; /* 0: run until stopped */
   nbt::app::BackGestureConfig gesture;
@@ -151,6 +157,20 @@ const char* key_name(int key, char* buf, size_t size) {
   return buf;
 }
 
+void try_channels(const char* app_name) {
+  nbt::app::Diag diag;
+  uint8_t data[8] = {0};
+  size_t size = 0;
+  const int status =
+      diag.init() ? diag.read(0x12, 0xf40c, data, sizeof(data), &size) : nbt::app::Diag::kNoChannel;
+  say("channels %s diag=%d %02x%02x", app_name, status, data[0], data[1]);
+  nbt::app::Hud hud;
+  const bool shown = hud.init();
+  const unsigned features = hud.features();
+  say("channels %s hud=%u sent=%d", app_name, features,
+      shown && hud.instruments(3200, nbt::app::Hud::Third) ? 1 : 0);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -168,6 +188,8 @@ int main(int argc, char** argv) {
       opt.audio = true;
     } else if (!strcmp(argv[i], "--companion")) {
       opt.companion = true;
+    } else if (!strcmp(argv[i], "--channels")) {
+      opt.channels = true;
     } else if (!strcmp(argv[i], "--gesture") && i + 1 < argc) {
       if (!parse_gesture(argv[++i], &opt.gesture)) return 2;
     } else if (!strcmp(argv[i], "--status-file") && i + 1 < argc) {
@@ -214,6 +236,8 @@ int main(int argc, char** argv) {
   unsigned window = 0;
   bool page_changed = true;
   if (opt.companion) say("companion %s page=%d", app_name, page.init() ? 1 : 0);
+
+  if (opt.channels) try_channels(app_name);
 
   if (!lifecycle.send_ready()) return 1;
 

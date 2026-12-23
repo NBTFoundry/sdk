@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "nbt/app/hud.hpp"
+#include "bridge_fd.hpp"
 #include "nbt/app/clock.hpp"
-#include <stdlib.h>
 #include <sys/socket.h>
 #include <fcntl.h>
 namespace nbt {
@@ -10,9 +10,8 @@ bool Hud::init(int fd) {
   features_ = nbt_hud_frame();
   fd_ = -1;
   if (fd < 0) {
-    const char* value = getenv("NBT_HUD_FD");
-    if (!value || strcmp(value, "21")) return false;
-    fd = 21;
+    fd = bridge_fd("NBT_HUD_FD", 21);
+    if (fd < 0) return false;
   }
   int flags = fcntl(fd, F_GETFL);
   if (flags < 0 || !(flags & O_NONBLOCK)) return false;

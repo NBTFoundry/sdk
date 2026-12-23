@@ -82,10 +82,11 @@ What a module or guest cannot do:
 - start processes: `fork`, `exec*` and `system` fail with `ENOSYS`; `poll` reports nothing ready and sleeps (10 ms on bridge input, else its timeout), so a loop waiting on input sleeps;
 - load libraries;
 - open files outside the application's data folder. The files folder and the package's assets folder (`NBT_ASSETS_DIR`, with a runner of NBT Manager 0.20.1 and later) are readable, and so are the car-data values the manager publishes for it (`nbt::app::CarData`, with a runner of NBT Manager after 0.5.3);
-- use the diagnostics channel (`nbt::app::Diag`): a descriptor of the application's own process, which a native program has. A phone page (`nbt::app::Companion`) works, through the runner of NBT Manager 0.8.0 or later (bridge 1.11);
 - map files or map at a fixed address: `mmap` takes only anonymous mappings (`MAP_FIXED` fails with `EINVAL`, a file with `ENODEV`) and ignores an address hint.
 
 The C library still declares these functions, so portable code links (`module/runtime/sys_none.c`).
+
+Through the runner, a module or guest has the phone page (`nbt::app::Companion`: NBT Manager 0.8.0 or later, bridge 1.11), diagnostics (`nbt::app::Diag`) and the head-up display (`nbt::app::Hud`), both with bridge 1.26. An older runner has neither: `init()` returns false.
 
 JIT compilers work as on Linux (`module/runtime/mman.c`, toolchain 1.1.0 or newer): anonymous `mmap` (pages committed on first use, zeroed), `munmap`, `mprotect` with `PROT_EXEC` (writable and executable at once, or one after the other; static memory too), and `__builtin___clear_cache` before running written code. `msync` (toolchain 1.5.0) checks its arguments and succeeds: there is no file to write back.
 

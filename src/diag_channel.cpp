@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: MPL-2.0
 // nbt/app/diag.hpp's channel: datagrams on NBT_DIAG_FD (bridge 1.8 `diag`).
-// Modules and guests use module/sdk/diag_module.cpp.
+// A module's or guest's goes through the runner (bridge_fd.hpp).
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
-#include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include "bridge_fd.hpp"
 #include "nbt/app/clock.hpp"
 #include "nbt/app/diag.hpp"
 #include "nbt/diag_wire.h"
@@ -28,8 +28,7 @@ Diag::~Diag() {
 }
 
 bool Diag::init() {
-  const char* fd = getenv("NBT_DIAG_FD");
-  fd_ = fd && !strcmp(fd, "10") ? 10 : -1;
+  fd_ = bridge_fd("NBT_DIAG_FD", 10);
   if (fd_ < 0) return false;
   pthread_mutex_lock(&mu_);
   if (wake_fd_[0] < 0 && pipe(wake_fd_) == 0) {
@@ -94,10 +93,10 @@ Diag::Status Diag::request(uint8_t ecu, const uint8_t* uds, size_t uds_size, uin
     const int ready = poll(p, nfds, static_cast<int>(wait_ms));
     if (ready < 0 && errno == EINTR) continue;
     if (ready < 0) return kNoChannel;
-    if (ready == 0) continue;
     if (nfds == 2 && (p[1].revents & (POLLIN | POLLHUP | POLLERR))) return kCancelled;
-    if (!(p[0].revents & (POLLIN | POLLHUP | POLLERR))) continue;
-    const ssize_t got = recv(fd_, wire, sizeof(wire), 0);
+    // Read whatever poll said: a module's tells no readiness.
+    const ssize_t got = recv(fd_, wire, sizeof(wire), MSG_DONTWAIT);
+    if (got < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) continue;
     if (got <= 0) return kNoChannel;
     nbt_diag_reply reply;
     if (nbt_diag_reply_decode(wire, static_cast<size_t>(got), &reply) || reply.id != id) {

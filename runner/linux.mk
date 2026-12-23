@@ -13,7 +13,7 @@ LINUX_CXXFLAGS = $(NBT_LINUX_CXXFLAGS) -O2 -std=c++11 -DNBT_ENTRYNAV2=1 $(WARN) 
 LINUX_COMMON_OBJS := $(addprefix $(LINUX_OBJ)/runner/,host_sys.o module_loader.o module_elf.o guest_server.o \
 	guest_port_linux.o gl_runner.o) $(LINUX_OBJ)/gl_decode.o
 NBT_RUNNER_LINUX := $(BUILD_DIR)/nbt-runner-linux
-NBT_RUNNER_LINUX_OBJS := $(LINUX_COMMON_OBJS) $(addprefix $(LINUX_OBJ)/,runner/nbt_runner.o runner/fake_gl.o \
+NBT_RUNNER_LINUX_OBJS := $(LINUX_COMMON_OBJS) $(addprefix $(LINUX_OBJ)/,runner/nbt_runner.o runner/fake_gl.o runner/fake_channels.o \
 	common/membench.o gl_softfp.o)
 RUNNER_PROBE_LINUX := $(BUILD_DIR)/runner-probe-linux
 LINUX_SDK := $(LIB_DIR)/libnbt-sdk-linux.a
@@ -75,9 +75,9 @@ LINUX_VM_ENV := NBT_DATA_DIR=/var/local NBT_CDS_DIR=/mnt/nbt
 LINUX_VM_FAKE := NBT_LAUNCH=user NBT_SURFACE=5 NBT_RUNNER_FAKE_GL=1 NBT_RUNNER_FAKE_AUDIO=1 $(LINUX_VM_ENV)
 LINUX_VM_SMOKE := NBT_LAUNCH=check NBT_SETTING_SPEED=fast $(LINUX_VM_ENV) ./nbt-runner-linux --stop-after-ms 300 \
 	--nbt-payload
-LINUX_VM_PAGE = NBT_APP_ID=smoke-$(1) NBT_RUNNER_FAKE_COMPANION=/tmp/smoke-$(1).page \
+LINUX_VM_PAGE = NBT_APP_ID=smoke-$(1) NBT_RUNNER_FAKE_CHANNELS=1 NBT_RUNNER_FAKE_COMPANION=/tmp/smoke-$(1).page \
 	NBT_COMPANION_EVENTS=/mnt/nbt/smoke.events $(LINUX_VM_FAKE) ./nbt-runner-linux --nbt-payload ./smoke.$(2) \
-	--companion --stop-after-ms 1500
+	--companion --channels --stop-after-ms 1500
 linux_vm_background = -c "$(1) & sleep $(2); kill -TERM \$$!; wait"
 LINUX_VM_FILES := $(RUNNER_PROBE_LINUX) $(NBT_RUNNER_LINUX) $(PROBE_MODULE) $(PROBE_GUEST) $(SMOKE_MODULE) \
 	$(SMOKE_GUEST) $(CAR_PROBE) $(CAR_PROBE_GUEST) $(BUILD_DIR)/nbt-bridge1-cds-probe $(BUILD_DIR)/smoke.events
@@ -97,7 +97,9 @@ linux-vm-probe: LINUX_VM_RUN = \
 	-c "$(call LINUX_VM_PAGE,module,so)" -c "$(call LINUX_VM_PAGE,guest,guest)" \
 	-x 'settings gen=0 speed=fast' -x 'runner: guest exited status=0' -x 'pixels: 1555 to 565 +ok' \
 	-x 'companion smoke-module event go' -x 'companion smoke-module published rows from 20' \
-	-x 'companion smoke-guest event go' -x 'companion smoke-guest published rows from 20'
+	-x 'companion smoke-guest event go' -x 'companion smoke-guest published rows from 20' \
+	-x 'channels smoke-module diag=0 1af8' -x 'channels smoke-module hud=2 sent=1' \
+	-x 'channels smoke-guest diag=0 1af8' -x 'channels smoke-guest hud=2 sent=1'
 LINUX_VM_CAR = $(call linux_vm_background,$(LINUX_VM_FAKE) ./nbt-runner-linux --nbt-payload ./car-probe.$(1),15) \
 	-x '$(VM_GL_RECORD)' -x 'audio: tone kept up +ok' -x 'neon: d16-d31 preserved +ok'
 linux-vm-car: LINUX_VM_RUN = $(call LINUX_VM_CAR,so)

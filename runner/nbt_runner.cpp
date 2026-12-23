@@ -27,7 +27,9 @@
 
 #include <EGL/egl.h>
 
+#include "bridge_fd.hpp"
 #include "companion_port.hpp"
+#include "fake_channels.hpp"
 #include "fake_gl.h"
 #include "gl_softfp.h"
 #include "host_sys.h"
@@ -67,6 +69,14 @@ nbt_host_v1 g_host;
 
 /* --- application services --- */
 
+/* The manager's datagram channels beside its input: their descriptors. */
+int channel_fd(int32_t source) {
+  if (!g_lc->is_user_mode()) return -1;
+  return source == NBT_BRIDGE_DIAG  ? nbt::app::bridge_fd("NBT_DIAG_FD", 10)
+         : source == NBT_BRIDGE_HUD ? nbt::app::bridge_fd("NBT_HUD_FD", 21)
+                                    : -1;
+}
+
 int32_t app_info(nbt_app_info* out) {
   memset(out, 0, sizeof(*out));
   uint32_t f = 0;
@@ -78,6 +88,8 @@ int32_t app_info(nbt_app_info* out) {
   if (g_lc->touch_fd() >= 0) f |= NBT_APP_TOUCH;
   if (g_lc->gamepad_fd() >= 0) f |= NBT_APP_GAMEPAD;
   if (g_lc->is_user_mode() && nbt::app::companion_port::open()) f |= NBT_APP_COMPANION;
+  if (channel_fd(NBT_BRIDGE_DIAG) >= 0) f |= NBT_APP_DIAG;
+  if (channel_fd(NBT_BRIDGE_HUD) >= 0) f |= NBT_APP_HUD;
   out->flags = f;
   out->surface_id = g_lc->surface_id();
   snprintf(out->caps, sizeof(out->caps), "%s", g_lc->bridge_caps());
@@ -147,13 +159,21 @@ void app_busy(int32_t on) {
 
 int32_t bridge_recv(int32_t source, void* buf, uint32_t len) {
   const int fd = source == NBT_BRIDGE_CONTROLLER ? g_lc->controller_fd()
-                 : source == NBT_BRIDGE_TOUCH   ? g_lc->touch_fd()
+                 : source == NBT_BRIDGE_TOUCH    ? g_lc->touch_fd()
                  : source == NBT_BRIDGE_GAMEPAD  ? g_lc->gamepad_fd()
-                                                 : -1;
+                                                 : channel_fd(source);
   if (fd < 0) return -NBT_EBADF;
   const ssize_t n = recv(fd, buf, len, MSG_DONTWAIT);
   if (n >= 0) return static_cast<int32_t>(n);
   return errno == EAGAIN || errno == EWOULDBLOCK ? -NBT_EAGAIN : runner_host_error(errno);
+}
+
+int32_t bridge_send(int32_t source, const void* buf, uint32_t len) {
+  const int fd = channel_fd(source);
+  if (fd < 0) return -NBT_EBADF;
+  const ssize_t n = send(fd, buf, len, MSG_DONTWAIT);
+  if (n >= 0) return static_cast<int32_t>(n);
+  return errno == EAGAIN || errno == EWOULDBLOCK || errno == ENOBUFS ? -NBT_EAGAIN : runner_host_error(errno);
 }
 
 /* --- the phone page: this process has its descriptor and events file --- */
@@ -324,6 +344,7 @@ int main(int argc, char** argv) {
   g_host.app_request_stop = app_request_stop;
   g_host.app_busy = app_busy;
   g_host.bridge_recv = bridge_recv;
+  g_host.bridge_send = bridge_send;
   g_host.video_open = video_open;
   g_host.video_swap = video_swap;
   g_host.video_swap_interval = video_swap_interval;
@@ -348,6 +369,8 @@ int main(int argc, char** argv) {
     if (fd >= 0 && fd != 11 && dup2(fd, 11) == 11) close(fd);
     setenv("NBT_COMPANION_FD", "11", 1);
   }
+  const char* fake_channels = getenv("NBT_RUNNER_FAKE_CHANNELS");
+  if (fake_channels && strcmp(fake_channels, "1") == 0) runner_fake_channels(&g_host); /* tests without a manager */
   const char* fake_audio = getenv("NBT_RUNNER_FAKE_AUDIO");
   if (fake_audio && strcmp(fake_audio, "1") == 0)
     runner_fake_audio(&g_host); /* without a sound card */

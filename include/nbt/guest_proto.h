@@ -116,7 +116,9 @@ enum nbt_guest_op {
   NBT_GUEST_APP_BUSY,          /* a = 1 a long call starts, 0 it ended */
   /* host ABI video_present (NBT_RUNNER_CAP_CPU_VIDEO): the frame at the
    * arena's command area (NBTGL_CMD_OFF), at most NBTGL_CMD_SIZE bytes */
-  NBT_GUEST_VIDEO_PRESENT      /* payload: nbt_guest_frame */
+  NBT_GUEST_VIDEO_PRESENT,     /* payload: nbt_guest_frame */
+  /* host ABI bridge_send; an older runner answers -NBT_ENOSYS */
+  NBT_GUEST_BRIDGE_SEND        /* a = source; payload: the datagram */
 };
 
 typedef struct nbt_guest_frame {

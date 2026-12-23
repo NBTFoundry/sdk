@@ -18,9 +18,9 @@ VM_FAKE := NBT_LAUNCH=user NBT_SURFACE=5 NBT_RUNNER_FAKE_GL=1 NBT_RUNNER_FAKE_AU
 VM_EVENTS := $(BUILD_DIR)/smoke.events
 $(VM_EVENTS): | $(BUILD_DIR)
 	printf '1\tgo\t\n2\trows\t@20\n' > $@
-VM_PAGE = NBT_APP_ID=smoke-$(1) NBT_RUNNER_FAKE_COMPANION=/dev/shmem/smoke-$(1).page \
+VM_PAGE = NBT_APP_ID=smoke-$(1) NBT_RUNNER_FAKE_CHANNELS=1 NBT_RUNNER_FAKE_COMPANION=/dev/shmem/smoke-$(1).page \
 	NBT_COMPANION_EVENTS=/proc/boot/smoke.events $(VM_FAKE) nbt-runner --nbt-payload /proc/boot/smoke.$(2) \
-	--companion --stop-after-ms 1500
+	--companion --channels --stop-after-ms 1500
 VM_SMOKE := NBT_LAUNCH=check NBT_SETTING_SPEED=fast $(VM_ENV) nbt-runner --stop-after-ms 300 --nbt-payload
 # The car probe's draw loop, as the fake GL records it.
 VM_GL_RECORD := fake-gl: closed: 600 frames, 600 draws \(2400 vertices\), 2 shaders \(230 bytes\), \
@@ -68,6 +68,8 @@ vm-test: $(RUNNER_PROBE_QNX) $(NBT_RUNNER) $(PROBE_MODULE) $(PROBE_GUEST) $(SMOK
 		-x 'pixels: 1555 to 565 +ok' \
 		-x 'companion smoke-module event go' -x 'companion smoke-module published rows from 20' \
 		-x 'companion smoke-guest event go' -x 'companion smoke-guest published rows from 20' \
+		-x 'channels smoke-module diag=0 1af8' -x 'channels smoke-module hud=2 sent=1' \
+		-x 'channels smoke-guest diag=0 1af8' -x 'channels smoke-guest hud=2 sent=1' \
 		$^
 
 # nbt-asound.so under the car's loader: dlopen, the functions a program asks

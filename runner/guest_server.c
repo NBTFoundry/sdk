@@ -172,6 +172,9 @@ static void serve(const nbt_host_v1* H, int len) {
         out_len = r > 0 ? (uint32_t)r : 0;
       }
       break;
+    case NBT_GUEST_BRIDGE_SEND:
+      if (NBT_HOST_HAS(H, bridge_send)) rep.result = H->bridge_send(req->a, p1, req->len1);
+      break;
     case NBT_GUEST_DIR_OPEN:
       if (NBT_HOST_HAS(H, dir_open)) rep.result = text ? H->dir_open(text) : -NBT_EINVAL;
       break;

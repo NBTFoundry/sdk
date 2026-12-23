@@ -149,6 +149,10 @@ static int32_t g_bridge_recv(int32_t source, void* buf, uint32_t len) {
   if (len > 4096) len = 4096;
   return (int32_t)guest_call(NBT_GUEST_BRIDGE_RECV, source, (int32_t)len, NULL, 0, buf, len);
 }
+static int32_t g_bridge_send(int32_t source, const void* buf, uint32_t len) {
+  if (!buf || len > NBT_GUEST_MAX_PAYLOAD) return -NBT_EINVAL;
+  return (int32_t)guest_call(NBT_GUEST_BRIDGE_SEND, source, 0, buf, len, NULL, 0);
+}
 
 static int32_t g_dir_open(const char* path) { return path_call(NBT_GUEST_DIR_OPEN, path, 0, 0, NULL, 0); }
 static int32_t g_dir_read(int32_t dir, char* name, uint32_t name_len, uint32_t* mode) {
@@ -199,6 +203,7 @@ void guest_rpc_fill(nbt_host_v1* h) {
   h->app_request_stop = g_app_request_stop;
   h->app_busy = g_app_busy;
   h->bridge_recv = g_bridge_recv;
+  h->bridge_send = g_bridge_send;
   h->dir_open = g_dir_open;
   h->dir_read = g_dir_read;
   h->dir_close = g_dir_close;

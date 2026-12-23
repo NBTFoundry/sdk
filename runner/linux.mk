@@ -46,6 +46,25 @@ $(RUNNER_PROBE_LINUX): $(LINUX_COMMON_OBJS) $(LINUX_OBJ)/runner/runner_probe.o $
 .PHONY: linux-runner
 linux-runner: $(NBT_RUNNER_LINUX) $(RUNNER_PROBE_LINUX)
 
+# The UI kit, its text core and LVGL for NBT Manager on this unit (ui/ui.mk
+# has the other units'). A new archive each time, so no object stays behind.
+define linux_lib
+$(LIB_DIR)/lib$(1)-linux.a: $(call objs,linux,$(2))
+	@mkdir -p $$(dir $$@)
+	$$(NBT_MOD_AR) rcs $$@.new $$^
+	mv $$@.new $$@
+endef
+$(eval $(call linux_lib,nbt-ui,$(UI_SRC)))
+$(eval $(call linux_lib,nbt-ui-text,$(UI_TEXT_SRC)))
+$(eval $(call linux_lib,nbt-lvgl,$(LVGL_SRC)))
+$(eval $(call linux_lib,nbt-kd,$(KD_SRC)))
+$(call objs,linux,$(UI_SRC) $(LVGL_SRC)): $(UI_DEPS)
+$(call objs,linux,$(UI_SRC) $(LVGL_SRC)): LINUX_INC += $(UI_INC) $(NBT_MOD_NEON)
+$(call objs,linux,$(LVGL_SRC)): WARN := -w
+
+.PHONY: linux-ui
+linux-ui: $(foreach l,nbt-ui nbt-ui-text nbt-lvgl nbt-kd,$(LIB_DIR)/lib$(l)-linux.a)
+
 # The checks of tools/qnx65-vm/vm.mk in the unit's own system, in an emulator
 # (GL and audio faked). LINUX_VM: a program that boots it, called as
 #   LINUX_VM [-t SECONDS] -c COMMAND... -x REGEX... FILE...

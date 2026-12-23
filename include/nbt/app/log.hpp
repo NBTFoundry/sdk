@@ -3,6 +3,7 @@
 #define NBT_APP_LOG_HPP
 
 #include <stdarg.h>
+#include <stddef.h>
 
 #if defined(__GNUC__)
 #define NBT_APP_PRINTF(fmt, args) __attribute__((format(printf, fmt, args)))
@@ -35,8 +36,13 @@ const char* log_current_stage();
 
 /* On SIGSEGV, SIGABRT, SIGBUS, SIGFPE and SIGILL: one line
  * "[tag] FATAL sig=... code=... addr=... stage=..." (plus pc, lr and sp, and
- * the library each lies in, on QNX ARM), then the default action. */
+ * the library each lies in, on a head unit), then the default action. */
 void log_install_crash_handlers();
+
+/* Code loaded without the system's loader (nbt-runner's module on Linux), for
+ * the crash lines: `size` bytes from `base`, of the file `path` (kept, not
+ * copied). NULL and 0 once it is unloaded. */
+void log_set_loaded_code(const char* path, const void* base, size_t size);
 
 }  // namespace app
 }  // namespace nbt

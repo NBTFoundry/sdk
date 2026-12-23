@@ -506,6 +506,7 @@ DEPS := $(shell find $(OBJ_DIR) -name '*.d' 2>/dev/null)
 include module/module.mk
 include guest/guest.mk
 include runner/runner.mk
+
 include tools/h264probe/h264probe.mk
 .PHONY: libs-h264-qnx
 libs-h264-qnx: $(H264_QNX_LIBS)
@@ -517,6 +518,7 @@ $(LIB_DIR)/libnbt-h264-qnx.a: $(call h264_objs,qnx)
 	$(NBT_MOD_AR) rcs $@ $^
 endif
 include tools/qnx65-vm/vm.mk
+include runner/linux.mk
 include tests/loopback.mk
 
 # The toolchain's QNX header for the host build of asound/ (NBT_QNX: module/flags.mk).
@@ -529,6 +531,7 @@ $(call nbt_stamp,$(call stamp,host),$(CC) $(INC) $(HOST_CFLAGS) | $(CXX) $(INC) 
 $(call nbt_stamp,$(call stamp,asan),$(CC) $(INC) $(ASAN_CFLAGS) | $(CXX) $(INC) $(ASAN_CXXFLAGS),$(CC) $(CXX))
 $(call nbt_stamp,$(call stamp,loopback),$(CC) $(LOOPBACK_CFLAGS) | $(CXX) $(INC) $(HOST_CXXFLAGS),$(CC) $(CXX))
 $(call nbt_stamp,$(call stamp,qnx),$(NBT_QNX_CC) $(QNX_CFLAGS) | $(NBT_QNX_CXX) $(QNX_CXXFLAGS),,$(NBT_TOOLCHAIN)/VERSION)
+$(call nbt_stamp,$(call stamp,linux),$(if $(NBT_LINUX_CFLAGS),$(LINUX_CFLAGS) | $(LINUX_CXXFLAGS)),,$(NBT_TOOLCHAIN)/VERSION)
 $(call nbt_stamp,$(call stamp,qnx-sdp),$(if $(QNX_ENV),$(QNX_ENV) $(QCC) $(QNX_SDP_CFLAGS) | $(QNX_SDP_CXXFLAGS) \
 	| $(RUNNER_FLAGS)))
 $(call nbt_stamp,$(call stamp,module),$(NBT_MOD_CC) $(MODULE_CFLAGS) | $(MODULE_CXXFLAGS) | $(MOD_CFLAGS) \

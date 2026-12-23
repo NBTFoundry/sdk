@@ -31,6 +31,16 @@ extern "C" {
 #define NBT_HOST_ABI_MAJOR 1
 #define NBT_HOST_ABI_MINOR 1
 
+/* On functions of the table with float or double arguments or results, and on
+ * the OpenGL ES entry points gl_proc returns: the softfp convention above,
+ * also in a runner whose own code passes them in VFP registers (EntryNav2,
+ * a hard-float Linux system). */
+#if defined(__ARM_PCS_VFP)
+#define NBT_HOST_CALL __attribute__((pcs("aapcs")))
+#else
+#define NBT_HOST_CALL
+#endif
+
 /* The stack of a thread that runs application code without asking for a
  * size (pthread's default, a guest's audio thread). */
 #define NBT_APP_STACK_SIZE (256u << 10)
@@ -193,8 +203,8 @@ typedef struct nbt_host_v1 {
   void (*exit_process)(int32_t status);
 
   /* ABI self-test hooks (probe only; the runner may leave them NULL). */
-  double (*abi_test_mix)(int32_t a, double b, float c, int64_t d, float e);
-  double (*abi_test_callback)(double (*fn)(float, double, int64_t, int32_t));
+  double (NBT_HOST_CALL *abi_test_mix)(int32_t a, double b, float c, int64_t d, float e);
+  double (NBT_HOST_CALL *abi_test_callback)(double (NBT_HOST_CALL *fn)(float, double, int64_t, int32_t));
 
   /* --- v1.1: application services --- */
 

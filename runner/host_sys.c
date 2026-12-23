@@ -358,10 +358,10 @@ static void h_exit_process(int32_t status) {
 
 /* --- ABI self-test --- */
 
-static double h_abi_test_mix(int32_t a, double b, float c, int64_t d, float e) {
+static double NBT_HOST_CALL h_abi_test_mix(int32_t a, double b, float c, int64_t d, float e) {
   return (double)a + b * 2.0 + (double)c * 3.0 + (double)d + (double)e * 5.0;
 }
-static double h_abi_test_callback(double (*fn)(float, double, int64_t, int32_t)) {
+static double NBT_HOST_CALL h_abi_test_callback(double (NBT_HOST_CALL *fn)(float, double, int64_t, int32_t)) {
   return fn(1.5f, 2.25, (int64_t)3 << 33, -9);
 }
 

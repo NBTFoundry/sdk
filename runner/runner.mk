@@ -12,8 +12,8 @@ RUNNER_OBJ := $(OBJ_DIR)/qnx-sdp/runner
 RUNNER_FLAGS := $(QNX_SDP_ARM_STATE) -Irunner -Icommon -I$(GL_STREAM_DIR) -include runner/gles2_qnx.h
 # Shared by both runners: system services, module loading, the guest server
 # and its GL decoder.
-RUNNER_COMMON_OBJS := $(addprefix $(RUNNER_OBJ)/,host_sys.o module_loader.o guest_server.o gl_runner.o \
-	gl_decode.o)
+RUNNER_COMMON_OBJS := $(addprefix $(RUNNER_OBJ)/,host_sys.o module_loader.o guest_server.o \
+	guest_port_qnx.o gl_runner.o gl_decode.o)
 NBT_RUNNER := $(BUILD_DIR)/nbt-runner
 NBT_RUNNER_OBJS := $(RUNNER_COMMON_OBJS) $(addprefix $(RUNNER_OBJ)/,nbt_runner.o fake_gl.o membench.o)
 RUNNER_PROBE_QNX := $(BUILD_DIR)/runner-probe-qnx
@@ -28,8 +28,8 @@ $(RUNNER_CXX_OBJS): $(RUNNER_OBJ)/%.o: runner/%.cpp $(GL_STREAM_GEN) $(call stam
 	. "$(QNX_ENV)" && $(QCC) $(QNX_SDP_CXXFLAGS) $(RUNNER_FLAGS) $(QNX_SDP_DEPFLAGS) -c $< -o $@
 
 # The runners' C sources: their own, the shared benchmark, the generated decoders.
-RUNNER_C_OBJS := $(addprefix $(RUNNER_OBJ)/,host_sys.o module_loader.o guest_server.o gl_runner.o \
-	fake_gl.o runner_probe.o)
+RUNNER_C_OBJS := $(addprefix $(RUNNER_OBJ)/,host_sys.o module_loader.o guest_server.o \
+	guest_port_qnx.o gl_runner.o fake_gl.o runner_probe.o)
 define runner_c
 $(1): $(RUNNER_OBJ)/%.o: $(2)/%.c $(GL_STREAM_GEN) $(call stamp,qnx-sdp) | qnx-env
 	@mkdir -p $$(dir $$@)

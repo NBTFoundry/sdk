@@ -178,6 +178,33 @@ static void check_foreign_thread(void) {
   check("threads: host thread uses libc", ok && foreign_ok);
 }
 
+/* Detached threads give everything back: more of them in turn than a guest
+ * can have at once, some detached while they run, some after they ended. */
+static uint32_t detached_ended;
+
+static void* detached_thread(void* arg) {
+  if (arg) nbt_host->sleep_ns(2000000);
+  __atomic_add_fetch(&detached_ended, 1, __ATOMIC_ACQ_REL);
+  return NULL;
+}
+
+static void check_detached_threads(void) {
+  uint32_t made = 0;
+  int ok = 1;
+  for (int round = 0; round < 40; ++round) {
+    pthread_t t[10];
+    for (int i = 0; i < 10 && ok; ++i) {
+      ok = pthread_create(&t[i], NULL, detached_thread, (void*)(intptr_t)(i & 1)) == 0;
+      made += (uint32_t)ok;
+    }
+    nbt_host->sleep_ns(1000000);
+    for (int i = 0; i < 10 && ok; ++i) ok = pthread_detach(t[i]) == 0;
+    for (int i = 0; i < 1000 && __atomic_load_n(&detached_ended, __ATOMIC_ACQUIRE) < made; ++i)
+      nbt_host->sleep_ns(1000000);
+  }
+  check("threads: 400 detached", ok && made == 400 && __atomic_load_n(&detached_ended, __ATOMIC_ACQUIRE) == made);
+}
+
 /* 6. malloc */
 static void check_malloc(void) {
   enum { SLOTS = 512 };
@@ -438,6 +465,7 @@ int main(int argc, char** argv) {
   check_tls();
   check_threads();
   check_foreign_thread();
+  check_detached_threads();
   check_malloc();
   check_files();
   check_exec_memory();

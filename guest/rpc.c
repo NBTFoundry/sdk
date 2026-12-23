@@ -1,16 +1,11 @@
 /* SPDX-License-Identifier: MPL-2.0 */
 /* Mode B guest: what the runner serves (include/nbt/guest_proto.h), one
- * MsgSendv per request: output, files confined to the application's folders,
+ * message per request: output, files confined to the application's folders,
  * randomness and the application services (guest.h). */
 #include <stddef.h>
 #include <string.h>
 
 #include "guest.h"
-#include "qnx_kernel.h"
-
-static int runner_coid = -1;
-
-void guest_rpc_init(int coid) { runner_coid = coid; }
 
 /* One request: its header filled here, up to two payloads, the output back. */
 static int64_t request(nbt_guest_req* req, const void* p1, uint32_t n1, const void* p2, uint32_t n2, void* out,
@@ -18,10 +13,9 @@ static int64_t request(nbt_guest_req* req, const void* p1, uint32_t n1, const vo
   req->type = NBT_GUEST_MSG_TYPE;
   req->len1 = n1;
   req->len2 = n2;
-  struct qk_iov send[3] = {{req, sizeof(*req)}, {p1, n1}, {p2, n2}};
+  const struct guest_buffer send[3] = {{req, sizeof(*req)}, {p1, n1}, {p2, n2}};
   nbt_guest_rep rep = {-NBT_EIO};
-  struct qk_iov recv[2] = {{&rep, sizeof(rep)}, {out, out_len}};
-  if (qk_msg_sendv(runner_coid, send, 3, recv, out ? 2 : 1) < 0) return -NBT_EIO;
+  if (guest_kernel->call(send, &rep, out, out_len) < 0) return -NBT_EIO;
   return rep.result;
 }
 

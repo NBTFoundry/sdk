@@ -34,6 +34,18 @@ struct nbt_note {
 __attribute__((section(".note.nbt"), used, aligned(4))) static const struct nbt_note nbt_note = {
     4, 12, 1, {'N', 'B', 'T', '\0'}, NBT_HOST_ABI_MAJOR, NBT_HOST_ABI_MINOR, NBT_MODULE_MODE};
 
+#if NBT_MODULE_MODE == 2 && defined(__arm__)
+/* The kernels this guest starts on (nbt/app/payload.h, NBT_SYSTEM_*): QNX and
+ * Linux (guest/qnx.c, guest/linux.c). */
+struct nbt_systems_note {
+  uint32_t namesz, descsz, type;
+  char name[4];
+  uint32_t systems;
+};
+__attribute__((section(".note.nbt"), used, aligned(4))) static const struct nbt_systems_note nbt_systems = {
+    4, 4, 2, {'N', 'B', 'T', '\0'}, 1 | 2};
+#endif
+
 uintptr_t __stack_chk_guard = 0x5f3a9c1du;
 
 /* Identifies this module to __cxa_atexit (C++ static destructors). */

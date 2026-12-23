@@ -18,10 +18,15 @@ enum {
   RUNNER_SIGNALED = 128      /* + the signal that killed a guest */
 };
 
-/* Mode A: dlopen (RTLD_NOW | RTLD_LOCAL), the module's entry, dlclose. */
+/* Mode A: loads the module (QNX: dlopen, RTLD_NOW | RTLD_LOCAL; Linux:
+ * module_elf.h), calls its entry, unloads it. */
 int runner_run_module(const char* path, int argc, char** argv, const nbt_host_v1* host);
 
-/* Mode B (QNX only): spawns the guest at `path` with `argv` and serves its
+/* When set, told where a module lies that no system loader knows of (Linux),
+ * and NULL and 0 before it goes: for crash lines. */
+extern void (*runner_module_mapped)(const char* path, const void* base, size_t size);
+
+/* Mode B: spawns the guest at `path` with `argv` and serves its
  * requests with `host` until it ends; a guest still running after timeout_s
  * (0: no limit) is killed as hung. */
 int runner_run_guest(const char* path, char* const argv[], const nbt_host_v1* host, int timeout_s);

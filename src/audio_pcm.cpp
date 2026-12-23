@@ -24,9 +24,6 @@ namespace app {
 
 namespace {
 
-/* Failed writes in a row after which the output counts as off (the car in
- * standby) rather than busy. */
-const int kOutageWrites = 50;
 /* The A2I input: failed writes (each half a second without a free buffer)
  * after which it counts as off, and openings without sound after which the
  * audio connection is built again once it plays. */
@@ -34,6 +31,10 @@ const int kA2iOffWrites = 8;
 const int kA2iRefreshAfter = 2;
 
 #ifdef __QNXNTO__
+
+/* Failed writes in a row after which the output counts as off (the car in
+ * standby) rather than busy. */
+const int kOutageWrites = 50;
 
 typedef int (*QnxOpenPreferredFn)(snd_pcm_t** handle, int* card, int* device, int mode);
 typedef int (*QnxPluginInfoFn)(snd_pcm_t* handle, snd_pcm_channel_info_t* info);

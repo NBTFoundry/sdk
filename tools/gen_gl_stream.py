@@ -10,6 +10,8 @@ and the runner executes them on its context. From Khronos' gl.xml this writes:
   gl_encode.c     (guest)   one encoder per command, the table for gl_proc
   gl_decode.c     (runner)  one decoder per command: checks, then the call
   gl_functions.h  (runner)  the table of the driver's entry points
+  gl_softfp.c     (runner)  on a hard-float system, the entry points with
+                            float arguments, callable by softfp payloads
   gl_redirect.h   (tests)   gl* calls through a table (tests/gl_loopback.cpp)
 
 Commands whose sizes depend on GL state are hand-written on both sides
@@ -21,7 +23,7 @@ import os
 import re
 import sys
 
-from glregistry import gles2_commands
+from glregistry import gles2_commands, gles2_float_extensions
 
 # Hand-written on both sides (state-dependent sizes, client arrays, strings).
 SPECIAL = {
@@ -191,10 +193,10 @@ def generate(commands):
     enc = [BANNER, "#include <string.h>", "", "#include \"gl_stream_guest.h\"", ""]
     dec = [BANNER, "#include <string.h>", "", "#include \"gl_runner.h\"", ""]
     fns = [BANNER, "#ifndef NBT_GL_FUNCTIONS_H", "#define NBT_GL_FUNCTIONS_H", "",
-           "#include <GLES2/gl2.h>", "", "struct nbtgl_functions {"]
+           "#include <GLES2/gl2.h>", "", "#include \"nbt/host_abi.h\"", "", "struct nbtgl_functions {"]
     entries, decoders = [], []
     for c in commands:
-        fns.append("  %s (GL_APIENTRY *%s)(%s);" % (c.ret, c.name[2:], c.types()))
+        fns.append("  %s (NBT_HOST_CALL GL_APIENTRY *%s)(%s);" % (c.ret, c.name[2:], c.types()))
         if c.name in SPECIAL:
             enc.append("%s nbtgl_special_%s(%s);" % (c.ret, c.name, c.decl()))
             entries.append('  {"%s", (void*)nbtgl_special_%s},' % (c.name, c.name))
@@ -244,10 +246,45 @@ def generate(commands):
             "gl_redirect.h": red}
 
 
+def softfp(commands, refused):
+    """Payloads call OpenGL ES with float arguments in core registers; a
+    hard-float driver reads them from VFP registers. One function per command
+    that has any, called one way and calling the other."""
+    out = [BANNER, "#include <GLES2/gl2.h>", "#include <string.h>", "", "#include \"gl_softfp.h\"", ""]
+    wrapped = [c for c in commands if any(p.base in FLOATS and not p.pointer for p in c.params)]
+    for c in wrapped:
+        if c.ret != "void":
+            sys.exit("%s: a result to pass on" % c.name)
+        out.append("static %s (GL_APIENTRY *hf_%s)(%s);" % (c.ret, c.name, c.types()))
+        out.append("static NBT_HOST_CALL %s sf_%s(%s) { hf_%s(%s); }" % (c.ret, c.name, c.decl(), c.name, c.args()))
+    out += ["", "static const struct {", "  const char* name;", "  void** driver;", "  void* wrapper;",
+            "} wrappers[] = {"]
+    out += ['    {"%s", (void**)&hf_%s, (void*)sf_%s},' % ((c.name,) * 3) for c in wrapped]
+    out += ["};", "", "/* Extension functions with float arguments: none has a wrapper. */",
+            "static const char* const refused[] = {"]
+    out += ['    "%s",' % n for n in refused]
+    out += ["};", "",
+            "void* nbtgl_softfp(const char* name, void* driver) {",
+            "  if (!driver) return NULL;",
+            "  for (size_t i = 0; i < sizeof(wrappers) / sizeof(wrappers[0]); ++i)",
+            "    if (strcmp(name, wrappers[i].name) == 0) {",
+            "      *wrappers[i].driver = driver;",
+            "      return wrappers[i].wrapper;",
+            "    }",
+            "  for (size_t i = 0; i < sizeof(refused) / sizeof(refused[0]); ++i)",
+            "    if (strcmp(name, refused[i]) == 0) return NULL;",
+            "  return driver;",
+            "}"]
+    return out
+
+
 def main():
     if len(sys.argv) != 3:
         sys.exit(__doc__.strip().splitlines()[-1])
-    for name, lines in generate(gles2_commands(sys.argv[1])).items():
+    commands = gles2_commands(sys.argv[1])
+    files = generate(commands)
+    files["gl_softfp.c"] = softfp(commands, gles2_float_extensions(sys.argv[1]))
+    for name, lines in files.items():
         write(os.path.join(sys.argv[2], name), "\n".join(lines) + "\n")
 
 

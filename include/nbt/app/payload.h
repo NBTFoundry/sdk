@@ -16,10 +16,16 @@ extern "C" {
 
 enum { NBT_PAYLOAD_MODULE = 1, NBT_PAYLOAD_GUEST = 2 };
 
+/* The kernels a payload runs on. A module calls none itself: every system of
+ * its CPU. A guest says so in a second note (type 2, one word of these bits);
+ * without it, QNX alone. */
+enum { NBT_SYSTEM_QNX = 1, NBT_SYSTEM_LINUX = 2 };
+
 typedef struct nbt_payload_info {
   uint32_t abi_major;
   uint32_t abi_minor;
-  uint32_t mode; /* NBT_PAYLOAD_* (the note's mode) */
+  uint32_t mode;    /* NBT_PAYLOAD_* (the note's mode) */
+  uint32_t systems; /* NBT_SYSTEM_* */
 } nbt_payload_info;
 
 /* Reads the .note.nbt of the ELF file at `path` and checks it against the ELF

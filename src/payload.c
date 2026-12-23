@@ -44,6 +44,8 @@ int nbt_payload_parse(const uint8_t* d, size_t size, nbt_payload_info* out, cons
   if (phentsize < 32 || phnum == 0 || phnum > 64 || phoff > size ||
       (size_t)phnum * phentsize > size - phoff)
     return fail(why, "bad program headers");
+  int found = 0;
+  uint32_t systems = 0;
   for (uint16_t i = 0; i < phnum; ++i) {
     const uint8_t* ph = d + phoff + (size_t)i * phentsize;
     if (rd32(ph) != 4 /* PT_NOTE */) continue;
@@ -55,21 +57,31 @@ int nbt_payload_parse(const uint8_t* d, size_t size, nbt_payload_info* out, cons
       const uint32_t namesz = rd32(n), descsz = rd32(n + 4), ntype = rd32(n + 8);
       const uint32_t name_room = (namesz + 3u) & ~3u, desc_room = (descsz + 3u) & ~3u;
       if (namesz > 64 || descsz > 1024 || name_room + desc_room > len - pos - 12) break;
-      if (namesz == 4 && rd32(n + 12) == kNoteName && ntype == 1 && descsz >= 12) {
-        const uint8_t* desc = n + 12 + name_room;
-        out->abi_major = rd32(desc);
-        out->abi_minor = rd32(desc + 4);
-        out->mode = rd32(desc + 8);
-        if (out->mode == NBT_PAYLOAD_MODULE && type != 3 /* ET_DYN */)
-          return fail(why, "module is not ET_DYN");
-        if (out->mode == NBT_PAYLOAD_GUEST && type != 2 /* ET_EXEC */)
-          return fail(why, "guest is not ET_EXEC");
-        if (out->mode != NBT_PAYLOAD_MODULE && out->mode != NBT_PAYLOAD_GUEST)
-          return fail(why, "unknown mode");
-        return 0;
+      const uint8_t* desc = n + 12 + name_room;
+      if (namesz == 4 && rd32(n + 12) == kNoteName) {
+        if (ntype == 1 && descsz >= 12 && !found) {
+          found = 1;
+          out->abi_major = rd32(desc);
+          out->abi_minor = rd32(desc + 4);
+          out->mode = rd32(desc + 8);
+        } else if (ntype == 2 && descsz >= 4) {
+          systems = rd32(desc);
+        }
       }
       pos += 12 + name_room + desc_room;
     }
+  }
+  if (found) {
+    if (out->mode == NBT_PAYLOAD_MODULE && type != 3 /* ET_DYN */)
+      return fail(why, "module is not ET_DYN");
+    if (out->mode == NBT_PAYLOAD_GUEST && type != 2 /* ET_EXEC */)
+      return fail(why, "guest is not ET_EXEC");
+    if (out->mode != NBT_PAYLOAD_MODULE && out->mode != NBT_PAYLOAD_GUEST)
+      return fail(why, "unknown mode");
+    out->systems = out->mode == NBT_PAYLOAD_MODULE ? (uint32_t)(NBT_SYSTEM_QNX | NBT_SYSTEM_LINUX)
+                   : systems                       ? systems
+                                                   : (uint32_t)NBT_SYSTEM_QNX;
+    return 0;
   }
   return fail(why, "no NBT ABI note");
 }

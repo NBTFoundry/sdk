@@ -7,12 +7,16 @@
  * as these messages over one connection to the runner's channel.
  *
  * The runner passes, in the guest's environment:
- *   NBT_GUEST_CHANNEL=<runner pid>/<chid>
+ *   NBT_GUEST_CHANNEL=<runner pid>/<chid>   on QNX
+ *   NBT_GUEST_SOCKET=<fd>   on Linux: a connected SOCK_SEQPACKET socket;
+ *                    present, the guest makes Linux system calls
  *   NBT_GUEST_ARENA=<fd>/<address, hex>/<size>   a shared-memory object the
  *                    guest maps at the same address as the runner
  *
- * Every request is one MsgSendv: a nbt_guest_req header, then len1 bytes and
- * len2 bytes of payload. The reply is a nbt_guest_rep, then the op's output.
+ * Every request is one MsgSendv (QNX) or one packet (Linux): a nbt_guest_req
+ * header, then len1 bytes and len2 bytes of payload. The reply is a
+ * nbt_guest_rep, then the op's output. On Linux the guest sends the next
+ * request once it has the reply; one shorter than nbt_guest_rep refuses it.
  * Results follow host_abi.h: >= 0, or a negative NBT_E* value.
  *
  * Compatibility: the guest's half is linked into the application, the

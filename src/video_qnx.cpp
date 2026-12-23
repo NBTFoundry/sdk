@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-#include "video_qnx.hpp"
+#include "video_panel.hpp"
 
 /* NBT Evo's (QNX Screen, libKD's Screen windows); the original NBT's window is
  * video_kd.cpp's. */
@@ -437,8 +437,8 @@ void close_state(QnxVideoState* s) {
 
 }  // namespace
 
-bool qnx_video_open(int surface_id, VideoNative* native, EGLDisplay* dpy, EGLSurface* surf,
-                    EGLContext* ctx, int* win_w, int* win_h) {
+bool panel_video_open(int surface_id, VideoNative* native, EGLDisplay* dpy, EGLSurface* surf,
+                      EGLContext* ctx, int* win_w, int* win_h) {
   QnxVideoState s;
   if (!open_state(surface_id, &s)) return false;
   native->screen_ctx = s.screen_ctx;
@@ -453,7 +453,7 @@ bool qnx_video_open(int surface_id, VideoNative* native, EGLDisplay* dpy, EGLSur
   return true;
 }
 
-void qnx_video_close(VideoNative* native, EGLDisplay* dpy, EGLSurface* surf, EGLContext* ctx) {
+void panel_video_close(VideoNative* native, EGLDisplay* dpy, EGLSurface* surf, EGLContext* ctx) {
   QnxVideoState s;
   memset(&s, 0, sizeof(s));
   s.screen_ctx = native->screen_ctx;

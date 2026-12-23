@@ -6,7 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#if defined(__QNXNTO__)
+#if defined(__QNXNTO__) || defined(NBT_ENTRYNAV2)
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <ucontext.h>
@@ -24,6 +24,11 @@ enum { kTagMax = 23 };
 char g_tag[kTagMax + 1];
 const char* volatile g_stage = "startup";
 bool g_debug_enabled = false;
+struct {
+  const char* path;
+  const void* base;
+  size_t size;
+} g_loaded; /* log_set_loaded_code */
 
 const char* tag() {
   return g_tag[0] ? g_tag : "app";
@@ -95,10 +100,10 @@ size_t append_dec(char* dst, size_t pos, size_t cap, int v) {
   return pos;
 }
 
-#if defined(__QNXNTO__) && (defined(__ARM__) || defined(__X86__))
+#if (defined(__QNXNTO__) && (defined(__ARM__) || defined(__X86__))) || defined(NBT_ENTRYNAV2)
 #define NBT_LOG_CRASH_REGISTERS 1
 
-/* What a crash line reports on either head unit: where it stopped (pc), the
+/* What a crash line reports on every head unit: where it stopped (pc), the
  * code it would return to (lr) and the stack (sp). */
 struct CrashRegisters {
   uintptr_t pc, lr, sp;
@@ -155,7 +160,11 @@ uintptr_t scan_return_address(uintptr_t sp) {
 
 CrashRegisters crash_registers(const ucontext_t* uc) {
   CrashRegisters r;
-#if defined(__ARM__)
+#if defined(NBT_ENTRYNAV2)
+  r.pc = static_cast<uintptr_t>(uc->uc_mcontext.arm_pc);
+  r.lr = static_cast<uintptr_t>(uc->uc_mcontext.arm_lr);
+  r.sp = static_cast<uintptr_t>(uc->uc_mcontext.arm_sp);
+#elif defined(__ARM__)
   r.pc = static_cast<uintptr_t>(uc->uc_mcontext.cpu.gpr[ARM_REG_PC]);
   r.lr = static_cast<uintptr_t>(uc->uc_mcontext.cpu.gpr[ARM_REG_LR]);
   r.sp = static_cast<uintptr_t>(uc->uc_mcontext.cpu.gpr[ARM_REG_SP]);
@@ -174,7 +183,13 @@ void log_code_address(const char* name, uintptr_t address) {
   pos = append_str(msg, pos, sizeof(msg), name);
   Dl_info info;
   memset(&info, 0, sizeof(info));
-  if (!dladdr(reinterpret_cast<void*>(address), &info) || !info.dli_fname) {
+  const uintptr_t loaded = reinterpret_cast<uintptr_t>(g_loaded.base);
+  if (loaded && address - loaded < g_loaded.size) {
+    pos = append_str(msg, pos, sizeof(msg), " in ");
+    pos = append_str(msg, pos, sizeof(msg), g_loaded.path);
+    pos = append_str(msg, pos, sizeof(msg), "+");
+    pos = append_hex(msg, pos, sizeof(msg), address - loaded);
+  } else if (!dladdr(reinterpret_cast<void*>(address), &info) || !info.dli_fname) {
     pos = append_str(msg, pos, sizeof(msg), " in no loaded object");
   } else {
     pos = append_str(msg, pos, sizeof(msg), " in ");
@@ -280,6 +295,12 @@ void log_stage(const char* stage) {
 
 const char* log_current_stage() {
   return g_stage;
+}
+
+void log_set_loaded_code(const char* path, const void* base, size_t size) {
+  g_loaded.path = path;
+  g_loaded.base = base;
+  g_loaded.size = size;
 }
 
 void log_install_crash_handlers() {

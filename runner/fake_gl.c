@@ -118,7 +118,7 @@ static void GL_APIENTRY f_buffer_data(GLenum t, GLsizeiptr size, const void* dat
   rec.buffer_bytes += (unsigned)size;
   for (GLsizeiptr i = 0; data && i < size; ++i) rec.buffer_sum = rec.buffer_sum * 31 + ((const uint8_t*)data)[i];
 }
-static void GL_APIENTRY f_uniform1f(GLint loc, GLfloat v) { (void)loc; rec.last_uniform = v; }
+static NBT_HOST_CALL void GL_APIENTRY f_uniform1f(GLint loc, GLfloat v) { (void)loc; rec.last_uniform = v; }
 static void GL_APIENTRY f_draw_arrays(GLenum m, GLint first, GLsizei count) {
   (void)m, (void)first;
   ++rec.draws;

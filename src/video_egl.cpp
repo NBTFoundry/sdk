@@ -8,9 +8,9 @@
 #include "nbt/app/log.hpp"
 #include "nbt/app/video.hpp"
 #include "nbt/app/video_kd.hpp"
-#include "video_qnx.hpp"
+#include "video_panel.hpp"
 
-#ifndef __QNXNTO__
+#if NBT_VIDEO_DESKTOP
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <X11/keysym.h>
@@ -38,7 +38,7 @@ const int kDefaultHostHeight = 480;
 }  // namespace
 
 int host_key_from_x11_keysym(unsigned long keysym) {
-#ifndef __QNXNTO__
+#if NBT_VIDEO_DESKTOP
   switch (keysym) {
     case XK_Escape:
       return kHostKeyEscape;
@@ -95,7 +95,7 @@ VideoEgl::~VideoEgl() {
   shutdown();
 }
 
-#ifndef __QNXNTO__
+#if NBT_VIDEO_DESKTOP
 /* NBT_VIDEO_CPU: the desktop's window as the original NBT's, shown by
  * present_pixels() alone (its pixels scaled as the KD window scales them,
  * then put on the X11 window). */
@@ -325,7 +325,7 @@ bool VideoEgl::open_kd(int surface_id) {
 #endif
 
 bool VideoEgl::cpu_only() const {
-#ifndef __QNXNTO__
+#if NBT_VIDEO_DESKTOP
   if (host_cpu_) return true;
 #endif
   return kd_ != NULL;
@@ -341,7 +341,7 @@ bool VideoEgl::present_pixels(const void* pixels, int width, int height, size_t 
     return true;
   }
   log_info("display: frame not shown: %s", why);
-#elif !defined(__QNXNTO__)
+#elif NBT_VIDEO_DESKTOP
   if (host_cpu_) return present_host_cpu(pixels, width, height, pitch, layout);
 #else
   (void)pixels, (void)width, (void)height, (void)pitch, (void)layout;
@@ -365,9 +365,9 @@ bool VideoEgl::init(int surface_id, const VideoConfig* config) {
   (void)present_pixels(&kBlack, 1, 1, 4);
   return true;
 #else
-#if defined(__QNXNTO__)
+#if !NBT_VIDEO_DESKTOP
   (void)cfg;
-  if (!qnx_video_open(surface_id, &native_, &dpy_, &surf_, &ctx_, &win_w_, &win_h_)) {
+  if (!panel_video_open(surface_id, &native_, &dpy_, &surf_, &ctx_, &win_w_, &win_h_)) {
     shutdown();
     return false;
   }
@@ -437,9 +437,9 @@ void VideoEgl::shutdown() {
   delete deadline_;
   deadline_ = NULL;
   memset(&native_, 0, sizeof(native_));
-#elif defined(__QNXNTO__)
+#elif !NBT_VIDEO_DESKTOP
   if (dpy_ != EGL_NO_DISPLAY || native_.screen_ctx || native_.kd_lib) {
-    qnx_video_close(&native_, &dpy_, &surf_, &ctx_);
+    panel_video_close(&native_, &dpy_, &surf_, &ctx_);
   }
 #else
   if (dpy_ != EGL_NO_DISPLAY) {
@@ -462,7 +462,7 @@ void VideoEgl::shutdown() {
 }
 
 int VideoEgl::event_fd() const {
-#ifndef __QNXNTO__
+#if NBT_VIDEO_DESKTOP
   if (native_.x_display) return ConnectionNumber(static_cast<Display*>(native_.x_display));
 #endif
   return -1;
@@ -471,7 +471,7 @@ int VideoEgl::event_fd() const {
 bool VideoEgl::poll_event(HostEvent* out) {
   if (!out) return false;
   memset(out, 0, sizeof(*out));
-#ifndef __QNXNTO__
+#if NBT_VIDEO_DESKTOP
   Display* xdpy = static_cast<Display*>(native_.x_display);
   if (!xdpy) return false;
   const Atom wm_del = XInternAtom(xdpy, "WM_DELETE_WINDOW", False);

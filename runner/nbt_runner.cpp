@@ -1,19 +1,19 @@
 // SPDX-License-Identifier: MPL-2.0
-// nbt-runner: runs an NBT application built without the QNX SDP.
+// nbt-runner: runs an NBT application built without the head unit's system.
 //
 //   nbt-runner [--ready-fd N --lease-fd N] [--nbt-payload PATH] [arguments...]
 //   nbt-runner --mixer <address>   NBT Manager's audio mixer (nbt/app/audio_mix.hpp)
 //
 // The runner is an ordinary NBT Manager application (nbt/app/lifecycle.hpp):
 // it takes the bridge, then loads the payload and gives it the host ABI
-// (include/nbt/host_abi.h), backed by the SDK's QNX classes:
-//  - a module (ET_DYN, note mode 1) is loaded in this process with dlopen and
-//    called directly;
-//  - a guest (ET_EXEC, mode 2) runs as a child process with no QNX code in it
+// (include/nbt/host_abi.h), backed by the SDK's classes for the head unit:
+//  - a module (ET_DYN, note mode 1) is loaded in this process and called
+//    directly (runner/module_loader.c);
+//  - a guest (ET_EXEC, mode 2) runs as a child process with no system code in it
 //    and asks for the same services by message (runner/guest_server.c).
 // The payload is --nbt-payload, else one appended to this executable
 // (test packages, nbt/app/payload.h). The runner is the only application-side
-// code linked with QNX libraries.
+// code linked with the head unit's libraries.
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -29,6 +29,7 @@
 
 #include "companion_port.hpp"
 #include "fake_gl.h"
+#include "gl_softfp.h"
 #include "host_sys.h"
 #include "membench.h"
 #include "nbt/app/audio_mix.hpp"
@@ -47,6 +48,16 @@ using nbt::app::Lifecycle;
 using nbt::app::VideoEgl;
 
 namespace {
+
+#if defined(__QNXNTO__)
+const char kGlesLibrary[] = "libGLESv2.so.1";
+const char kSharedMemory[] = "/dev/shmem";
+const uint32_t kSystem = NBT_SYSTEM_QNX;
+#else
+const char kGlesLibrary[] = "libGLESv2.so.2";
+const char kSharedMemory[] = "/dev/shm";
+const uint32_t kSystem = NBT_SYSTEM_LINUX;
+#endif
 
 Lifecycle* g_lc;
 VideoEgl* g_video;
@@ -180,6 +191,7 @@ void video_close() {
   g_video->shutdown();
 }
 
+#if defined(__X86__)
 /* The original NBT: no shader compiler, frames come from the CPU. */
 int32_t video_present(const void* pixels, int32_t width, int32_t height, int32_t stride, int32_t format) {
   if (!pixels || width <= 0 || height <= 0 || (format != NBT_PIXELS_XRGB8888 && format != NBT_PIXELS_RGB565) ||
@@ -189,6 +201,7 @@ int32_t video_present(const void* pixels, int32_t width, int32_t height, int32_t
   const nbt::app::PixelLayout layout = format == NBT_PIXELS_RGB565 ? nbt::app::kPixelsRgb565 : nbt::app::kPixelsXrgb8888;
   return g_video->present_pixels(pixels, width, height, static_cast<size_t>(stride), layout) ? 0 : -NBT_EIO;
 }
+#endif
 
 int32_t video_poll_event(nbt_video_event* out) {
   nbt::app::HostEvent ev;
@@ -210,9 +223,12 @@ void* gl_proc(const char* name) {
 #else
   static void* gles = NULL;
   if (!name || strncmp(name, "gl", 2) != 0) return NULL;
-  if (!gles) gles = dlopen("libGLESv2.so.1", RTLD_NOW);
+  if (!gles) gles = dlopen(kGlesLibrary, RTLD_NOW);
   void* p = gles ? dlsym(gles, name) : NULL;
   if (!p) p = reinterpret_cast<void*>(eglGetProcAddress(name));
+#if defined(__ARM_PCS_VFP)
+  p = nbtgl_softfp(name, p);
+#endif
   return p;
 #endif
 }
@@ -244,11 +260,11 @@ void audio_set_route(int32_t wanted) {
 /* --- payload --- */
 
 /* The appended payload, copied where it may be loaded: the data folder, else
- * /dev/shmem (data folders may refuse execution). */
+ * shared memory (data folders may refuse execution). */
 bool extract_payload(const char* data_dir, char* out, size_t size) {
   char name[32];
   snprintf(name, sizeof(name), ".nbt-payload-%d", static_cast<int>(getpid()));
-  const char* dirs[] = {data_dir, "/dev/shmem"};
+  const char* dirs[] = {data_dir, kSharedMemory};
   for (size_t i = 0; i < sizeof(dirs) / sizeof(dirs[0]); ++i) {
     if (!dirs[i] || !dirs[i][0]) continue;
     const char* why = NULL;
@@ -264,12 +280,12 @@ bool extract_payload(const char* data_dir, char* out, size_t size) {
   return false;
 }
 
-/* NBT_RUNNER_BENCH=1: the head unit's libc.so.3 on the car probe's loops
+/* NBT_RUNNER_BENCH=1: the head unit's C library on the car probe's loops
  * (common/membench.c), for comparing with the module's picolibc. */
 void bench_native() {
   nbt_membench m;
   if (nbt_membench_run(&m, g_host.monotonic_ns) != 0) return;
-  nbt::app::log_info("libc.so.3: memcpy %.0f MB/s, memset %.0f MB/s, %.0f ns per malloc+free",
+  nbt::app::log_info("system libc: memcpy %.0f MB/s, memset %.0f MB/s, %.0f ns per malloc+free",
                      m.memcpy_mbs, m.memset_mbs, m.malloc_ns);
 }
 
@@ -285,6 +301,7 @@ int main(int argc, char** argv) {
   }
   nbt::app::log_init("nbt-runner");
   nbt::app::log_install_crash_handlers();
+  runner_module_mapped = nbt::app::log_set_loaded_code;
   static Lifecycle lc;
   static VideoEgl video;
   static AudioPcm audio;
@@ -363,6 +380,10 @@ int main(int argc, char** argv) {
   if (info.abi_major != NBT_HOST_ABI_MAJOR || info.abi_minor > NBT_HOST_ABI_MINOR) {
     nbt::app::log_info("needs runtime %u.%u; this runner has %d.%d", info.abi_major, info.abi_minor,
                        NBT_HOST_ABI_MAJOR, NBT_HOST_ABI_MINOR);
+    return 1;
+  }
+  if (!(info.systems & kSystem)) {
+    nbt::app::log_info("made before this head unit was supported: update the application");
     return 1;
   }
   const char* name = getenv("NBT_APP_ID");

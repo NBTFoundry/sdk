@@ -94,7 +94,8 @@ NBT_MOD_LDFLAGS := -shared -Bsymbolic --no-undefined --target2=got-rel -z text -
 NBT_GUEST_LDFLAGS := -static -nostdlib -e _start --image-base=$(NBT_GUEST_BASE) --target2=got-rel \
 	-z max-page-size=4096 -z common-page-size=4096 -z noexecstack --gc-sections --build-id \
 	-T $(NBT_MOD_ROOT)/module/module.ld -u stdin -u stdout -u stderr$(addprefix $(nbt_space),$(NBT_MOD_CPU_LDFLAGS))
-NBT_GUEST_RT_OBJS := $(addprefix $(NBT_MOD_BUILD)/obj/guest/,start.o host.o sync.o rpc.o media.o crt.o gl_stream.o gl_encode.o)
+NBT_GUEST_RT_OBJS := $(addprefix $(NBT_MOD_BUILD)/obj/guest/,start.o host.o qnx.o qnx_sync.o \
+	$(if $(filter x86,$(QNX_CPU)),,linux.o linux_calls.o) rpc.o media.o crt.o gl_stream.o gl_encode.o)
 
 # The C and C++ runtime every module and guest links, and the SDK for them
 # (front end and libretro host first: link order).
@@ -149,6 +150,13 @@ define nbt_qnx_shared_link
 		$(filter-out $(NBT_QNX)/lib/crt1.o -e _start --image-base=%,$(NBT_QNX_LDFLAGS)) \
 		-Map $(1).map -o $(1) $(2) $(3) $(NBT_QNX_LDLIBS)
 endef
+
+# --- The runner's Linux target (runner/linux.mk): the EntryNav2, a hard-float
+# Linux system. Its target.mk gives NBT_LINUX_CFLAGS, NBT_LINUX_CXXFLAGS,
+# NBT_LINUX_LDFLAGS and NBT_LINUX_LDLIBS. Applications need none of it: their
+# modules and guests are the ones NBT Evo runs.
+NBT_LINUX := $(NBT_TOOLCHAIN)/armv7a-nbt/linux
+-include $(NBT_LINUX)/target.mk
 
 # Payload checks: shape, ABI note, no Thumb code and, from the link
 # map, licences (GPL/LGPL objects only in a guest).

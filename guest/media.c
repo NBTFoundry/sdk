@@ -79,7 +79,7 @@ static void* audio_loop(void* arg) {
     if (target == 0 || target > NBT_AUDIO_TARGET_MAX) target = (uint32_t)audio_frag * 2;
     const uint32_t queued = ctl[NBT_AUDIO_WRITE_WORD] - LOAD(&ctl[NBT_AUDIO_READ_WORD]);
     if (queued >= target) {
-      guest_sleep_ns(2000000);
+      guest_host.sleep_ns(2000000);
       continue;
     }
     uint32_t frames = target - queued;
@@ -108,7 +108,7 @@ static int32_t g_audio_open(int32_t rate, nbt_audio_render_fn render, void* cont
   audio_context = context;
   audio_frag = rf[1] > 0 && rf[1] <= 4096 ? rf[1] : 512;
   STORE(&audio_running, 1);
-  if (guest_thread_create(&audio_thread, audio_loop, NULL, NBT_APP_STACK_SIZE) != 0) {
+  if (guest_host.thread_create(&audio_thread, audio_loop, NULL, NBT_APP_STACK_SIZE) != 0) {
     STORE(&audio_running, 0);
     guest_call(NBT_GUEST_AUDIO_CLOSE, 0, 0, NULL, 0, NULL, 0);
     return -NBT_EAGAIN;
@@ -120,7 +120,7 @@ static int32_t g_audio_open(int32_t rate, nbt_audio_render_fn render, void* cont
 static void g_audio_close(void) {
   if (!LOAD(&audio_running)) return;
   STORE(&audio_running, 0);
-  guest_thread_join(audio_thread, NULL);
+  guest_host.thread_join(audio_thread, NULL);
   guest_call(NBT_GUEST_AUDIO_CLOSE, 0, 0, NULL, 0, NULL, 0);
 }
 static void g_audio_set_route(int32_t wanted) { guest_call(NBT_GUEST_AUDIO_ROUTE, wanted, 0, NULL, 0, NULL, 0); }

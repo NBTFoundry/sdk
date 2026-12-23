@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MPL-2.0 */
-/* Mode B guest: threads (kernel ThreadCreate) and address-keyed waiting
+/* Mode B guest on QNX: threads (kernel ThreadCreate) and address-keyed waiting
  * (parking on per-thread channels), with no QNX library (guest.h). */
 #include <stddef.h>
 #include <string.h>
@@ -28,7 +28,7 @@ static struct guest_thread* self(void) {
   return &threads[tid > 0 && tid <= MAX_THREADS ? tid : 0];
 }
 
-void guest_sync_init(int pid, const uint8_t* const* page) {
+void guest_qnx_sync_init(int pid, const uint8_t* const* page) {
   self_pid = pid;
   cpupage = page;
 }
@@ -58,7 +58,7 @@ void guest_thread_exit(void* status) { thread_exit(status); }
 #define THREAD_EXIT thread_exit
 #endif
 
-int32_t guest_thread_create(uintptr_t* handle, void* (*fn)(void*), void* arg, uint32_t stack_size) {
+static int32_t g_thread_create(uintptr_t* handle, void* (*fn)(void*), void* arg, uint32_t stack_size) {
   struct qk_thread_attr attr;
   memset(&attr, 0, sizeof(attr));
   if (stack_size < 65536) stack_size = 65536;
@@ -66,22 +66,22 @@ int32_t guest_thread_create(uintptr_t* handle, void* (*fn)(void*), void* arg, ui
   attr.exit_func = THREAD_EXIT;
   attr.guard_size = 4096;
   int tid = qk_thread_create(0, fn, arg, &attr);
-  if (tid < 0) return guest_error(-tid);
+  if (tid < 0) return guest_qnx_error(-tid);
   *handle = (uintptr_t)tid;
   return 0;
 }
 
-int32_t guest_thread_join(uintptr_t handle, void** result) {
+static int32_t g_thread_join(uintptr_t handle, void** result) {
   void* status = NULL;
   int rc = qk_thread_join((int)handle, &status);
-  if (rc < 0) return guest_error(-rc);
+  if (rc < 0) return guest_qnx_error(-rc);
   if (result) *result = status;
   return 0;
 }
 
 static int32_t g_thread_detach(uintptr_t handle) {
   int rc = qk_thread_detach((int)handle);
-  return rc < 0 ? guest_error(-rc) : 0;
+  return rc < 0 ? guest_qnx_error(-rc) : 0;
 }
 
 static void g_thread_yield(void) { qk_sched_yield(); }
@@ -157,11 +157,11 @@ static int32_t g_wait(volatile uint32_t* addr, uint32_t expected, int64_t timeou
   b->head = t;
   bucket_unlock(b);
 
-  int64_t deadline = timeout_ns >= 0 ? guest_monotonic_ns() + timeout_ns : -1;
+  int64_t deadline = timeout_ns >= 0 ? guest_qnx_monotonic_ns() + timeout_ns : -1;
   int timed_out = 0;
   for (;;) {
     if (deadline >= 0) {
-      int64_t left = deadline - guest_monotonic_ns();
+      int64_t left = deadline - guest_qnx_monotonic_ns();
       if (left <= 0) {
         timed_out = 1;
         break;
@@ -210,9 +210,9 @@ static int32_t g_wake(volatile uint32_t* addr, int32_t count) {
   return woken;
 }
 
-void guest_sync_fill(nbt_host_v1* h) {
-  h->thread_create = guest_thread_create;
-  h->thread_join = guest_thread_join;
+void guest_qnx_sync_fill(nbt_host_v1* h) {
+  h->thread_create = g_thread_create;
+  h->thread_join = g_thread_join;
   h->thread_detach = g_thread_detach;
   h->thread_yield = g_thread_yield;
   h->thread_word_get = g_thread_word_get;

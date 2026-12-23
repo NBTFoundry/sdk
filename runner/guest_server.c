@@ -1,21 +1,21 @@
 /* SPDX-License-Identifier: MPL-2.0 */
-/* Mode B: runs a guest process (guest/, no QNX code in it) and serves its
- * requests (include/nbt/guest_proto.h) with the runner's host table. The
- * guest shares a memory arena with the runner at the same address. */
+/* Mode B: runs a guest process (guest/, no code of the system in it) and
+ * serves its requests (include/nbt/guest_proto.h) with the runner's host
+ * table. The guest shares a memory arena with the runner at the same address.
+ * How a system starts it and carries the requests: guest_port.h. */
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
-#include <spawn.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
-#include <sys/neutrino.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
 #include "gl_runner.h"
+#include "guest_port.h"
 #include "host_sys.h"
 #include "run.h"
 #include "nbt/guest_proto.h"
@@ -77,7 +77,7 @@ static void frame_presented(void) {
   if (g_frames == 1 || g_frames % 3600 == 0) printf("runner: %u frames presented\n", (unsigned)g_frames);
 }
 
-static uint8_t guest_msg[sizeof(nbt_guest_req) + NBT_GUEST_MAX_PAYLOAD + NBT_GUEST_MAX_TEXT];
+static uint8_t guest_msg[GUEST_MSG_MAX];
 static uint8_t guest_out[NBT_GUEST_MAX_PAYLOAD + 512];
 
 static int c_string(const char* p, uint32_t n) { return n > 0 && p[n - 1] == '\0' && strlen(p) == n - 1; }
@@ -92,11 +92,11 @@ static uint32_t reply_with(const void* p, uint32_t n) {
 #define CALLED(member, call) (NBT_HOST_HAS(H, member) ? ((call), 0) : -NBT_ENOSYS)
 
 /* One request from the guest. Everything in it is untrusted. */
-static void serve(const nbt_host_v1* H, int rcvid, int len) {
+static void serve(const nbt_host_v1* H, int len) {
   const nbt_guest_req* req = (const nbt_guest_req*)(const void*)guest_msg;
   if (len < (int)sizeof(*req) || req->type != NBT_GUEST_MSG_TYPE || req->len1 > NBT_GUEST_MAX_PAYLOAD ||
       req->len2 > NBT_GUEST_MAX_TEXT || sizeof(*req) + req->len1 + req->len2 > (uint32_t)len) {
-    MsgError(rcvid, EINVAL);
+    guest_port_refuse();
     return;
   }
   const char* p1 = (const char*)guest_msg + sizeof(*req);
@@ -272,24 +272,18 @@ static void serve(const nbt_host_v1* H, int rcvid, int len) {
       break;
     default: break;
   }
-  iov_t iov[2];
-  SETIOV(&iov[0], &rep, sizeof(rep));
-  SETIOV(&iov[1], guest_out, out_len);
-  MsgReplyv(rcvid, EOK, iov, out_len ? 2 : 1);
+  guest_port_reply(&rep, guest_out, out_len);
 }
 
 int runner_run_guest(const char* path, char* const argv[], const nbt_host_v1* H, int timeout_s) {
-  int chid = ChannelCreate(_NTO_CHF_DISCONNECT);
-  if (chid < 0) {
-    printf("runner: ChannelCreate failed: %s\n", strerror(errno));
-    return RUNNER_CANNOT_START;
-  }
+  char connection[64], arena_spec[64];
+  if (guest_port_open(connection, sizeof(connection)) != 0) return RUNNER_CANNOT_START;
   char name[64];
   snprintf(name, sizeof(name), "/nbt-arena-%d", (int)getpid());
   int shm = shm_open(name, O_RDWR | O_CREAT | O_EXCL, 0600);
   if (shm < 0) {
     printf("runner: shm_open failed: %s\n", strerror(errno));
-    ChannelDestroy(chid);
+    guest_port_close();
     return RUNNER_CANNOT_START;
   }
   shm_unlink(name);
@@ -299,7 +293,7 @@ int runner_run_guest(const char* path, char* const argv[], const nbt_host_v1* H,
   if (arena == MAP_FAILED) {
     printf("runner: arena failed: %s\n", strerror(errno));
     close(shm);
-    ChannelDestroy(chid);
+    guest_port_close();
     return RUNNER_CANNOT_START;
   }
   arena[NBT_ARENA_MAGIC_WORD] = NBT_GUEST_ARENA_MAGIC;
@@ -307,30 +301,26 @@ int runner_run_guest(const char* path, char* const argv[], const nbt_host_v1* H,
   if (NBT_HOST_HAS(H, video_present)) arena[NBT_ARENA_RUNNER_CAPS_WORD] = NBT_RUNNER_CAP_CPU_VIDEO;
   g_arena = (volatile uint8_t*)arena;
 
-  /* The guest's environment: the channel, the arena and the NBT_* settings. */
-  char channel[64], arena_spec[64];
-  snprintf(channel, sizeof(channel), "NBT_GUEST_CHANNEL=%d/%d", (int)getpid(), chid);
-  snprintf(arena_spec, sizeof(arena_spec), "NBT_GUEST_ARENA=4/0x%lx/%u", (unsigned long)(uintptr_t)arena,
-           NBT_ARENA_SIZE);
+  /* The guest's environment: the connection, the arena and the NBT_* settings. */
+  snprintf(arena_spec, sizeof(arena_spec), "NBT_GUEST_ARENA=%d/0x%lx/%u", GUEST_ARENA_FD,
+           (unsigned long)(uintptr_t)arena, NBT_ARENA_SIZE);
   char* envp[48];
   int ne = 0;
-  envp[ne++] = channel;
+  envp[ne++] = connection;
   envp[ne++] = arena_spec;
   extern char** environ;
   for (char** e = environ; *e && ne < 47; ++e)
     if (strncmp(*e, "NBT_", 4) == 0 && strncmp(*e, "NBT_GUEST_", 10) != 0) envp[ne++] = *e;
   envp[ne] = NULL;
 
-  int fd_map[5] = {0, 1, 2, SPAWN_FDCLOSED, shm};
-  struct inheritance inherit;
-  memset(&inherit, 0, sizeof(inherit));
   uint64_t started = runner_now_ms();
-  pid_t pid = spawn(path, 5, fd_map, &inherit, argv, envp);
+  const pid_t pid = guest_port_spawn(path, argv, envp, shm);
+  const int why = errno;
   close(shm);
   if (pid < 0) {
-    printf("runner: spawn %s failed: %s\n", path, strerror(errno));
+    printf("runner: spawn %s failed: %s\n", path, strerror(why));
     munmap((void*)arena, NBT_ARENA_SIZE);
-    ChannelDestroy(chid);
+    guest_port_close();
     return RUNNER_CANNOT_START;
   }
   printf("runner: guest %s started, pid %d\n", path, (int)pid);
@@ -338,25 +328,12 @@ int runner_run_guest(const char* path, char* const argv[], const nbt_host_v1* H,
 
   int status = 0, hung = 0;
   for (;;) {
-    uint64_t wait_ns = 200000000ull;
-    TimerTimeout(CLOCK_MONOTONIC, _NTO_TIMEOUT_RECEIVE, NULL, &wait_ns, NULL);
-    struct _msg_info info;
-    int rcvid = MsgReceive(chid, guest_msg, sizeof(guest_msg), &info);
-    if (rcvid > 0) {
-      if (info.pid != pid) {
-        MsgError(rcvid, EPERM);
-        continue;
-      }
-      serve(H, rcvid, info.msglen);
+    const int len = guest_port_receive(guest_msg, sizeof(guest_msg), pid);
+    if (len > 0) {
+      serve(H, len);
       continue;
     }
-    if (rcvid == 0) {
-      const struct _pulse* pulse = (const struct _pulse*)(const void*)guest_msg;
-      if (pulse->code == _PULSE_CODE_DISCONNECT) ConnectDetach(pulse->scoid);
-    } else if (errno != ETIMEDOUT && errno != EINTR) {
-      printf("runner: MsgReceive failed: %s\n", strerror(errno));
-      kill(pid, SIGKILL);
-    }
+    if (len < 0) kill(pid, SIGKILL);
     if (waitpid(pid, &status, WNOHANG) == pid) break;
     if (timeout_s > 0 && runner_now_ms() - started > (uint64_t)timeout_s * 1000u) {
       kill(pid, SIGKILL);
@@ -365,7 +342,7 @@ int runner_run_guest(const char* path, char* const argv[], const nbt_host_v1* H,
       break;
     }
   }
-  ChannelDestroy(chid);
+  guest_port_close();
   if (NBT_HOST_HAS(H, audio_close)) H->audio_close(); /* before the ring goes */
   const int arena_ok = arena[NBT_ARENA_ANSWER_WORD] == ~NBT_GUEST_ARENA_MAGIC;
   if (arena_ok)

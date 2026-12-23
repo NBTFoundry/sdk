@@ -56,3 +56,23 @@ def gles2_commands(path):
     if missing:
         raise SystemExit("gl.xml lacks: " + ", ".join(sorted(missing)))
     return [commands[n] for n in sorted(names)]
+
+
+def gles2_float_extensions(path):
+    """The names of every other command an OpenGL ES driver may offer (later
+    versions, extensions) that takes a float or double by value, sorted."""
+    root = ET.parse(path).getroot()
+    names = set()
+    for group in root.findall("feature") + root.findall("extensions/extension"):
+        apis = (group.get("api") or group.get("supported") or "").split("|")
+        if any(a.startswith("gles") for a in apis):
+            for req in group.findall("require"):
+                names.update(c.get("name") for c in req.findall("command"))
+    names -= {c.name for c in gles2_commands(path)}
+    found = []
+    for node in root.find("commands").findall("command"):
+        name = node.find("proto").find("name").text
+        if name in names and any(p.base in ("GLfloat", "GLclampf", "GLdouble", "GLclampd") and not p.pointer
+                                 for p in (Param(q) for q in node.findall("param"))):
+            found.append(name)
+    return sorted(found)

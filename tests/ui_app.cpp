@@ -22,6 +22,7 @@ using ui::test::kPages;
 namespace {
 
 void digests(ui::Window& window, app::Lifecycle& lifecycle, Gallery& g) {
+  const uint64_t started = app::monotonic_ms();
   const ui::Language languages[] = {ui::kEnglish, ui::kJapanese};
   for (unsigned t = 0; t < 3; ++t) {
     for (size_t l = 0; l < sizeof(languages) / sizeof(languages[0]); ++l) {
@@ -40,7 +41,7 @@ void digests(ui::Window& window, app::Lifecycle& lifecycle, Gallery& g) {
       }
     }
   }
-  app::log_info("ui pages done");
+  app::log_info("ui pages done in %u ms", static_cast<unsigned>(app::monotonic_ms() - started));
 }
 
 }  // namespace

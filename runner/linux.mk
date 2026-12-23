@@ -39,7 +39,7 @@ define linux_link
 	$(NBT_MOD_LD) $(NBT_LINUX_LDFLAGS) -Map $(1).map -o $(1) $(2) $(3) $(NBT_LINUX_LDLIBS)
 endef
 $(NBT_RUNNER_LINUX): $(NBT_RUNNER_LINUX_OBJS) $(LINUX_SDK)
-	$(call linux_link,$@,$^,-lEGL -lGLESv2)
+	$(call linux_link,$@,$^,-lEGL -lGLESv2 -lwayland-client -lilmClient -lilmControl -lilmCommon)
 $(RUNNER_PROBE_LINUX): $(LINUX_COMMON_OBJS) $(LINUX_OBJ)/runner/runner_probe.o $(LINUX_SDK)
 	$(call linux_link,$@,$^,)
 

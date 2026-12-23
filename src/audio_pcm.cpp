@@ -58,6 +58,14 @@ struct AudioApi {
 
 #else
 
+/* EntryNav2: the name its sound configuration gives the car's music channels
+ * ("default" is a silent device there, which never waits either). */
+#ifdef NBT_ENTRYNAV2
+const char kAlsaDevice[] = "entertainment";
+#else
+const char kAlsaDevice[] = "default";
+#endif
+
 enum { kAlsaPcmStreamPlayback = 0, kAlsaPcmFormatS16Le = 2, kAlsaPcmAccessRwInterleaved = 3 };
 
 typedef int (*AlsaOpenFn)(void** pcm, const char* name, int stream, int mode);
@@ -296,7 +304,10 @@ bool AudioPcm::open_device() {
     return false;
   }
 
-  if (g_audio_api.open(&pcm_handle_, "default", kAlsaPcmStreamPlayback, 0) < 0 || !pcm_handle_) {
+  const int refused = g_audio_api.open(&pcm_handle_, kAlsaDevice, kAlsaPcmStreamPlayback, 0);
+  if (refused < 0 || !pcm_handle_) {
+    log_info("audio: %s does not open (%s)", kAlsaDevice, strerror(-refused));
+    pcm_handle_ = NULL;
     close_device();
     return false;
   }
@@ -427,10 +438,8 @@ void AudioPcm::playback_loop() {
     long rc = g_audio_api.writei(pcm_handle_, buf, static_cast<unsigned long>(frames));
     if (rc >= 0) paced(frames);
     if (rc < 0 && !stop_requested_) {
-      if (g_audio_api.recover) {
-        g_audio_api.recover(pcm_handle_, static_cast<int>(rc), 1);
-      } else {
-        usleep(5000);
+      if (!g_audio_api.recover || g_audio_api.recover(pcm_handle_, static_cast<int>(rc), 1) < 0) {
+        usleep(10000);
       }
     }
 #endif

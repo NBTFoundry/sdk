@@ -22,6 +22,11 @@ bool panel_video_open(int surface_id, VideoNative* native, EGLDisplay* dpy, EGLS
                       EGLContext* ctx, int* win_w, int* win_h);
 void panel_video_close(VideoNative* native, EGLDisplay* dpy, EGLSurface* surf, EGLContext* ctx);
 #endif
+#ifdef NBT_ENTRYNAV2
+/* After each frame: takes what the compositor has sent, or it cuts off a
+ * program that never reads. */
+void panel_video_swapped(VideoNative* native);
+#endif
 
 }  // namespace app
 }  // namespace nbt

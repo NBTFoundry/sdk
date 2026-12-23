@@ -72,7 +72,8 @@ The same sources build for the NBT's Intel Atom with `QNX_CPU=x86`: an i386 modu
 **Not in a car yet: no window and no NBT Manager release.** The payload is the NBT EVO's own file, built once for both:
 - A module runs unchanged, also one already published. The unit's programs pass floats in FPU registers and payloads don't: the host ABI and the GL functions are declared `NBT_HOST_CALL`, and `gl_softfp.c` (generated) passes floats on to the unit's driver.
 - A guest needs one rebuild with this SDK. It carries both kernels' calls (`guest/qnx.c`, `guest/linux.c`) and takes the one the runner names: `NBT_GUEST_CHANNEL` (QNX) or `NBT_GUEST_SOCKET` (Linux). A second note in the file (`NBT_SYSTEM_*`, `include/nbt/app/payload.h`) lists the systems it knows; without it the runner on Linux says `made before this head unit was supported: update the application`.
-- `make linux-runner` builds the runner with the NBT toolchain's Linux target (no SDK or firmware file of the unit): `build/nbt-runner-linux`. The pinned toolchain (1.5.0) has no such target yet: set `NBT_TOOLCHAIN` to one that does.
+- `make linux-runner` builds the runner with the NBT toolchain's Linux target (no SDK or firmware file of the unit): `build/nbt-runner-linux`. Toolchain 1.6.0 or newer.
+- The runner opens the window on the unit's Wayland compositor and gives it to its LayerManager under `NBT_SURFACE`; its mixer plays on the ALSA name `entertainment`.
 - `make linux-vm-test LINUX_VM=<command>` runs the probes in a Linux VM with the unit's libraries. The command takes `-c COMMAND`, `-x EXPECTED`, `-n REFUSED` and files, as `tools/qnx65-vm/run.sh` does.
 
 Payloads statically contain picolibc, whose BSD-style licences require shipping its notices with them: `share/licenses/picolibc/` in the toolchain. The SDK's own code is MPL-2.0: say where its source is.

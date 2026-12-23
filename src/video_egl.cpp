@@ -415,6 +415,9 @@ void VideoEgl::swap() {
 #if !defined(__QNXNTO__) || !defined(__X86__)
   if (ready_ && dpy_ != EGL_NO_DISPLAY && surf_ != EGL_NO_SURFACE) {
     eglSwapBuffers(dpy_, surf_);
+#ifdef NBT_ENTRYNAV2
+    panel_video_swapped(&native_);
+#endif
   }
 #endif
 }

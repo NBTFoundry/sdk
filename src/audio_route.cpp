@@ -120,6 +120,7 @@ size_t still_to_build(const char* table, uint32_t conn, uint16_t* rows, size_t c
 }  // namespace
 
 const size_t AudioRoute::kTableRows;
+const uint16_t AudioRoute::kGuidanceConn;
 
 int AudioRoute::parse_table(const char* text, size_t size, uint16_t* rows, size_t max) {
   static const char kMagic[] = "NBTTABLE1";
@@ -167,7 +168,8 @@ size_t AudioRoute::displaced(const uint16_t* before, size_t before_count, const 
                              size_t after_count, uint32_t conn, uint16_t* out, size_t max) {
   size_t count = 0;
   for (size_t i = 0; i < before_count && count < max; ++i) {
-    if (before[i] != conn && !has_row(after, after_count, before[i]) &&
+    if (before[i] != conn && before[i] != kGuidanceConn &&
+        !has_row(after, after_count, before[i]) &&
         !has_row(out, count, before[i])) {
       out[count++] = before[i];
     }

@@ -53,8 +53,13 @@ class AudioRoute {
   static int parse_table(const char* text, size_t size, uint16_t* rows, size_t max);
   /* The table at `path` (a regular file): the rows' count, or -1. */
   static int read_table(const char* path, uint16_t* rows, size_t max);
+  /* The navigation prompter's connection (eSRC_NAV_AUTO to the speakers):
+   * heard with the music, never in its place. */
+  static const uint16_t kGuidanceConn = 0x58;
   /* The rows of `before` missing from `after`, `conn` aside: what building
-   * `conn` took the place of. Their count, in `out`. */
+   * `conn` took the place of. A guidance prompt that ended meanwhile is none:
+   * built again, it would hold the navigation focus, and the car's volume
+   * control with it, with nothing speaking. Their count, in `out`. */
   static size_t displaced(const uint16_t* before, size_t before_count, const uint16_t* after,
                           size_t after_count, uint32_t conn, uint16_t* out, size_t max);
   /* The audioconn binary into `out` (NBT_AUDIOCONN, else the head unit's):

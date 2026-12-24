@@ -441,6 +441,10 @@ void test_audio_route_builds_again() {
   uint16_t out[4];
   CHECK(AudioRoute::displaced(before, 3, after, 3, 0x1d0, out, 4) == 1 && out[0] == 0xc7);
   CHECK(AudioRoute::displaced(after, 3, after, 3, 0x1d0, out, 4) == 0);
+  /* A guidance prompt that ended while the route was built is not built again:
+   * it would keep the car's volume control on the navigation volume. */
+  const uint16_t speaking[] = {0x1c1, 0xc7, 0x58}, over[] = {0x1c1, 0x1d0};
+  CHECK(AudioRoute::displaced(speaking, 3, over, 2, 0x1d0, out, 4) == 1 && out[0] == 0xc7);
 
   char dir[64], script[128], calls[128], table[128];
   make_temp_dir(dir, sizeof(dir), "again");

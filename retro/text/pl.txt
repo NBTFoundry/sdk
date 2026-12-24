@@ -1,0 +1,29 @@
+# The libretro host's texts, pl (en.txt defines the keys).
+
+games = Gry
+choose_game = Wybierz grę.
+games_count = Liczba gier: {1}
+no_games = Nie ma jeszcze gier: wyślij je z aplikacji NBT Manager na telefonie
+no_games_usb = lub z pamięci USB: przytrzymaj tę aplikację i wybierz Pliki.
+no_games_phone = Nie ma jeszcze gier: wyślij je z sekcji Pliki tej aplikacji.
+choose_with = {1}: wybierz, {2}: wstecz
+save_state = Zapisz stan (slot {1})
+load_state = Wczytaj stan (slot {1})
+slot = Slot: {1}
+slot_label = Slot
+disc = Płyta: {1} z {2}
+disc_none = Płyta: żadna z {1}
+reset = Uruchom grę od nowa
+other_game = Wybierz inną grę
+state_saved = Stan zapisany w slocie {1}
+cannot_save = Nie można zapisać w slocie {1}
+state_loaded = Wczytano stan ze slotu {1}
+slot_empty = Slot {1} jest pusty
+disc_inserted = Włożono płytę {1} z {2}
+cannot_disc = Nie można zmienić na płytę {1} z {2}
+cannot_start = Nie można uruchomić: {1}
+cannot_read = Nie można odczytać: {1}
+paused = Wstrzymano: {1}
+playing = Teraz grasz: {1}
+pause = Wstrzymaj
+close_game = Zamknij grę

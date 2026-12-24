@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 /* The kit's fonts (docs/ui.md, "Fonts"): Montserrat Medium for the Latin
- * scripts and Noto Sans CJK for Chinese and Japanese, in three sizes (14 px
+ * scripts and Russian and Noto Sans CJK for Chinese, Japanese and Korean, in three sizes (14 px
  * lines, 18 px items, 24 px titles) and twice that on a car's panel, where
- * pages are drawn at density 2. Chinese and Japanese draw their characters
+ * pages are drawn at density 2. Chinese, Japanese and Korean draw their characters
  * from their own faces and fall back to the Latin font of the same size,
  * whose line they share, so every language lays out alike.
  *

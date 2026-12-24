@@ -1,0 +1,32 @@
+# The SDK GUI kit's own texts, zh-TW (en.txt defines the keys).
+
+loading = 正在載入
+loading_name = 正在載入 {1}
+please_wait = 請稍候
+starting = 正在啟動
+ok = 確定
+cancel = 取消
+back = 返回
+close = 關閉
+retry = 重試
+yes = 是
+no = 否
+quit = 離開
+resume = 繼續
+settings = 設定
+error = 錯誤
+on = 開
+off = 關
+icons = 圖示
+list = 清單
+closes_in = {1} 秒後關閉
+stopped = {1} 已停止
+close_hint = 按下或按 BACK 關閉
+choose_hint = 按下選擇，BACK 返回
+hold_back_hint = 長按 BACK 關閉
+nothing = 暫無內容
+fps = {1} 影格/秒
+pad_connected = {1} 已連線
+pad_unplugged = 遊戲控制器已斷線：改由 iDrive 控制器操作
+pad2_connected = 遊戲控制器 2 已連線：{1}
+pad2_unplugged = 遊戲控制器 2 已斷線

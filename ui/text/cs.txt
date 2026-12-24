@@ -1,0 +1,32 @@
+# The SDK GUI kit's own texts, cs (en.txt defines the keys).
+
+loading = Načítání
+loading_name = Načítání: {1}
+please_wait = Čekejte, prosím
+starting = Spouštění
+ok = OK
+cancel = Zrušit
+back = Zpět
+close = Zavřít
+retry = Zkusit znovu
+yes = Ano
+no = Ne
+quit = Ukončit
+resume = Pokračovat
+settings = Nastavení
+error = Chyba
+on = zapnuto
+off = vypnuto
+icons = Ikony
+list = Seznam
+closes_in = Zavře se za {1} s
+stopped = Aplikace {1} se zastavila
+close_hint = Zavřít: stisk ovladače nebo BACK
+choose_hint = Stisk: vybrat, BACK: zpět
+hold_back_hint = Zavřít: podržte BACK
+nothing = Zatím tu nic není
+fps = {1} sn./s
+pad_connected = Připojeno: {1}
+pad_unplugged = Gamepad odpojen: hrajete ovladačem iDrive
+pad2_connected = Druhý gamepad připojen: {1}
+pad2_unplugged = Druhý gamepad odpojen

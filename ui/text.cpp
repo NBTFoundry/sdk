@@ -7,7 +7,8 @@ namespace nbt {
 namespace ui {
 namespace {
 
-const char* const kCodes[kLanguages] = {"en", "fr", "de", "it", "es", "zh", "ja"};
+const char* const kCodes[kLanguages] = {"en", "fr", "de", "it", "es", "zh", "ja",
+                                        "cs", "pl", "pt", "ru", "ko", "zh-TW"};
 Language shown = kEnglish;
 
 /* The code point at `p` and its length in bytes; a malformed byte counts as

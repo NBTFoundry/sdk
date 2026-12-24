@@ -1,0 +1,32 @@
+# The SDK GUI kit's own texts, ru (en.txt defines the keys).
+
+loading = Загрузка
+loading_name = Загрузка: {1}
+please_wait = Подождите
+starting = Запуск
+ok = ОК
+cancel = Отмена
+back = Назад
+close = Закрыть
+retry = Повторить
+yes = Да
+no = Нет
+quit = Выйти
+resume = Продолжить
+settings = Настройки
+error = Ошибка
+on = вкл.
+off = выкл.
+icons = Значки
+list = Список
+closes_in = Закроется через {1} с
+stopped = Приложение {1} остановилось
+close_hint = Нажмите контроллер или BACK, чтобы закрыть
+choose_hint = Нажатие: выбрать, BACK: назад
+hold_back_hint = Удерживайте BACK, чтобы закрыть
+nothing = Здесь пока пусто
+fps = {1} к/с
+pad_connected = Подключено: {1}
+pad_unplugged = Геймпад отключён: управляйте контроллером iDrive
+pad2_connected = Подключён второй геймпад: {1}
+pad2_unplugged = Второй геймпад отключён

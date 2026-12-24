@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-/* Texts in NBT Manager's seven languages, for an application's screen and
+/* Texts in NBT Manager's languages, for an application's screen and
  * its phone page (docs/ui.md, "Texts"). No LVGL: an application that draws
  * nothing itself uses them too. (The status line is printable ASCII: not a
  * catalog text.)
@@ -17,7 +17,9 @@
 namespace nbt {
 namespace ui {
 
-/* NBT Manager's order (NBT_LANGUAGE codes en, fr, de, it, es, zh, ja). */
+/* NBT Manager's order (NBT_LANGUAGE codes en, fr, de, it, es, zh, ja, cs, pl,
+ * pt, ru, ko, zh-TW): a new language goes at the end. Portuguese is
+ * Portugal's, kChinese is Simplified. */
 enum Language {
   kEnglish,
   kFrench,
@@ -26,8 +28,14 @@ enum Language {
   kSpanish,
   kChinese,
   kJapanese,
+  kCzech,
+  kPolish,
+  kPortuguese,
+  kRussian,
+  kKorean,
+  kChineseTaiwan,
 };
-static const unsigned kLanguages = 7;
+static const unsigned kLanguages = 13;
 
 /* The code's language; English for NULL or an unknown code. */
 Language language_from_code(const char* code);
@@ -37,7 +45,8 @@ const char* language_code(Language language);
 void set_language(Language language);
 Language language();
 
-/* A generated catalog: `count` rows of kLanguages texts each. */
+/* A generated catalog: `count` rows of kLanguages texts each; an empty text
+ * (a language the catalog does not have) shows English. */
 struct Catalog {
   const char* const* rows;
   unsigned count;

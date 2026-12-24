@@ -1,0 +1,32 @@
+# The SDK GUI kit's own texts, pt (en.txt defines the keys).
+
+loading = A carregar
+loading_name = A carregar {1}
+please_wait = Aguarde, por favor
+starting = A iniciar
+ok = OK
+cancel = Cancelar
+back = Voltar
+close = Fechar
+retry = Tentar novamente
+yes = Sim
+no = Não
+quit = Sair
+resume = Continuar
+settings = Definições
+error = Erro
+on = ligado
+off = desligado
+icons = Ícones
+list = Lista
+closes_in = Fecha dentro de {1} s
+stopped = {1} parou de funcionar
+close_hint = Prima o comando ou BACK para fechar
+choose_hint = Prima para escolher, BACK para voltar
+hold_back_hint = Mantenha BACK premido para fechar
+nothing = Ainda não há nada aqui
+fps = {1} fps
+pad_connected = {1} ligado
+pad_unplugged = Comando desligado: jogue com o controlador iDrive
+pad2_connected = Comando 2 ligado: {1}
+pad2_unplugged = Comando 2 desligado

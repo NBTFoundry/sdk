@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 /* The UI kit's test application, built for the desktop, the head unit, as a
  * module and as a guest. In a health check it draws every test page
- * (tests/ui_pages.hpp) in each theme, in English and Japanese, and logs a
+ * (tests/ui_pages.hpp) in each theme, in English, Japanese, Russian and Korean, and logs a
  * digest of each: `make vm-ui` checks that the QNX 6.5 VM draws the same
  * pixels as the desktop. In a user launch it is a demo of the kit: the pages
  * one after the other (left and right), their moves and choices. */
@@ -23,7 +23,7 @@ namespace {
 
 void digests(ui::Window& window, app::Lifecycle& lifecycle, Gallery& g) {
   const uint64_t started = app::monotonic_ms();
-  const ui::Language languages[] = {ui::kEnglish, ui::kJapanese};
+  const ui::Language languages[] = {ui::kEnglish, ui::kJapanese, ui::kRussian, ui::kKorean};
   for (unsigned t = 0; t < 3; ++t) {
     for (size_t l = 0; l < sizeof(languages) / sizeof(languages[0]); ++l) {
       ui::set_language(languages[l]);

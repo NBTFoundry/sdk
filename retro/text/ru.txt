@@ -1,0 +1,29 @@
+# The libretro host's texts, ru (en.txt defines the keys).
+
+games = Игры
+choose_game = Выберите игру.
+games_count = Игр: {1}
+no_games = Игр пока нет: отправьте их из приложения NBT Manager
+no_games_usb = или с USB-накопителя: удерживайте приложение, затем «Файлы».
+no_games_phone = Игр пока нет: отправьте их в разделе «Файлы».
+choose_with = {1}: выбрать, {2}: назад
+save_state = Сохранить игру (слот {1})
+load_state = Загрузить игру (слот {1})
+slot = Слот: {1}
+slot_label = Слот
+disc = Диск: {1} из {2}
+disc_none = Диск не вставлен (всего {1})
+reset = Перезапустить игру
+other_game = Выбрать другую игру
+state_saved = Игра сохранена в слот {1}
+cannot_save = Не удалось сохранить в слот {1}
+state_loaded = Игра загружена из слота {1}
+slot_empty = Слот {1} пуст
+disc_inserted = Вставлен диск {1} из {2}
+cannot_disc = Не удалось вставить диск {1} из {2}
+cannot_start = Не удалось запустить {1}
+cannot_read = Не удалось прочитать {1}
+paused = Пауза: {1}
+playing = Идёт игра: {1}
+pause = Пауза
+close_game = Закрыть игру

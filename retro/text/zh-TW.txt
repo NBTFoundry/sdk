@@ -1,0 +1,29 @@
+# The libretro host's texts, zh-TW (en.txt defines the keys).
+
+games = 遊戲
+choose_game = 請選擇遊戲。
+games_count = {1} 個遊戲
+no_games = 目前沒有遊戲：請從手機的 NBT Manager 應用程式傳送，
+no_games_usb = 或從 USB 儲存裝置匯入：長按此應用程式，再選擇檔案。
+no_games_phone = 目前沒有遊戲：請從此應用程式的檔案頁面傳送。
+choose_with = {1} 選擇，{2} 返回
+save_state = 儲存狀態：儲存槽 {1}
+load_state = 讀取狀態：儲存槽 {1}
+slot = 儲存槽：{1}
+slot_label = 儲存槽
+disc = 光碟：{1} / {2}
+disc_none = 光碟：無 / {1}
+reset = 重設
+other_game = 選擇其他遊戲
+state_saved = 狀態已儲存到儲存槽 {1}
+cannot_save = 無法儲存儲存槽 {1}
+state_loaded = 已讀取儲存槽 {1} 的狀態
+slot_empty = 儲存槽 {1} 為空
+disc_inserted = 已插入光碟 {1} / {2}
+cannot_disc = 無法切換到光碟 {1} / {2}
+cannot_start = 無法啟動 {1}
+cannot_read = 無法讀取 {1}
+paused = 已暫停：{1}
+playing = 正在遊戲：{1}
+pause = 暫停
+close_game = 關閉遊戲

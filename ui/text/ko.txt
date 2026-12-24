@@ -1,0 +1,32 @@
+# The SDK GUI kit's own texts, ko (en.txt defines the keys).
+
+loading = 불러오는 중
+loading_name = {1} 불러오는 중
+please_wait = 잠시 기다려 주세요
+starting = 시작하는 중
+ok = 확인
+cancel = 취소
+back = 뒤로
+close = 닫기
+retry = 다시 시도
+yes = 예
+no = 아니요
+quit = 종료
+resume = 계속하기
+settings = 설정
+error = 오류
+on = 켜짐
+off = 꺼짐
+icons = 아이콘
+list = 목록
+closes_in = {1}초 후 닫힘
+stopped = {1} 앱이 중지되었습니다
+close_hint = 컨트롤러를 누르거나 BACK으로 닫기
+choose_hint = 눌러서 선택, BACK으로 뒤로
+hold_back_hint = BACK을 길게 눌러 닫기
+nothing = 아직 아무것도 없습니다
+fps = {1} fps
+pad_connected = {1} 연결됨
+pad_unplugged = 게임패드 연결 해제됨: iDrive 컨트롤러로 조작합니다
+pad2_connected = 두 번째 게임패드 연결됨: {1}
+pad2_unplugged = 두 번째 게임패드 연결 해제됨

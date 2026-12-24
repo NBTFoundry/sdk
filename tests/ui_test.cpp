@@ -76,11 +76,49 @@ class Many : public Items {
   mutable char text_[32];
 };
 
+/* Whether each of `f`'s text fonts has every character of `s`. */
+bool drawn(const char* s, const Fonts& f) {
+  const lv_font_t* const all[] = {f.line, f.item, f.title};
+  while (*s) {
+    const unsigned char lead = static_cast<unsigned char>(*s++);
+    uint32_t c = lead < 0x80 ? lead : lead < 0xe0 ? lead & 0x1fu : lead & 0x0fu;  // up to three bytes
+    while ((static_cast<unsigned char>(*s) & 0xc0) == 0x80) c = c << 6 | (static_cast<unsigned char>(*s++) & 0x3fu);
+    for (size_t n = 0; n < 3; ++n) {
+      lv_font_glyph_dsc_t g;
+      if (!lv_font_get_glyph_dsc(all[n], &g, c, 0) || g.is_placeholder) return false;
+    }
+  }
+  return true;
+}
+
 void test_text() {
   CHECK(language_from_code("fr") == kFrench);
   CHECK(language_from_code("xx") == kEnglish);
   CHECK(language_from_code(NULL) == kEnglish);
   CHECK(!strcmp(language_code(kJapanese), "ja"));
+  CHECK(language_from_code("zh-TW") == kChineseTaiwan && language_from_code("zh") == kChinese);
+  CHECK(!strcmp(language_code(kChineseTaiwan), "zh-TW") && kLanguages == kChineseTaiwan + 1u);
+  // A catalog made without a language shows English in it.
+  static const char* const rows[kLanguages] = {"Hello", "Bonjour", "Hallo", "Ciao", "Hola", "z", "j", "Ahoj"};
+  const Catalog older = {rows, 1};
+  CHECK(!strcmp(text_in(older, 0, kCzech), "Ahoj") && !strcmp(text_in(older, 0, kRussian), "Hello"));
+  // Every language has the kit's words, and a font that draws them.
+  for (unsigned l = 0; l < kLanguages; ++l) {
+    const Language language = static_cast<Language>(l);
+    CHECK(l == kEnglish || strcmp(text_in(kit::kTexts, kit::K_SETTINGS, language), "Settings"));
+    for (unsigned id = 0; id < kit::kTexts.count; ++id) {
+      const char* t = text_in(kit::kTexts, id, language);
+      CHECK(drawn(t, fonts(language, 1)) && drawn(t, fonts(language, 2)));
+    }
+  }
+  // An application's set from before Korean: the kit's own font draws the kit's words.
+  nbt_ui_font_set before = nbt_ui_fonts;
+  for (unsigned i = 0; i < 6; ++i) before.fonts[3][i] = before.fonts[4][i] = NULL;
+  before.fonts[0][0] = &lv_font_montserrat_48;
+  use_fonts(&before);
+  CHECK(fonts(kKorean, 1).line == nbt_ui_fonts.fonts[3][0] && fonts(kKorean, 2).title == nbt_ui_fonts.fonts[3][5]);
+  CHECK(fonts(kRussian, 1).line == &lv_font_montserrat_48);
+  use_fonts(NULL);
   set_language(kFrench);
   CHECK(!strcmp(kit::word(kit::K_CANCEL), "Annuler"));
   set_language(kEnglish);

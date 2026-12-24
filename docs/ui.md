@@ -11,7 +11,7 @@ page.
 | --- | --- | --- |
 | `libnbt-ui` | the kit (`ui/*.cpp`) | MPL-2.0 |
 | `libnbt-ui-text` | the texts' core (`ui/text.cpp`), no LVGL | MPL-2.0 |
-| `libnbt-ui-fonts` | its fonts, seven languages (`ui/fonts/`) | OFL-1.1 |
+| `libnbt-ui-fonts` | its fonts, every language (`ui/fonts/`) | OFL-1.1 |
 | `libnbt-lvgl` | LVGL 9 (`third_party/lvgl`, `ui/lvgl/lv_conf.h`) | MIT |
 
 ```make
@@ -229,10 +229,13 @@ window.show(own);
 
 ## Texts
 
-`text.hpp`, `tools/ui_text.py`: catalogs in the manager's seven languages,
-one `key = text` per line in `<code>.txt`, generated into an enum and
-`tr(id)`; `{1}`, `{2}` filled with `textf()`. `#@ max N` limits a block's
-length. `Window::open` sets the manager's language. The kit's own words
+`text.hpp`, `tools/ui_text.py`: catalogs in the manager's languages, one
+`key = text` per line in `<code>.txt`, generated into an enum and `tr(id)`.
+A catalog has en, fr, de, it, es, zh and ja; cs, pl, pt (Portugal's), ru, ko
+and zh-TW are optional (since 0.27.0): without its file a language shows the
+application's English, the kit's own words translated. `--all` makes a missing
+one an error. `textf()` fills a text's `{1}` and `{2}`. `#@ max N` limits a
+block's length. `Window::open` sets the manager's language. The kit's own words
 (`kit_text.hpp`: OK, Cancel, Loading..., FPS, gamepad connected or
 unplugged) are in `ui/text` (`make ui-text`). An application that draws
 nothing (its phone page only) links `NBT_SDK_TEXT_*_LIBS` instead of the
@@ -243,10 +246,10 @@ there (numbers, a short English word).
 
 ## Fonts
 
-Montserrat Medium (Latin) and Noto Sans CJK (Chinese, Japanese) in 14, 18
-and 24 px, doubled on the panel. The kit's set covers its own words and
+Montserrat Medium (Latin, Russian) and Noto Sans CJK (Chinese, Japanese,
+Korean) in 14, 18 and 24 px, doubled on the panel. The kit's set covers its own words and
 the libretro host's (`retro/text`, `make retro-text`). An
-application with texts of its own generates its Chinese and Japanese
+application with texts of its own generates its Chinese, Japanese and Korean
 characters, on the kit's Latin fonts:
 
 ```sh
@@ -256,7 +259,7 @@ python3 $(NBT_SDK_DIR)/tools/make_ui_fonts.py --kit-latin \
 ```
 
 and passes `myapp_fonts` as `WindowConfig::fonts`. Regenerate after
-changing a Chinese or Japanese text: a missing character draws nothing.
+changing a Chinese, Japanese or Korean text: a missing character draws nothing.
 Large figures at the application's own sizes (a gauge's reading): add
 `--numbers 64,80` for `myapp_fonts_numbers_64` and `_80` (digits, signs,
 capitals; LVGL's Montserrat in the SDK, no font file needed), declared by the

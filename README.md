@@ -58,7 +58,7 @@ flowchart LR
 | `libnbt-gles2` | A GL1-to-GLES2 shim for porting fixed-function OpenGL code |
 | `libnbt-frontend` | A front end: frames scaled to the panel, an audio queue, controls laid out per pad family, an overlay, menus, save files |
 | `libnbt-retro` | A libretro host: one statically linked core as an application, with a game list, saves, states and a pause menu |
-| `libnbt-ui` | NBT Manager's look for any application: pages, menus, dialogs, waits, its brand themes and seven languages, on LVGL 9 ([docs/ui.md](docs/ui.md)) |
+| `libnbt-ui` | NBT Manager's look for any application: pages, menus, dialogs, waits, its brand themes and thirteen languages, on LVGL 9 ([docs/ui.md](docs/ui.md)) |
 | `libnbt-tls` | `TlsClient`: TLS 1.2 over any transport, on mbedTLS |
 
 The API is described in [docs/api.md](docs/api.md); the bridge contract it

@@ -33,7 +33,7 @@ Read only. Clone upstream into the scratchpad, not the workspace.
    - Input: the iDrive controller, the touch screen and an optional USB
      gamepad. No keyboard or mouse in the car.
    - Screens: list upstream's menus, dialogs, waits and messages; they
-     become UI kit pages in seven languages (port-ui), not upstream's own.
+     become UI kit pages in the manager's languages (port-ui), not upstream's own.
    - Under NBT Manager: 256 MiB data, 512 MiB address space, 128 descriptors,
      64 threads; one executable of at most 64 MiB.
    - User data (games, media): the `files` capability.

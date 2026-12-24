@@ -24,8 +24,8 @@ flowchart LR
 | `libnbt-gles2` | the GL1-to-GLES2 shim | GLESv2 |
 | `libnbt-frontend` | frame drawing, audio queue, pad profiles, overlay, save files | `libnbt-sdk`, GLESv2 |
 | `libnbt-retro` | the libretro host | `libnbt-frontend`, `libnbt-ui`, a libretro core |
-| `libnbt-ui` | the UI kit: pages, dialogs, waits, menus in NBT Manager's look and themes, texts in seven languages ([ui.md](ui.md)) | `libnbt-ui-text`, `libnbt-ui-fonts`, `libnbt-lvgl` (LVGL 9, MIT), `libnbt-sdk` |
-| `libnbt-ui-text` | texts in seven languages without the kit or LVGL (`nbt/ui/text.hpp`, `NBT_SDK_TEXT_*_LIBS`) | libc |
+| `libnbt-ui` | the UI kit: pages, dialogs, waits, menus in NBT Manager's look and themes, texts in thirteen languages ([ui.md](ui.md)) | `libnbt-ui-text`, `libnbt-ui-fonts`, `libnbt-lvgl` (LVGL 9, MIT), `libnbt-sdk` |
+| `libnbt-ui-text` | texts in thirteen languages without the kit or LVGL (`nbt/ui/text.hpp`, `NBT_SDK_TEXT_*_LIBS`) | libc |
 | `libnbt-tls` | `TlsClient`, on mbedTLS 3.6 (Apache-2.0) | libc |
 | `nbt-asound.so` | the head unit's libasound PCM playback API over `AudioPcm`, for a program that loads its libasound at run time (Audio, below) | built with the SDK (`$(NBT_SDK_ASOUND)`); the car's libc and libsocket |
 
@@ -105,7 +105,7 @@ The application's side of the bridge described in
 | `surface_id()`, `status_fd()`, `controller_fd()`, `gamepad_fd()` | Descriptors of granted capabilities, or -1. Input descriptors are validated datagram sockets, made non-blocking. |
 | `data_dir()` | `NBT_DATA_DIR`, the application's private folder. |
 | `assets_dir()` | `NBT_ASSETS_DIR`, the files the package carries besides the executable (`package.py --assets`, NBT Manager 0.20.1 and later), read only; `""` without them. Modules and guests read them there too. |
-| `language()` | Manager's effective screen language at launch (`en`, `fr`, `de`, `it`, `es`, `zh`, `ja`, Manager 0.21.0+). Automatic follows iDrive, a manual choice overrides it. Defaults to `en` on older managers or invalid values. Restart the app after changing Manager's language. |
+| `language()` | Manager's effective screen language at launch (`en`, `fr`, `de`, `it`, `es`, `zh`, `ja`, Manager 0.21.0+; `cs`, `pl`, `pt`, `ru`, `ko`, `zh-TW`, Manager 0.56.0+). Automatic follows iDrive, a manual choice overrides it. Defaults to `en` on older managers or invalid values. Restart the app after changing Manager's language. |
 | `settings()`, `settings_generation()` | `NBT_SETTING_*` values overlaid with `NBT_SETTINGS_FILE` (capability `live-settings`). |
 | `send_ready()` | Writes the readiness byte. |
 | `tick(now_ms, status, &changed)` | At most once a second: heartbeat, settings reload, status line. A failed heartbeat (the manager went away) stops the application. |

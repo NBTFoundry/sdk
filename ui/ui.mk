@@ -2,7 +2,7 @@
 # The UI kit (docs/ui.md), one library each for every form (host, asan, qnx;
 # mod in module/module.mk), in link order:
 #   libnbt-ui        the kit (ui/*.cpp)                          MPL-2.0
-#   libnbt-ui-fonts  its fonts in seven languages (ui/fonts/)    OFL-1.1
+#   libnbt-ui-fonts  its fonts in every language (ui/fonts/)     OFL-1.1
 #   libnbt-lvgl      LVGL 9 (third_party/lvgl, ui/lvgl/lv_conf.h) MIT
 #   libnbt-ui-text   the texts' core (ui/text.cpp), no LVGL: also
 #                    alone, for an application that draws nothing    MPL-2.0
@@ -74,17 +74,17 @@ UI_TEXT_ARGS := --catalog ui/text --header include/nbt/ui/kit_text.hpp --source 
 	--include nbt/ui/kit_text.hpp --namespace nbt::ui::kit --prefix K_ --function word \
 	--guard NBT_UI_KIT_TEXT_HPP
 ui-text:
-	$(PYTHON) tools/ui_text.py $(UI_TEXT_ARGS)
+	$(PYTHON) tools/ui_text.py --all $(UI_TEXT_ARGS)
 ui-text-check:
-	$(PYTHON) tools/ui_text.py $(UI_TEXT_ARGS) --check
-	$(PYTHON) tools/ui_text.py $(RETRO_TEXT_ARGS) --check
+	$(PYTHON) tools/ui_text.py --all $(UI_TEXT_ARGS) --check
+	$(PYTHON) tools/ui_text.py --all $(RETRO_TEXT_ARGS) --check
 # The libretro host's (retro/text/*.txt) into retro/retro_text.hpp and .cpp.
 RETRO_TEXT_ARGS := --catalog retro/text --header retro/retro_text.hpp --source retro/retro_text.cpp \
 	--include retro_text.hpp --namespace nbt::retro --prefix R_ --function word \
 	--guard NBT_RETRO_TEXT_HPP
 .PHONY: retro-text
 retro-text:
-	$(PYTHON) tools/ui_text.py $(RETRO_TEXT_ARGS)
+	$(PYTHON) tools/ui_text.py --all $(RETRO_TEXT_ARGS)
 
 .PHONY: ui-art ui-art-check
 # The kit's pictures (ui/art/*.json, Lottie) into frames (ui/art_*.cpp), after
@@ -97,7 +97,7 @@ ui-art-check:
 
 .PHONY: ui-fonts
 # The kit's fonts (ui/fonts/): its texts' characters and the libretro host's
-# (retro/text), after a change to a Chinese or Japanese text:
+# (retro/text), after a change to a Chinese, Japanese or Korean text:
 #   make ui-fonts MONTSERRAT=Montserrat-Medium.ttf [NOTO_CJK=NotoSansCJK-Regular.ttc]
 # (versions and sources: tools/make_ui_fonts.py; their SHA-256 in ui/fonts/glyphs.json).
 NOTO_CJK ?= /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MPL-2.0
-"""Text catalogs in NBT Manager's seven languages and the C++ they become
+"""Text catalogs in NBT Manager's languages and the C++ they become
 (nbt/ui/text.hpp, docs/ui.md "Texts"):
 
     python3 tools/ui_text.py --catalog text --header src/texts.hpp \\
@@ -8,21 +8,24 @@
     python3 tools/ui_text.py ... --check     # fail when the files are stale
 
 A catalog is a folder with en.txt, fr.txt, de.txt, it.txt, es.txt, zh.txt
-and ja.txt: one `key = text` line per text; `#` starts a comment line.
+and ja.txt, and may have cs.txt, pl.txt, pt.txt (Portugal's), ru.txt, ko.txt
+and zh-TW.txt: one `key = text` line per text; `#` starts a comment line.
 en.txt defines the keys and their order; every other file has exactly the
-same keys. Texts take `{1}` and `{2}`, filled with strings at run time
+same keys. A language without a file shows English (--all: it is an error).
+Texts take `{1}` and `{2}`, filled with strings at run time
 (nbt::ui::textf); a translation has the same placeholders as English.
 
 A line `#@ max N` in en.txt limits the texts after it, in every language,
 to N bytes of UTF-8 (where they appear: a phone page's texts 120; --max,
-120 by default, until the first such line). A Chinese or Japanese character
-takes three bytes. The status line is not a catalog text: NBT Manager takes
-24 printable ASCII characters there.
+120 by default, until the first such line). A Chinese, Japanese or Korean
+character takes three bytes, a Russian one two. The status line is not a
+catalog text: NBT Manager takes 24 printable ASCII characters there.
 
 The header declares `enum TextId { T_<KEY>, ..., kTextCount }`, the
 catalog `extern const nbt::ui::Catalog <name>` and `tr(TextId)`, the text
-in the language shown. The generated C++ is ASCII. After changing a Chinese
-or Japanese text, regenerate the application's fonts (tools/make_ui_fonts.py).
+in the language shown. The generated C++ is ASCII. After changing a Chinese,
+Japanese or Korean text, regenerate the application's fonts
+(tools/make_ui_fonts.py).
 """
 
 import argparse
@@ -30,7 +33,9 @@ from pathlib import Path
 import re
 import sys
 
-LANGUAGES = ("en", "fr", "de", "it", "es", "zh", "ja")
+LANGUAGES = ("en", "fr", "de", "it", "es", "zh", "ja", "cs", "pl", "pt", "ru", "ko", "zh-TW")
+# Added after applications had catalogs (SDK 0.27.0): a catalog may lack them.
+OPTIONAL = ("cs", "pl", "pt", "ru", "ko", "zh-TW")
 KEY = re.compile(r"^[a-z][a-z0-9_]*$")
 PLACEHOLDER = re.compile(r"\{[^}]*\}")
 LIMIT = re.compile(r"^#@\s*max\s+(\d+)\s*$")
@@ -69,9 +74,10 @@ def parse(path, default_max=TEXT_MAX):
     return entries
 
 
-def load(folder, default_max=TEXT_MAX):
+def load(folder, default_max=TEXT_MAX, every=False):
     """({code: {key: text}}, keys in English order, {key: limit}); checks
-    every file of the catalog."""
+    every file of the catalog. An OPTIONAL language without a file is left
+    out, or an error with `every`."""
     folder = Path(folder)
     english = parse(folder / "en.txt", default_max)
     keys = [key for key, _, _, _ in english]
@@ -83,7 +89,9 @@ def load(folder, default_max=TEXT_MAX):
     for code in LANGUAGES[1:]:
         path = folder / f"{code}.txt"
         if not path.is_file():
-            raise CatalogError(f"{path}: missing (every catalog has all seven languages)")
+            if code in OPTIONAL and not every:
+                continue
+            raise CatalogError(f"{path}: missing")
         entries = {key: (text, where) for key, text, _, where in parse(path, default_max)}
         missing = [key for key in keys if key not in entries]
         extra = [key for key in entries if key not in catalogs["en"]]
@@ -170,7 +178,7 @@ def source(args, catalogs, keys):
         f"const char* const kRows[{max(len(keys), 1)} * {len(LANGUAGES)}] = {{",
     ]
     for key in keys:
-        row = ", ".join(c_string(catalogs[code][key]) for code in LANGUAGES)
+        row = ", ".join(c_string(catalogs[code][key] if code in catalogs else "") for code in LANGUAGES)
         lines.append(f"    {row},  // {key}")
     if not keys:
         lines.append("    " + ", ".join('""' for _ in LANGUAGES) + ",")
@@ -199,12 +207,13 @@ def main():
     parser.add_argument("--prefix", default="T_", help="the ids' prefix (T_)")
     parser.add_argument("--guard", help="the header's include guard")
     parser.add_argument("--max", type=int, default=TEXT_MAX, help="bytes per text before any #@ max (120)")
+    parser.add_argument("--all", action="store_true", help="every language needs its file")
     parser.add_argument("--check", action="store_true", help="fail when the generated files are stale")
     args = parser.parse_args()
     args.include = args.include or args.header.name
     args.catalog_label = args.catalog.as_posix().rstrip("/")
     try:
-        catalogs, keys, limits = load(args.catalog, args.max)
+        catalogs, keys, limits = load(args.catalog, args.max, args.all)
     except CatalogError as error:
         print(f"ui_text: {error}", file=sys.stderr)
         return 1

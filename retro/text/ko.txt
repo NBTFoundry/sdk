@@ -1,0 +1,29 @@
+# The libretro host's texts, ko (en.txt defines the keys).
+
+games = 게임
+choose_game = 게임을 선택하세요.
+games_count = 게임 {1}개
+no_games = 아직 게임이 없습니다. 휴대폰의 NBT Manager 앱에서 보내거나
+no_games_usb = USB 메모리에서 추가하세요. 이 앱을 길게 누른 뒤 파일을 선택합니다.
+no_games_phone = 아직 게임이 없습니다. 이 앱의 파일에서 보내세요.
+choose_with = {1}: 선택, {2}: 뒤로
+save_state = 상태 저장(슬롯 {1})
+load_state = 상태 불러오기(슬롯 {1})
+slot = 슬롯: {1}
+slot_label = 슬롯
+disc = 디스크: {1}/{2}
+disc_none = 디스크: 없음(총 {1}장)
+reset = 게임 다시 시작
+other_game = 다른 게임 선택
+state_saved = 슬롯 {1}에 상태를 저장했습니다
+cannot_save = 슬롯 {1}에 저장할 수 없습니다
+state_loaded = 슬롯 {1}의 상태를 불러왔습니다
+slot_empty = 슬롯 {1}이(가) 비어 있습니다
+disc_inserted = 디스크 {1}/{2}을(를) 넣었습니다
+cannot_disc = 디스크 {1}/{2}(으)로 바꿀 수 없습니다
+cannot_start = {1}을(를) 시작할 수 없습니다
+cannot_read = {1}을(를) 읽을 수 없습니다
+paused = 일시정지됨: {1}
+playing = 플레이 중: {1}
+pause = 일시정지
+close_game = 게임 닫기

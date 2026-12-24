@@ -1,6 +1,6 @@
 ---
 name: port-ui
-description: Give an application ported to the NBT App SDK its screens - menus, lists, settings, loading and progress waits, errors, questions, notices, its phone page - in NBT Manager's look, themes and seven languages with the SDK's UI kit (nbt::ui, LVGL 9). Use when an app shows anything besides its own picture.
+description: Give an application ported to the NBT App SDK its screens - menus, lists, settings, loading and progress waits, errors, questions, notices, its phone page - in NBT Manager's look, themes and languages with the SDK's UI kit (nbt::ui, LVGL 9). Use when an app shows anything besides its own picture.
 ---
 <!-- SPDX-License-Identifier: MPL-2.0 -->
 # Screens with the UI kit
@@ -31,13 +31,14 @@ Conventions:
   them.
 - **Errors are dialogs**: what went wrong in the driver's words, Retry when
   retrying can help, else OK; one that stops the app says so, then quits.
-- **Texts in seven languages** (en, fr, de, it, es, zh, ja): the kit's words
+- **Texts in the manager's languages** (en, fr, de, it, es, zh, ja; for our
+  own applications also cs, pl, pt, ru, ko, zh-TW, `--all`): the kit's words
   (`kit::word(kit::K_OK)`, Loading, Retry, Settings, Quit...) first, the
   app's own in a catalog `text/<code>.txt` (`tools/ui_text.py`). Short:
   `#@ max` for a phone text (120). No text in code, except the status line:
   the manager takes 24 printable ASCII characters there (numbers, a short
   English word).
-- **Fonts:** the app's catalog adds Chinese or Japanese characters, so it
+- **Fonts:** the app's catalog adds Chinese, Japanese or Korean characters, so it
   generates them on the kit's Latin fonts (`tools/make_ui_fonts.py
   --kit-latin`, prefix `<app>_fonts`, passed as `WindowConfig::fonts`; the
   Noto file's SHA-256 in `glyphs.json`), and `make test` runs `--check`.
@@ -49,7 +50,7 @@ Conventions:
 Steps:
 
 1. List the app's screens: menus, settings, waits, errors, questions.
-2. Catalog `text/` with every text in seven languages; generate it in the
+2. Catalog `text/` with every text in every language; generate it in the
    Makefile (`ui_text.py ... --check` in `make test`), then the fonts
    (`make_ui_fonts.py --check` in `make test`). The reference:
    NBTFoundry/examples `lvgl`.

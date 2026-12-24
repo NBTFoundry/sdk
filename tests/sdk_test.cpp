@@ -544,7 +544,8 @@ void test_lifecycle() {
     CHECK(!strcmp(lc.data_dir(), dir));
     unsetenv("NBT_LANGUAGE");
     CHECK(!strcmp(lc.language(), "en"));
-    const char* languages[] = {"en", "fr", "de", "it", "es", "zh", "ja"};
+    const char* languages[] = {"en", "fr", "de", "it", "es", "zh", "ja",
+                               "cs", "pl", "pt", "ru", "ko", "zh-TW"};
     for (unsigned i = 0; i < sizeof(languages) / sizeof(languages[0]); ++i) {
       setenv("NBT_LANGUAGE", languages[i], 1);
       CHECK(!strcmp(lc.language(), languages[i]));

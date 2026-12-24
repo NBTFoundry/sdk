@@ -1,0 +1,29 @@
+# The libretro host's texts, cs (en.txt defines the keys).
+
+games = Hry
+choose_game = Vyberte hru.
+games_count = Počet her: {1}
+no_games = Zatím žádné hry: pošlete je z aplikace NBT Manager v telefonu
+no_games_usb = nebo z USB disku: podržte ovladač na této aplikaci a zvolte Soubory.
+no_games_phone = Zatím žádné hry: pošlete je ze Souborů této aplikace.
+choose_with = {1}: vybrat, {2}: zpět
+save_state = Uložit pozici (slot {1})
+load_state = Načíst pozici (slot {1})
+slot = Slot: {1}
+slot_label = Slot
+disc = Disk: {1} z {2}
+disc_none = Disk: žádný z {1}
+reset = Restartovat hru
+other_game = Vybrat jinou hru
+state_saved = Pozice uložena do slotu {1}
+cannot_save = Do slotu {1} nelze uložit
+state_loaded = Pozice ze slotu {1} načtena
+slot_empty = Slot {1} je prázdný
+disc_inserted = Vložen disk {1} z {2}
+cannot_disc = Nelze přepnout na disk {1} z {2}
+cannot_start = Nelze spustit: {1}
+cannot_read = Nelze přečíst: {1}
+paused = Pozastaveno: {1}
+playing = Hrajete: {1}
+pause = Pozastavit
+close_game = Zavřít hru

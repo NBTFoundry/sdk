@@ -15,7 +15,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 TOOL = ROOT / "tools/make_ui_fonts.py"
 NOTO = Path(os.environ.get("NOTO_CJK", "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"))
-LANGS = ("en", "fr", "de", "it", "es", "zh", "ja")
+LANGS = ("en", "fr", "de", "it", "es", "zh", "ja", "cs", "pl", "pt", "ru", "ko", "zh-TW")
 
 
 def catalog(folder, texts):
@@ -61,7 +61,7 @@ class CheckTest(unittest.TestCase):
 
     def test_a_latin_text_outside_the_ranges_is_refused(self):
         with tempfile.TemporaryDirectory() as tmp:
-            texts = catalog(Path(tmp) / "text", {"fr": "Привет"})
+            texts = catalog(Path(tmp) / "text", {"fr": "Γειά"})
             result = run("--check", "--catalog", texts, "--out", ROOT / "ui/fonts")
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("outside the Latin ranges", result.stderr)
@@ -74,12 +74,12 @@ class KitLatinTest(unittest.TestCase):
     def test_only_cjk_fonts_on_the_kits_line(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "fonts"
-            texts = catalog(Path(tmp) / "text", {"zh": "你好", "ja": "こんにちは"})
+            texts = catalog(Path(tmp) / "text", {"zh": "你好", "ja": "こんにちは", "ko": "안녕", "zh-TW": "設定", "ru": "Привет", "cs": "Řidič"})
             result = run("--kit-latin", "--cjk", NOTO, "--catalog", texts, "--prefix", "demo_fonts",
                          "--out", out)
             self.assertEqual(result.returncode, 0, result.stderr)
             names = sorted(p.name for p in out.glob("*.c"))
-            self.assertEqual(len(names), 13)  # 2 faces x 6 sizes, and the set
+            self.assertEqual(len(names), 25)  # 4 faces x 6 sizes, and the set
             self.assertFalse([n for n in names if "latin" in n or "code" in n], names)
             source = (out / "demo_fonts.c").read_text()
             self.assertIn("&nbt_ui_fonts_latin_14,", source)
@@ -121,7 +121,7 @@ class KitLatinTest(unittest.TestCase):
             result = run("--kit-latin", "--cjk", NOTO, "--catalog", ROOT / "retro/text", "--prefix", "demo_fonts",
                          "--out", out)
             self.assertEqual(result.returncode, 0, result.stderr)
-            for name in ("sc_14", "jp_48"):
+            for name in ("sc_14", "jp_48", "kr_24", "tc_36"):
                 ours = (out / f"demo_fonts_{name}.c").read_text().replace("demo_fonts_", "nbt_ui_fonts_")
                 self.assertEqual(ours, (ROOT / f"ui/fonts/nbt_ui_fonts_{name}.c").read_text(), name)
 

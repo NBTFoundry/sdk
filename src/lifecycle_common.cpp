@@ -64,7 +64,8 @@ const char* Lifecycle::assets_dir() const {
 
 const char* Lifecycle::language() const {
   const char* value = getenv("NBT_LANGUAGE");
-  static const char* const codes[] = {"en", "fr", "de", "it", "es", "zh", "ja"};
+  static const char* const codes[] = {"en", "fr", "de", "it", "es", "zh", "ja",
+                                      "cs", "pl", "pt", "ru", "ko", "zh-TW"};
   for (unsigned i = 0; value && i < sizeof(codes) / sizeof(codes[0]); ++i) {
     if (!strcmp(value, codes[i])) return codes[i];
   }

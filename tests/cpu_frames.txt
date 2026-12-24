@@ -3,8 +3,8 @@
 # screens, then the libretro host with tests/fake_core.c (a still game).
 # make vm-cpu (QNX_CPU=x86) and tests/test_cpu.py compare with these.
 over 800x480 44ee8ba0
-dim 800x480 515be20e
+dim 800x480 253fcbd8
 overlay 400x240 8aa385c5
-page 800x480 f304993a
+page 800x480 da13e3e1
 surface 800x480 42720ee1
 retro 640x480 4bf34e00

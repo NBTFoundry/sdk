@@ -1,20 +1,20 @@
 # The libretro host's texts, it (en.txt defines the keys).
 
 games = Giochi
-choose_game = Scegliere un gioco.
+choose_game = Scegli un gioco.
 games_count = {1} giochi
-no_games = Ancora nessun gioco: inviarli dall'app NBT Manager del telefono,
-no_games_usb = o da una chiavetta USB: tenere premuta questa app, poi File.
-no_games_phone = Ancora nessun gioco: inviarli da File di questa app.
-choose_with = {1}: scegliere, {2}: indietro
+no_games = Ancora nessun gioco: inviali dall'app NBT Manager del telefono,
+no_games_usb = o da una chiavetta USB: tieni premuta questa app, poi File.
+no_games_phone = Ancora nessun gioco: inviali da File di questa app.
+choose_with = {1} per scegliere, {2} per tornare indietro
 save_state = Salva stato (slot {1})
 load_state = Carica stato (slot {1})
 slot = Slot: {1}
 slot_label = Slot
 disc = Disco: {1} di {2}
-disc_none = Disco: nessuno di {1}
-reset = Reimposta
-other_game = Scegliere un altro gioco
+disc_none = Disco: nessuno dei {1}
+reset = Riavvia il gioco
+other_game = Scegli un altro gioco
 state_saved = Stato salvato nello slot {1}
 cannot_save = Impossibile salvare lo slot {1}
 state_loaded = Stato dello slot {1} caricato

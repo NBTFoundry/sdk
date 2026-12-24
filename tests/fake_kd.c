@@ -190,7 +190,7 @@ unsigned eglGetConfigAttrib(void* dpy, void* config, EGLint name, EGLint* value)
       *value = deep && !getenv("NBT_FAKE_KD_DEEP_LOCK") ? 0x4 : 0x84;
       break;
     case 0x3040:
-      *value = getenv("NBT_FAKE_KD_NO_ES2") ? 0x1 : 0x4;
+      *value = getenv("NBT_FAKE_KD_NO_ES2") ? 0x1 : getenv("NBT_FAKE_KD_L15184A") && !deep ? 0 : 0x4;
       break;
     default:
       *value = 0;
@@ -215,8 +215,11 @@ unsigned eglDestroyContext(void* dpy, void* context) {
   return 1;
 }
 void* eglCreateWindowSurface(void* dpy, void* config, void* native, const EGLint* attributes) {
-  (void)dpy, (void)attributes;
-  say("eglCreateWindowSurface");
+  (void)dpy;
+  if (attributes && attributes[0] == 0x3086 && attributes[1] == 0x3085)
+    say("eglCreateWindowSurface single buffer");
+  else
+    say("eglCreateWindowSurface");
   if (named("NBT_FAKE_KD_FAIL", "surface")) {
     lastError = 0x3003;
     return NULL;
@@ -237,6 +240,13 @@ unsigned eglDestroySurface(void* dpy, void* s) {
 }
 unsigned eglMakeCurrent(void* dpy, void* draw, void* read, void* context) {
   (void)dpy, (void)read;
+  // An NBT with software NBT_L15184A (Manager #21): its lockable surface has no
+  // client API, so no context fits it, and none is current for the swap.
+  if (getenv("NBT_FAKE_KD_L15184A") && draw && (surface.bytes == 2 || !context)) {
+    say("eglMakeCurrent refused");
+    lastError = 0x3009;
+    return 0;
+  }
   current = draw != NULL && context != NULL;
   say("eglMakeCurrent %s", current ? "surface" : "none");
   return 1;
@@ -245,7 +255,7 @@ unsigned eglSwapBuffers(void* dpy, void* s) {
   (void)dpy;
   say("eglSwapBuffers current=%d", current);
   hang("swap");
-  if (named("NBT_FAKE_KD_FAIL", "swap") || (getenv("NBT_FAKE_KD_SWAP_NEEDS_CURRENT") && !current)) {
+  if (named("NBT_FAKE_KD_FAIL", "swap") || ((getenv("NBT_FAKE_KD_SWAP_NEEDS_CURRENT") || getenv("NBT_FAKE_KD_L15184A")) && !current)) {
     lastError = 0x300D;
     return 0;
   }
@@ -323,3 +333,9 @@ void glClear(unsigned mask) {
   say("glClear 0x%x current=%d", mask, current);
 }
 void glFinish(void) {}
+const unsigned char* glGetString(unsigned name) {
+  return (const unsigned char*)(name == 0x1F01 ? "Fake Tegra" : "fake");
+}
+void glGetIntegerv(unsigned name, int* value) {
+  *value = name == 0x8DFA ? 0 : 1;
+}

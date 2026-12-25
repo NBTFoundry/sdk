@@ -362,7 +362,8 @@ lv_obj_t* active_row(const Palette& c, lv_obj_t* parent, int32_t x, int32_t y, i
 
 int rule(const Palette& c, lv_obj_t* parent, int32_t x, int32_t y, int32_t width, bool rows) {
   if (c.ruled < (rows ? 2 : 1) || width <= 0) return 0;
-  lv_obj_t* line = box(parent, x, y, width, px(1), c.rule, LV_OPA_COVER, 0);
+  lv_obj_t* line = box(parent, x, y, width, px(1), c.rule,
+                       c.look == kLookFlat ? LV_OPA_50 : LV_OPA_COVER, 0);
   if (!line) return -1;
   if (c.look == kLookFlat) return 0;
   lv_obj_set_style_bg_grad_color(line, lv_color_hex(c.background), 0);  // fades to the right
@@ -486,9 +487,13 @@ int dialog(const Palette& c, lv_obj_t* screen, const Dialog& d, const lv_font_t*
                         c.panel, LV_OPA_COVER, corner(c, body));
     if (!btn) return -1;
     lv_obj_set_scrollable(btn, false);
-    lv_obj_set_style_border_color(btn, lv_color_hex(c.rule), 0);
-    lv_obj_set_style_border_width(btn, px(1), 0);
-    lv_obj_set_style_border_opa(btn, LV_OPA_COVER, 0);
+    // Each answer stays on its own surface. Sport reserves the stronger
+    // outline for the focused answer rather than outlining every button.
+    if (c.look != kLookFlat) {
+      lv_obj_set_style_border_color(btn, lv_color_hex(c.rule), 0);
+      lv_obj_set_style_border_width(btn, px(1), 0);
+      lv_obj_set_style_border_opa(btn, LV_OPA_COVER, 0);
+    }
   }
   if (d.focus < count) {
     const int32_t rest = static_cast<int32_t>(d.focus) * 256;

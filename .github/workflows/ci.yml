@@ -30,6 +30,8 @@ jobs:
           libx11-dev libegl-dev libgles-dev xvfb libegl-mesa0 libgl1-mesa-dri x11-apps nasm
       - run: make -j"$(nproc)" host
       - run: make test check-static-init
+      # What the last release did still works.
+      - uses: ./.github/actions/previous-tests
       - run: make -j"$(nproc)" test-software-video
       - run: make -j"$(nproc)" test-asan
 

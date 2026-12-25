@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: MPL-2.0
+# The last release's tests against this commit (tools/previous_tests.py): what a release did
+# must still work. A step after the repository's own tests, with what they needed installed:
+#
+#   - uses: NBTFoundry/sdk/.github/actions/previous-tests@<sdk commit>
+#     with:
+#       path: app
+name: Previous release's tests
+description: Runs the last release's tests against the checked-out code
+inputs:
+  path:
+    description: The repository, checked out next to the siblings its tests need (../sdk)
+    default: .
+  make:
+    description: Arguments of make
+    default: -j4 test
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      working-directory: ${{ inputs.path }}
+      env:
+        MAKE_ARGS: ${{ inputs.make }}
+      run: |
+        read -ra arguments <<<"$MAKE_ARGS"
+        python3 "$GITHUB_ACTION_PATH/../../../tools/previous_tests.py" --fetch "${arguments[@]}" 2>&1 | tee "$RUNNER_TEMP/previous-tests.log"
+        status="${PIPESTATUS[0]}"
+        { echo '### Previous release'; echo '```'; grep '^previous_tests:' "$RUNNER_TEMP/previous-tests.log" || true; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
+        exit "$status"

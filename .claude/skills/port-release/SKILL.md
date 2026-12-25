@@ -15,9 +15,11 @@ Reference: nf-android-auto `.github/workflows/`, manager
    `release/sdk.ref`, install the host packages, run `make test`,
    `test-asan`, `check-static-init` (and `test-upstream`), and build the
    head-unit form after `make -C sdk toolchain`. Pin every action by commit
-   SHA with the version in a comment.
+   SHA with the version in a comment. It also runs the last release's tests
+   (`gates` checkout, `previous-tests` step) and has `workflow_call`.
 2. **`release.yml`** (copy the same repository's): on `v*` tags, a `pins` job
-   reads `release/sdk.ref`, then
+   reads `release/sdk.ref` and a `ci` job calls `ci.yml`; the release needs
+   both, so nothing is signed when a test fails. Then
    `uses: NBTFoundry/manager/.github/workflows/app-release.yml@<manager commit>`
    (the latest manager release's commit) with `secrets: inherit`,
    `build: make -j"$(nproc)" guest` (or `module`, or

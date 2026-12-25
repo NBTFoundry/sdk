@@ -34,6 +34,10 @@ copyrighted game.
 
 Also:
 
+- **The last release's tests** against the new code: `python3
+  ../sdk/tools/previous_tests.py -j"$(nproc)" test`, in CI on every push and
+  before every release. A failure is a regression to fix; only something meant
+  to go, and agreed, is named in `release/changed-tests.txt`.
 - `make test-asan` (`ASAN_OPTIONS=detect_leaks=0`, `UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1`).
 - `make check-static-init`.
 - `make test-upstream`: upstream's own host tests at the pin, when it has some.

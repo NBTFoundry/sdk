@@ -65,12 +65,14 @@ int glow_page(const Palette& c, lv_obj_t* screen, int32_t h, int32_t header) {
   return 0;
 }
 
-/* Flat Sport header: a single panel and a short blue accent at its lower
- * edge, without a badge, logo, decorative rings, or background gradients. */
+/* Sport signature: three restrained colour segments below the title.
+ * A motorsport-inspired detail, not a marque badge or logo. */
 int flat_page(const Palette& c, lv_obj_t* screen, int32_t w, int32_t header) {
   return box(screen, 0, 0, w, header, c.panel, LV_OPA_COVER, 0) &&
                  box(screen, 0, header, w, px(1), c.rule, LV_OPA_COVER, 0) &&
-                 box(screen, px(kMargin), header, px(40), px(2), c.accent, LV_OPA_COVER, 0)
+                 box(screen, px(kMargin), header, px(18), px(3), 0x72c6ff, LV_OPA_COVER, 0) &&
+                 box(screen, px(kMargin + 20), header, px(18), px(3), 0x296bd0, LV_OPA_COVER, 0) &&
+                 box(screen, px(kMargin + 40), header, px(18), px(3), 0xd94e66, LV_OPA_COVER, 0)
              ? 0
              : -1;
 }

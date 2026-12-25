@@ -183,7 +183,9 @@ int32_t header_controls(PageRenderer::State& s, lv_obj_t* screen, int32_t right,
     lv_obj_t* raised = box(group, box_x, 0, box_w, height, c.track, LV_OPA_COVER, 0);
     if (!raised) return -1;
     lv_obj_set_scrollable(raised, false);
-    lv_obj_set_style_bg_color(raised, lv_color_mix(lv_color_white(), lv_color_hex(c.track), 26), 0);
+    lv_obj_set_style_bg_color(raised, lv_color_mix(lv_color_white(), lv_color_hex(c.track),
+                                                 c.look == kLookFlat ? 8 : 26), 0);
+    if (c.look == kLookFlat) lv_obj_set_style_radius(raised, radius, 0);
     if (!tabs_focus && !box(raised, 0, height - px(2), box_w, px(2), c.accent, LV_OPA_COVER, 0)) {
       return -1;
     }
@@ -206,6 +208,7 @@ int32_t header_controls(PageRenderer::State& s, lv_obj_t* screen, int32_t right,
   if (tabs) {
     lv_obj_t* frame = box(screen, x, y, tabs_right - x, height, 0, LV_OPA_TRANSP, radius);
     if (!frame) return -1;
+    if (c.look == kLookFlat) lv_obj_set_style_radius(frame, radius, 0);
     lv_obj_set_style_border_color(frame, lv_color_hex(c.rule), 0);
     lv_obj_set_style_border_width(frame, px(1), 0);
     lv_obj_set_style_border_opa(frame, LV_OPA_COVER, 0);
@@ -219,7 +222,7 @@ int grid(PageRenderer::State& s, lv_obj_t* screen, int32_t right, int32_t top, i
   const Palette& c = s.colors;
   const size_t count = p.item_count();
   if (!count) return 0;
-  const int32_t left = draw::gutter(c), gap = px(2);
+  const int32_t left = draw::gutter(c), gap = px(c.look == kLookFlat ? 5 : 2);
   const int32_t width = right - left, height = bottom - top;
   const size_t limit = max_columns(width), columns = columns_for(count, width);
   const size_t rows = (count + columns - 1) / columns, visible = rows < 2 ? rows : 2;
@@ -299,6 +302,11 @@ int grid(PageRenderer::State& s, lv_obj_t* screen, int32_t right, int32_t top, i
                             : box(screen, x, y, w, h, c.panel, LV_OPA_COVER, draw::corner(c, h));
     if (!tile) return -1;
     lv_obj_set_scrollable(tile, false);
+    if (c.look == kLookFlat && !active) {
+      lv_obj_set_style_border_width(tile, px(1), 0);
+      lv_obj_set_style_border_color(tile, lv_color_hex(c.rule), 0);
+      lv_obj_set_style_border_opa(tile, LV_OPA_50, 0);
+    }
     if (focus) {
       focused = places[slot];
       cursor = true;

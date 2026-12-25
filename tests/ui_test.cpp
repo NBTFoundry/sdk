@@ -147,8 +147,8 @@ void test_theme() {
   CHECK(!strcmp(theme_name(kThemeSport), "Sport"));
   CHECK(palette(kThemeSport).look == kLookFlat);
   CHECK(palette(kThemeSport).radius > 0 && palette(kThemeSport).edge > 0);
-  CHECK(palette(kThemeSport).highlight == palette(kThemeSport).highlight_fade);
-  CHECK(palette(kThemeSport).background == palette(kThemeSport).deep);
+  CHECK(palette(kThemeSport).highlight != palette(kThemeSport).highlight_fade);
+  CHECK(palette(kThemeSport).background != palette(kThemeSport).deep);
   CHECK(!strcmp(theme_name(kThemeSupra), "Supra"));
   int choice = 7;
   CHECK(theme_setting_parse("auto", &choice) && choice == kThemeAuto);

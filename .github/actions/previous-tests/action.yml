@@ -2,7 +2,7 @@
 # The last release's tests against this commit (tools/previous_tests.py): what a release did
 # must still work. A step after the repository's own tests, with what they needed installed:
 #
-#   - uses: NBTFoundry/sdk/.github/actions/previous-tests@<sdk commit>
+#   - uses: ./sdk/.github/actions/previous-tests   # the SDK, checked out beside the repository
 #     with:
 #       path: app
 name: Previous release's tests
@@ -14,6 +14,9 @@ inputs:
   make:
     description: Arguments of make
     default: -j4 test
+  run:
+    description: The test command instead of make, for a repository without it (yarn test)
+    default: ""
 runs:
   using: composite
   steps:
@@ -21,8 +24,10 @@ runs:
       working-directory: ${{ inputs.path }}
       env:
         MAKE_ARGS: ${{ inputs.make }}
+        RUN_COMMAND: ${{ inputs.run }}
       run: |
         read -ra arguments <<<"$MAKE_ARGS"
+        [[ -z "$RUN_COMMAND" ]] || arguments=(--run "$RUN_COMMAND")
         python3 "$GITHUB_ACTION_PATH/../../../tools/previous_tests.py" --fetch "${arguments[@]}" 2>&1 | tee "$RUNNER_TEMP/previous-tests.log"
         status="${PIPESTATUS[0]}"
         { echo '### Previous release'; echo '```'; grep '^previous_tests:' "$RUNNER_TEMP/previous-tests.log" || true; echo '```'; } >>"$GITHUB_STEP_SUMMARY"

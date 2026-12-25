@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MPL-2.0
 """The last release's tests against this code: what worked must still work.
 
-    python3 ../sdk/tools/previous_tests.py [--tag vX.Y.Z] [--fetch] [--base DIR] [make arguments...]
+    python3 ../sdk/tools/previous_tests.py [--tag vX.Y.Z] [--fetch] [--base DIR] [--run COMMAND | make arguments...]
 
 CI runs it on every push and before every release is signed (.github/actions/previous-tests);
 run it in a repository before landing. A change can edit the test that would have caught
@@ -22,6 +22,7 @@ import argparse
 import io
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -109,6 +110,7 @@ def main():
     parser.add_argument("--tag", help="the release to compare with (default: the last release)")
     parser.add_argument("--fetch", action="store_true", help="ask origin for the last release's tag")
     parser.add_argument("--base", help="where the temporary folder goes (default: TMPDIR)")
+    parser.add_argument("--run", help="the test command, for a repository without make (yarn test)")
     parser.add_argument("make", nargs="*", default=[], help="make's arguments (default: test)")
     args, extra = parser.parse_known_args()
     repo = Path(git(Path.cwd(), "rev-parse", "--show-toplevel"))
@@ -123,8 +125,8 @@ def main():
         print(f"previous_tests: {repo.name} against the tests of {tag}; "
               f"{len(old)} changed since: {', '.join(old) or 'none'}", flush=True)
         env = dict(os.environ, NBT_PREVIOUS_TESTS=tag)
-        status = subprocess.run(["make", *(args.make + extra or ["test"])], cwd=copy, env=env,
-                                check=False).returncode
+        command = shlex.split(args.run) if args.run else ["make", *(args.make + extra or ["test"])]
+        status = subprocess.run(command, cwd=copy, env=env, check=False).returncode
     finally:
         shutil.rmtree(root, ignore_errors=True)
     for name, reason in sorted(allowed.items()):

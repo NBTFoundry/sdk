@@ -88,6 +88,11 @@ class PreviousTests(unittest.TestCase):
         self.assertEqual(status, 1, output)
         self.assertIn("clone against the tests of v0.10.0; 1 changed since", output)
 
+    def test_a_repository_without_make(self):
+        self.assertEqual(self.run_tool("--run", "sh tests/check.sh")[0], 0)
+        self.break_it()
+        self.assertEqual(self.run_tool("--run", "sh tests/check.sh")[0], 1)
+
     def test_a_full_clone_keeps_its_history(self):
         self.break_it()
         subprocess.run(["git", "clone", "-q", self.repo.as_uri(), self.root / "clone"], check=True, capture_output=True)

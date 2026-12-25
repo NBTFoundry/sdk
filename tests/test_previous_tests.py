@@ -88,6 +88,14 @@ class PreviousTests(unittest.TestCase):
         self.assertEqual(status, 1, output)
         self.assertIn("clone against the tests of v0.10.0; 1 changed since", output)
 
+    def test_a_full_clone_keeps_its_history(self):
+        self.break_it()
+        subprocess.run(["git", "clone", "-q", self.repo.as_uri(), self.root / "clone"], check=True, capture_output=True)
+        self.assertEqual(self.run_tool("--fetch", repo=self.root / "clone")[0], 1)
+        count = subprocess.run(["git", "-C", self.root / "clone", "rev-list", "--count", "HEAD"], check=True,
+                               capture_output=True, text=True).stdout.strip()
+        self.assertEqual(count, "3")
+
     def test_a_repository_without_a_release_passes(self):
         self.git("tag", "-d", "v0.9.0", "v0.10.0")
         self.assertEqual(self.run_tool()[0], 0)

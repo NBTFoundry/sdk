@@ -59,7 +59,9 @@ def last_release(repo, fetch):
         return None
     tag = max(found, key=lambda name: [int(part) for part in VERSION.fullmatch(name).groups()])
     if fetch:
-        git(repo, "fetch", "--quiet", "--depth", "1", "origin", f"+refs/tags/{tag}:refs/tags/{tag}")
+        # Only a shallow clone stays one: --depth would cut a full one's history.
+        depth = ["--depth", "1"] if git(repo, "rev-parse", "--is-shallow-repository") == "true" else []
+        git(repo, "fetch", "--quiet", *depth, "origin", f"+refs/tags/{tag}:refs/tags/{tag}")
     return tag
 
 

@@ -21,7 +21,8 @@ Conventions:
   push confirms; BACK tap goes back; BACK held opens the menu; BACK long held
   (1.4 s) quits. Never bind anything to BACK held 2 s or more: that is the
   manager's escape. MENU opens the pause menu; OPTION, MEDIA, NAV and the
-  favourite keys are free for the app.
+  favourite keys are free for the app. An app that uses none of the favourite
+  keys declares `number-keys` (`bridge-optional`): they stay iDrive's favourites.
 - **Menus:** D-pad, left stick, knob or tilts move; bottom button or push
   selects; right button or BACK goes back; shoulders page by ten.
 - **Names as printed** on the pad in use ("Cross", "Push"): `nbt/frontend/hints.hpp`.

@@ -14,7 +14,8 @@ namespace {
  * deep blue, behind it the rings of the round display. Supra: an orange-red
  * glow under the selected row, fading to the right, with a bright edge and
  * underline, a line under the title and a rail down the left with the
- * controller's knob on it. */
+ * controller's knob on it. Sport is a separate manual choice, not a make:
+ * a static dark neutral surface, cool-blue focus, and warm warning ink. */
 const Palette kPalettes[kThemes] = {
     {0x080808, 0xffffff, 0xa9abae, 0xb01414, 0x6a0a0a, 0x2a2a2a, 0xff8a80, 0xc82020, 0x161616,
      0xf01212, 0x3a3a3a, 0, 0, 0, 0, kLookTiles, 0x181818, 0x080808},
@@ -22,9 +23,11 @@ const Palette kPalettes[kThemes] = {
      0x38d8f0, 0x24384c, 6, 0, 0, 0, kLookBars, 0x0b1622, 0x06233b},
     {0x060606, 0xffffff, 0xb0aeac, 0x7a2606, 0x361204, 0x242220, 0xffa07a, 0x9c3a0c, 0x151312,
      0xf85828, 0x7a3a22, 0, 4, 2, 1, kLookGlow, 0x0c0c0c, 0x060606},
+    {0x090f18, 0xeef4ff, 0xa8b7c8, 0x203b5a, 0x203b5a, 0x2a3949, 0xf6ce86, 0x46351f, 0x14202e,
+     0x80bbff, 0x314354, 7, 3, 0, 2, kLookFlat, 0x111b28, 0x090f18},
 };
-const char* const kCodes[kThemes] = {"bmw", "mini", "supra"};
-const char* const kNames[kThemes] = {"BMW", "MINI", "Supra"};
+const char* const kCodes[kThemes] = {"bmw", "mini", "supra", "sport"};
+const char* const kNames[kThemes] = {"BMW", "MINI", "Supra", "Sport"};
 Theme shown = kThemeBmw;
 
 char lower(char c) {
@@ -123,7 +126,7 @@ bool theme_from_car_config(const char* text, size_t size, Theme* theme) {
 
 Theme theme_effective(int choice, int car) {
   if (choice >= 0 && static_cast<unsigned>(choice) < kThemes) return static_cast<Theme>(choice);
-  return car >= 0 && static_cast<unsigned>(car) < kThemes ? static_cast<Theme>(car) : kThemeBmw;
+  return car >= 0 && car < kThemeSport ? static_cast<Theme>(car) : kThemeBmw;
 }
 
 Theme theme_from_code(const char* code) {

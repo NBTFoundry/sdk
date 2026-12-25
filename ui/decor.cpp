@@ -65,6 +65,16 @@ int glow_page(const Palette& c, lv_obj_t* screen, int32_t h, int32_t header) {
   return 0;
 }
 
+/* Flat Sport header: a single panel and a short blue accent at its lower
+ * edge, without a badge, logo, decorative rings, or background gradients. */
+int flat_page(const Palette& c, lv_obj_t* screen, int32_t w, int32_t header) {
+  return box(screen, 0, 0, w, header, c.panel, LV_OPA_COVER, 0) &&
+                 box(screen, 0, header, w, px(1), c.rule, LV_OPA_COVER, 0) &&
+                 box(screen, px(kMargin), header, px(40), px(2), c.accent, LV_OPA_COVER, 0)
+             ? 0
+             : -1;
+}
+
 }  // namespace
 
 int backdrop(const Palette& c, lv_obj_t* screen, int32_t w, int32_t h, int32_t header) {
@@ -78,6 +88,8 @@ int backdrop(const Palette& c, lv_obj_t* screen, int32_t w, int32_t h, int32_t h
       return tiles_page(c, screen, w, header);
     case kLookBars:
       return bars_page(c, screen, w, h, header);
+    case kLookFlat:
+      return flat_page(c, screen, w, header);
     default:
       return glow_page(c, screen, h, header);
   }

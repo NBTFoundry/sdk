@@ -79,7 +79,7 @@ bool Lifecycle::motion() const {
 
 const char* Lifecycle::theme() const {
   const char* value = getenv("NBT_THEME");
-  static const char* const codes[] = {"bmw", "mini", "supra"};
+  static const char* const codes[] = {"bmw", "mini", "supra", "sport"};
   for (unsigned i = 0; value && i < sizeof(codes) / sizeof(codes[0]); ++i) {
     if (!strcmp(value, codes[i])) return codes[i];
   }

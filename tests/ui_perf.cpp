@@ -229,7 +229,8 @@ int main() {
   const struct {
     Theme theme;
     const char* name;
-  } themes[] = {{kThemeBmw, "bmw"}, {kThemeMini, "mini"}, {kThemeSupra, "supra"}};
+  } themes[] = {{kThemeBmw, "bmw"}, {kThemeMini, "mini"}, {kThemeSupra, "supra"},
+               {kThemeSport, "sport"}};
   printf("ui-perf: %dx%d, motion on, %u moves per page, a frame every %u ms\n", kWidth, kHeight,
          kMoves, static_cast<unsigned>(kStepMs));
   bool ok = true;

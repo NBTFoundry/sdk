@@ -142,6 +142,13 @@ void test_text() {
 void test_theme() {
   CHECK(theme_from_code("mini") == kThemeMini);
   CHECK(theme_from_code("pink") == kThemeBmw);
+  CHECK(theme_from_code("sport") == kThemeSport);
+  CHECK(!strcmp(theme_code(kThemeSport), "sport"));
+  CHECK(!strcmp(theme_name(kThemeSport), "Sport"));
+  CHECK(palette(kThemeSport).look == kLookFlat);
+  CHECK(palette(kThemeSport).radius > 0 && palette(kThemeSport).edge > 0);
+  CHECK(palette(kThemeSport).highlight == palette(kThemeSport).highlight_fade);
+  CHECK(palette(kThemeSport).background == palette(kThemeSport).deep);
   CHECK(!strcmp(theme_name(kThemeSupra), "Supra"));
   int choice = 7;
   CHECK(theme_setting_parse("auto", &choice) && choice == kThemeAuto);
@@ -159,6 +166,10 @@ void test_theme() {
   CHECK(theme_effective(kThemeAuto, kThemeMini) == kThemeMini);
   CHECK(theme_effective(kThemeSupra, kThemeMini) == kThemeSupra);
   CHECK(theme_effective(kThemeAuto, -1) == kThemeBmw);
+  CHECK(theme_setting_parse("sport", &choice) && choice == kThemeSport);
+  CHECK(!strcmp(theme_setting_code(choice), "sport"));
+  CHECK(theme_effective(kThemeSport, kThemeMini) == kThemeSport);
+  CHECK(theme_effective(kThemeAuto, kThemeSport) == kThemeBmw);
   ++g_suites;
 }
 

@@ -129,7 +129,10 @@ released, BACK held long still quits.
 
 ## Look
 
-`theme.hpp`: BMW, MINI and Supra, as NBT Manager. The manager resolves its
+`theme.hpp`: BMW, MINI, Supra and optional Sport, as NBT Manager.
+Sport has a static charcoal surface, solid focus marker and distinct warning
+ink. It is an independent visual theme, not a car make or a brand affiliation.
+It is selected manually only; Automatic continues to follow the make. The manager resolves its
 Theme setting (or the car's make, "auto") and passes `NBT_THEME`;
 `Lifecycle::theme()` reads it and `Window` shows it, so every application
 looks like the manager. `palette()` gives a theme's colours and shapes.

@@ -13,12 +13,13 @@
 namespace nbt {
 namespace ui {
 
-enum Theme { kThemeBmw, kThemeMini, kThemeSupra };
-static const unsigned kThemes = 3;
+enum Theme { kThemeBmw, kThemeMini, kThemeSupra, kThemeSport };
+static const unsigned kThemes = 4;
 
 /* How a theme draws its page: dark tiles under a header strip (BMW), solid
- * bars over a gradient with rings (MINI), a glow line along a rail (Supra). */
-enum Look { kLookTiles, kLookBars, kLookGlow };
+ * bars over a gradient with rings (MINI), a glow line along a rail (Supra),
+ * or a restrained flat panel and focus strip (Sport). */
+enum Look { kLookTiles, kLookBars, kLookGlow, kLookFlat };
 
 /* A theme's colours (0xRRGGBB each) and shapes, in pixels at density 1. */
 struct Palette {
@@ -40,11 +41,11 @@ struct Palette {
   uint32_t deep;     // the page's colour at its bottom (background: at its top)
 };
 
-/* "bmw", "mini" or "supra"; BMW for NULL or anything else (an older manager,
+/* "bmw", "mini", "supra" or "sport"; BMW for NULL or anything else (an older manager,
  * the desktop). */
 Theme theme_from_code(const char* code);
 const char* theme_code(Theme theme);
-/* "BMW", "MINI", "Supra": names, the same in every language. */
+/* "BMW", "MINI", "Supra", "Sport": names, the same in every language. */
 const char* theme_name(Theme theme);
 
 /* The choice of a Theme setting: a Theme, or kThemeAuto (the car's make). */

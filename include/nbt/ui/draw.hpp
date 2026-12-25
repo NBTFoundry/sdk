@@ -86,8 +86,8 @@ int hold_line(const Palette& c, lv_obj_t* body, int32_t w, int32_t h, int32_t at
               bool warn = false);
 /* A rounded disclosure chevron `>` (or `<` when `left`) (5 x 12 units) at (x, y). 0, or -1. */
 int chevron(lv_obj_t* parent, int32_t x, int32_t y, uint32_t color, bool left = false);
-/* A fallback square icon `size` x `size`: initials for the legacy themes,
- * original monochrome pictograms for Sport when packaged artwork is absent. */
+/* A fallback square icon `size` x `size` with `name`'s upper-case initial on
+ * a deterministic muted background and subtle border. NULL on OOM. */
 lv_obj_t* fallback_icon(lv_obj_t* parent, const Palette& c, const lv_font_t* font, int32_t x,
                         int32_t y, int32_t size, const char* name);
 /* A card panel with a flush top accent stripe (`accent_h` pixels; 0 for none)

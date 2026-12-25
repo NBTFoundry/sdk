@@ -130,12 +130,11 @@ released, BACK held long still quits.
 ## Look
 
 `theme.hpp`: BMW, MINI, Supra and optional Sport, as NBT Manager.
-Sport has a restrained dark cockpit surface, a three-colour signature, a
-clear focus shape and distinct warning ink. When an application has no packaged
-artwork, it uses an original monochrome pictogram (recognizable names select
-related symbols; unknown names use a generic app symbol). Packaged icons remain
-unchanged. It is an independent visual theme, not a car make or a brand affiliation.
-It is selected manually only; Automatic continues to follow the make. The manager resolves its
+Sport has a restrained dark surface, a single accent on the header rule,
+a centred focus mark and distinct warning ink. Tiles have wider spacing
+and more contrast against the background. Applications supply their own
+packaged icons; missing icons use the same generic fallback as other themes.
+Sport is selected manually only; Automatic continues to follow the make. The manager resolves its
 Theme setting (or the car's make, "auto") and passes `NBT_THEME`;
 `Lifecycle::theme()` reads it and `Window` shows it, so every application
 looks like the manager. `palette()` gives a theme's colours and shapes.

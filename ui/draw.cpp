@@ -6,7 +6,6 @@
 #include <stdio.h>
 
 #include "nbt/ui/art.hpp"
-#include "sport_icons.hpp"
 
 namespace nbt {
 namespace ui {
@@ -234,16 +233,20 @@ lv_obj_t* row(const Palette& c, lv_obj_t* parent, int32_t x, int32_t y, int32_t 
     lv_obj_set_style_border_width(body, px(1), 0);
     lv_obj_set_style_border_color(body, lv_color_hex(action ? c.action : c.accent), 0);
     lv_obj_set_style_border_opa(body, LV_OPA_70, 0);
-    // Focus shape is visible without colour: a vertical strip, inset from the
-    // corners so the border and its radius remain readable.
+    // A centred focus mark sits on the left border, away from the corners.
+    // Keep it inside the row's bounds so cursor redraws cover it.
     if (!action) {
       lv_obj_set_style_bg_grad_color(body, lv_color_hex(c.highlight_fade), 0);
       lv_obj_set_style_bg_grad_dir(body, LV_GRAD_DIR_VER, 0);
     }
-    const int32_t pad = px(4);
-    if (h > 2 * pad &&
-        !box(body, px(2), pad, c.edge, h - 2 * pad, action ? c.action : c.accent,
-             LV_OPA_COVER, c.edge / 2)) return NULL;
+    const int32_t mark_h = h / 2;
+    const int32_t border = px(1);
+    // Children start at the content edge, inside the one-unit border.
+    if (mark_h > c.edge &&
+        !box(body, -border, (h - mark_h) / 2 - border, c.edge, mark_h,
+             action ? c.action : c.accent, LV_OPA_COVER, c.edge / 2)) {
+      return NULL;
+    }
     return body;
   }
   lv_obj_set_style_bg_grad_color(body, lv_color_hex(c.highlight_fade), 0);  // a tile: downwards
@@ -288,15 +291,6 @@ int chevron(lv_obj_t* parent, int32_t x, int32_t y, uint32_t color, bool left) {
 
 lv_obj_t* fallback_icon(lv_obj_t* parent, const Palette& c, const lv_font_t* font, int32_t x,
                         int32_t y, int32_t size, const char* name) {
-  if (c.look == kLookFlat) {
-    // Packaged application artwork is drawn by the caller instead; this is
-    // only the missing-artwork path. Use pictograms rather than initials.
-    lv_obj_t* icon = box(parent, x, y, size, size, 0, LV_OPA_TRANSP, 0);
-    if (!icon) return NULL;
-    lv_obj_set_scrollable(icon, false);
-    if (!sport_icon(icon, size, name, c.foreground)) return NULL;
-    return icon;
-  }
   const char first = name ? name[0] : 0;
   const char upper = first >= 'a' && first <= 'z' ? static_cast<char>(first - 'a' + 'A') : first;
   const char initial[] = {upper, 0};

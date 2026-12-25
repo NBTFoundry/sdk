@@ -225,7 +225,7 @@ int grid(PageRenderer::State& s, lv_obj_t* screen, int32_t right, int32_t top, i
   if (!count) return 0;
   // Sport aligns the tile edges with its title and right-side controls.
   const int32_t left = c.look == kLookFlat ? px(draw::kMargin) : draw::gutter(c);
-  const int32_t gap = px(c.look == kLookFlat ? 5 : 2);
+  const int32_t gap = px(c.look == kLookFlat ? 8 : 2);
   const int32_t width = right - left, height = bottom - top;
   const size_t limit = max_columns(width), columns = columns_for(count, width);
   const size_t rows = (count + columns - 1) / columns, visible = rows < 2 ? rows : 2;

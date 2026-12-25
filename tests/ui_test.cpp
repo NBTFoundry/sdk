@@ -142,6 +142,13 @@ void test_text() {
 void test_theme() {
   CHECK(theme_from_code("mini") == kThemeMini);
   CHECK(theme_from_code("pink") == kThemeBmw);
+  CHECK(theme_from_code("sport") == kThemeSport);
+  CHECK(!strcmp(theme_code(kThemeSport), "sport"));
+  CHECK(!strcmp(theme_name(kThemeSport), "Sport"));
+  CHECK(palette(kThemeSport).look == kLookFlat);
+  CHECK(palette(kThemeSport).radius > 0 && palette(kThemeSport).edge > 0);
+  CHECK(palette(kThemeSport).highlight != palette(kThemeSport).highlight_fade);
+  CHECK(palette(kThemeSport).background != palette(kThemeSport).deep);
   CHECK(!strcmp(theme_name(kThemeSupra), "Supra"));
   int choice = 7;
   CHECK(theme_setting_parse("auto", &choice) && choice == kThemeAuto);
@@ -159,6 +166,10 @@ void test_theme() {
   CHECK(theme_effective(kThemeAuto, kThemeMini) == kThemeMini);
   CHECK(theme_effective(kThemeSupra, kThemeMini) == kThemeSupra);
   CHECK(theme_effective(kThemeAuto, -1) == kThemeBmw);
+  CHECK(theme_setting_parse("sport", &choice) && choice == kThemeSport);
+  CHECK(!strcmp(theme_setting_code(choice), "sport"));
+  CHECK(theme_effective(kThemeSport, kThemeMini) == kThemeSport);
+  CHECK(theme_effective(kThemeAuto, kThemeSport) == kThemeBmw);
   ++g_suites;
 }
 
@@ -248,6 +259,50 @@ uint32_t at_rest(const Page& p, size_t width, size_t height) {
   PageRenderer r;
   CHECK(r.render(p, frame, NULL));
   return frame.digest();
+}
+
+// Sport's focus mark stays on the tile edge and inside its redraw rectangle.
+void test_sport_grid_geometry() {
+  set_language(kEnglish);
+  set_motion(false);
+  ItemList<6> items;
+  for (int i = 0; i < 6; ++i) items.add("App");
+  const size_t widths[] = {800, 1280, 1440};
+  const size_t heights[] = {480, 480, 540};
+  for (size_t i = 0; i < 3; ++i) {
+    TestFrame frame(widths[i], heights[i]);
+    Page p;
+    p.title = "Grid";
+    p.items = &items;
+    p.list = kListGrid;
+    p.theme = kThemeSport;
+    p.focus = 0;
+    PageRenderer r;
+    CHECK(r.render(p, frame, NULL));
+    const int top = find_y(r, 100, static_cast<int>(frame.height), Hit::kSlot, 0);
+    CHECK(top > 0);
+    int bottom = top;
+    while (r.hit(100, bottom).kind == Hit::kSlot && r.hit(100, bottom).index == 0) ++bottom;
+    const int y = (top + bottom) / 2;
+    int left = 0;
+    while (left < 100 && r.hit(left, y).kind != Hit::kSlot) ++left;
+    CHECK(left < 100 && r.hit(left, y).index == 0);
+    int right = left;
+    while (r.hit(right, y).kind == Hit::kSlot && r.hit(right, y).index == 0) ++right;
+    int next = right;
+    while (next < static_cast<int>(frame.width) && r.hit(next, y).kind != Hit::kSlot) ++next;
+    CHECK(next < static_cast<int>(frame.width) && r.hit(next, y).index == 1);
+    CHECK(next - right == draw::px(8));
+    uint32_t pixel = 0;
+    memcpy(&pixel, frame.pixels + y * frame.stride + (left + 1) * 4, 4);
+    CHECK((pixel & 0xffffffu) == palette(kThemeSport).accent);
+    // Moving the cursor must not leave the old mark behind.
+    p.focus = 1;
+    CHECK(r.render(p, frame, NULL));
+    CHECK(frame.digest() == at_rest(p, widths[i], heights[i]));
+  }
+  set_motion(true);
+  ++g_suites;
 }
 
 // A bar on a transparent surface (an overlay page, NBT Manager's volume bar)
@@ -1673,6 +1728,7 @@ void test_picture() {
 int main() {
   test_text();
   test_theme();
+  test_sport_grid_geometry();
   test_redraw();
   test_motion();
   test_page_motion();

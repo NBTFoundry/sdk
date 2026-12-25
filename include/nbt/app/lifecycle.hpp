@@ -55,7 +55,7 @@ class Lifecycle {
   /* Manager's effective screen language at launch (0.21.0+): en, fr, de,
    * it, es, zh, ja, cs, pl, pt, ru, ko or zh-TW. English when absent or unknown. */
   const char* language() const;
-  /* The look NBT Manager shows (NBT_THEME, 0.5.0+): bmw, mini or supra; bmw
+  /* The look NBT Manager shows (NBT_THEME, 0.5.0+): bmw, mini, supra or sport; bmw
    * when absent or unknown (nbt/ui/theme.hpp). */
   const char* theme() const;
   /* Whether screens move by themselves: false with NBT_MOTION=off, NBT

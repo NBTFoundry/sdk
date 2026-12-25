@@ -22,7 +22,8 @@ const lv_point_precise_t kChevronL2[] = {{10, 0}, {0, 12}, {10, 24}};
 int32_t current = 1;
 
 uint32_t active_color(const Palette& c) {
-  return c.look == kLookBars ? 0x0d333c : c.look == kLookGlow ? 0x1a3028 : 0x16332c;
+  return c.look == kLookFlat ? 0x122a29 : c.look == kLookBars ? 0x0d333c
+                             : c.look == kLookGlow ? 0x1a3028 : 0x16332c;
 }
 
 uint32_t fallback_color(const char* name) {
@@ -151,6 +152,7 @@ int bar_to(const Palette& c, lv_obj_t* parent, int32_t x, int32_t y, int32_t wid
   const lv_color_t accent = lv_color_hex(c.accent);
   lv_obj_t* fill = box(track, 0, 0, filled, height, c.accent, LV_OPA_COVER, r);
   if (!fill) return -1;
+  if (c.look == kLookFlat) return 0;
   lv_obj_set_style_bg_color(fill, lv_color_mix(accent, lv_color_black(), 165),
                             0);  // deeper at its start
   lv_obj_set_style_bg_grad_color(fill, accent, 0);
@@ -182,10 +184,12 @@ int progress_bar(const Palette& c, lv_obj_t* parent, int32_t x, int32_t y, int32
   if (!fill) return -1;
   lv_obj_set_scrollable(fill, false);
   if (r > 0) lv_obj_set_style_clip_corner(fill, true, 0);
-  lv_obj_set_style_bg_color(fill, lv_color_mix(accent, lv_color_black(), 165), 0);
-  lv_obj_set_style_bg_grad_color(fill, accent, 0);
-  lv_obj_set_style_bg_grad_dir(fill, LV_GRAD_DIR_HOR, 0);
-  lv_obj_set_style_bg_grad_stop(fill, 140, 0);
+  if (c.look != kLookFlat) {
+    lv_obj_set_style_bg_color(fill, lv_color_mix(accent, lv_color_black(), 165), 0);
+    lv_obj_set_style_bg_grad_color(fill, accent, 0);
+    lv_obj_set_style_bg_grad_dir(fill, LV_GRAD_DIR_HOR, 0);
+    lv_obj_set_style_bg_grad_stop(fill, 140, 0);
+  }
   const int32_t cap = px(2);
   for (int32_t q = 1; q < parts; ++q) {  // the marks it passed: notches
     if (width * q / parts < filled - 4 * cap &&
@@ -193,6 +197,7 @@ int progress_bar(const Palette& c, lv_obj_t* parent, int32_t x, int32_t y, int32
       return -1;
     }
   }
+  if (c.look == kLookFlat) return 0;
   if (sheen >= 0 && permille < 1000) {  // a band of light, brightest in its middle
     static const lv_opa_t kLight[6] = {18, 38, 64, 64, 38, 18};
     const int32_t part = px(8), band = 6 * part;
@@ -224,6 +229,26 @@ lv_obj_t* row(const Palette& c, lv_obj_t* parent, int32_t x, int32_t y, int32_t 
   lv_obj_set_scrollable(body, false);
   if (!focus) return body;
   lv_obj_set_style_clip_corner(body, true, 0);
+  if (c.look == kLookFlat) {
+    lv_obj_set_style_border_width(body, px(1), 0);
+    lv_obj_set_style_border_color(body, lv_color_hex(action ? c.action : c.accent), 0);
+    lv_obj_set_style_border_opa(body, LV_OPA_70, 0);
+    // A centred focus mark sits on the left border, away from the corners.
+    // Keep it inside the row's bounds so cursor redraws cover it.
+    if (!action) {
+      lv_obj_set_style_bg_grad_color(body, lv_color_hex(c.highlight_fade), 0);
+      lv_obj_set_style_bg_grad_dir(body, LV_GRAD_DIR_VER, 0);
+    }
+    const int32_t mark_h = h / 2;
+    const int32_t border = px(1);
+    // Children start at the content edge, inside the one-unit border.
+    if (mark_h > c.edge &&
+        !box(body, -border, (h - mark_h) / 2 - border, c.edge, mark_h,
+             action ? c.action : c.accent, LV_OPA_COVER, c.edge / 2)) {
+      return NULL;
+    }
+    return body;
+  }
   lv_obj_set_style_bg_grad_color(body, lv_color_hex(c.highlight_fade), 0);  // a tile: downwards
   lv_obj_set_style_bg_grad_dir(body, tiles ? LV_GRAD_DIR_VER : LV_GRAD_DIR_HOR, 0);
   if ((tiles && !box(body, 0, 0, w, px(1), 0xffffff, LV_OPA_30, 0)) ||  // light on its top edge
@@ -298,6 +323,7 @@ lv_obj_t* accented_card(lv_obj_t* parent, const Palette& c, int32_t x, int32_t y
   lv_obj_t* border = box(parent, x, y, w, h, 0, LV_OPA_TRANSP, radius);
   if (!border) return NULL;
   lv_obj_set_scrollable(border, false);
+  if (c.look == kLookFlat) lv_obj_set_style_radius(border, radius, 0);
   lv_obj_set_style_border_color(border, lv_color_hex(c.rule), 0);
   lv_obj_set_style_border_width(border, px(1), 0);
   lv_obj_set_style_border_opa(border, LV_OPA_COVER, 0);
@@ -330,8 +356,10 @@ lv_obj_t* active_row(const Palette& c, lv_obj_t* parent, int32_t x, int32_t y, i
 
 int rule(const Palette& c, lv_obj_t* parent, int32_t x, int32_t y, int32_t width, bool rows) {
   if (c.ruled < (rows ? 2 : 1) || width <= 0) return 0;
-  lv_obj_t* line = box(parent, x, y, width, px(1), c.rule, LV_OPA_COVER, 0);
+  lv_obj_t* line = box(parent, x, y, width, px(1), c.rule,
+                       c.look == kLookFlat ? LV_OPA_50 : LV_OPA_COVER, 0);
   if (!line) return -1;
+  if (c.look == kLookFlat) return 0;
   lv_obj_set_style_bg_grad_color(line, lv_color_hex(c.background), 0);  // fades to the right
   lv_obj_set_style_bg_grad_dir(line, LV_GRAD_DIR_HOR, 0);
   lv_obj_set_style_bg_main_stop(line, 150, 0);
@@ -406,9 +434,9 @@ int dialog(const Palette& c, lv_obj_t* screen, const Dialog& d, const lv_font_t*
                                                       : rise)) *
                                      px(kDialogRise) / 256;
   const int32_t radius = c.radius < 0 ? px(18) : c.radius * 2;
-  if (!soft_edge(screen, box_x, box_y, box_w, box_h, radius)) return -1;
+  if (c.look != kLookFlat && !soft_edge(screen, box_x, box_y, box_w, box_h, radius)) return -1;
   lv_obj_t* panel = accented_card(screen, c, box_x, box_y, box_w, box_h, c.dialog, radius,
-                                  c.look != kLookGlow ? px(3) : 0, c.accent);
+                                  c.look == kLookGlow || c.look == kLookFlat ? 0 : px(3), c.accent);
   if (!panel) return -1;
   // Where it rests: touches, and what its way there covers.
   if (panel_area) *panel_area = rect(box_x, rest_y, box_w, box_h);
@@ -453,9 +481,13 @@ int dialog(const Palette& c, lv_obj_t* screen, const Dialog& d, const lv_font_t*
                         c.panel, LV_OPA_COVER, corner(c, body));
     if (!btn) return -1;
     lv_obj_set_scrollable(btn, false);
-    lv_obj_set_style_border_color(btn, lv_color_hex(c.rule), 0);
-    lv_obj_set_style_border_width(btn, px(1), 0);
-    lv_obj_set_style_border_opa(btn, LV_OPA_COVER, 0);
+    // Each answer stays on its own surface. Sport reserves the stronger
+    // outline for the focused answer rather than outlining every button.
+    if (c.look != kLookFlat) {
+      lv_obj_set_style_border_color(btn, lv_color_hex(c.rule), 0);
+      lv_obj_set_style_border_width(btn, px(1), 0);
+      lv_obj_set_style_border_opa(btn, LV_OPA_COVER, 0);
+    }
   }
   if (d.focus < count) {
     const int32_t rest = static_cast<int32_t>(d.focus) * 256;

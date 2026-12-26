@@ -206,6 +206,26 @@ void test_swap_wants_a_context() {
   CHECK(fake_live() == 0);
 }
 
+void test_gles_window_on_lock_only_driver() {
+  setenv("NBT_FAKE_KD_L15184A", "1", 1);
+  KdWindow window;
+  char why[160] = "";
+  CHECK(!window.open(config(), why, sizeof(why)) && window.lock_unavailable());
+  CHECK(fake_live() == 0);
+  CHECK(window.open(config(), why, sizeof(why), KdWindow::kGles2));
+  CHECK(!window.lock_unavailable());
+  char what[64];
+  window.describe(what, sizeof(what));
+  CHECK(!strcmp(what, "GLES config 2, 32-bit, 1280x480"));
+  CHECK(window.swap_gles(why, sizeof(why)));
+  setenv("NBT_FAKE_KD_FAIL", "swap", 1);
+  CHECK(!window.swap_gles(why, sizeof(why)) && strstr(why, "GLES swap"));
+  unsetenv("NBT_FAKE_KD_FAIL");
+  window.close();
+  CHECK(fake_live() == 0);
+  unsetenv("NBT_FAKE_KD_L15184A");
+}
+
 void expired(void* context, const char* call, unsigned ms) {
   char line[128];
   const int n = snprintf(line, sizeof(line), "%s %u\n", call, ms);
@@ -301,6 +321,7 @@ int main(int argc, char** argv) {
   test_deep_window_with_alpha();
   test_rgb565_into_xrgb();
   test_swap_wants_a_context();
+  test_gles_window_on_lock_only_driver();
   test_deadline();
   printf("kd: %d checks, %d failed\n", checks, failures);
   return failures ? 1 : 0;

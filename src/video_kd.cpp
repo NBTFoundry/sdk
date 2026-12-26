@@ -130,7 +130,9 @@ KdWindow::KdWindow()
       width_(0),
       height_(0),
       wal_id_(0),
-      loaded_(false) {
+      loaded_(false),
+      mode_(kLocked),
+      lock_unavailable_(false) {
   memset(&api_, 0, sizeof(api_));
   memset(&config_, 0, sizeof(config_));
 }
@@ -147,8 +149,10 @@ void KdWindow::disarm() {
   if (deadline_) deadline_->disarm();
 }
 
-bool KdWindow::open(const KdWindowConfig& config, char* why, size_t size) {
+bool KdWindow::open(const KdWindowConfig& config, char* why, size_t size, Mode mode) {
   close();
+  mode_ = mode;
+  lock_unavailable_ = false;
   if (config.wal_id < 0x1000 || config.wal_id > 0x7ffffff) {
     snprintf(why, size, "WAL id %u is not a private one", config.wal_id);
     return false;
@@ -171,7 +175,8 @@ bool KdWindow::open(const KdWindowConfig& config, char* why, size_t size) {
 bool KdWindow::create(const KdWindowConfig& config, char* why, size_t size) {
   if (!kd::load(api_, config.lib_dir ? config.lib_dir : "/lib", why, size)) return false;
   loaded_ = true;
-  if (!api_.eglLockSurfaceKHR) {
+  if (mode_ == kLocked && !api_.eglLockSurfaceKHR) {
+    lock_unavailable_ = true;
     snprintf(why, size, "EGL has no lock surface");
     return false;
   }
@@ -187,10 +192,14 @@ bool KdWindow::create(const KdWindowConfig& config, char* why, size_t size) {
   }
   // Some NBT drivers advertise a lockable window that has no renderable client API.
   // Realizing and presenting that configuration can crash the display driver.
-  kd::EGLConfig chosen =
-      kd::choose_config(api_, display_, config.config_id, true, false, config_, true);
+  kd::EGLConfig chosen = mode_ == kGles2 ? kd::choose_gles_config(api_, display_, config_)
+                                         : kd::choose_config(api_, display_, config.config_id, true,
+                                                             false, config_, true);
   if (!chosen) {
-    snprintf(why, size, "no window config with both a lock surface and a client API");
+    lock_unavailable_ = mode_ == kLocked;
+    snprintf(why, size, "%s",
+             lock_unavailable_ ? "no window config with both a lock surface and a client API"
+                               : "no GLES 2 window config");
     return false;
   }
   char caption[16];
@@ -214,6 +223,17 @@ bool KdWindow::create(const KdWindowConfig& config, char* why, size_t size) {
   }
   width_ = w > 0 && w <= 4096 ? w : width_;
   height_ = h > 0 && h <= 4096 ? h : height_;
+  if (mode_ == kGles2) {
+    const kd::EGLint es2[] = {kd::kEglContextClientVersion, 2, kd::kEglNone};
+    if (api_.eglBindAPI(kd::kEglOpenGlEsApi)) {
+      context_ = api_.eglCreateContext(display_, chosen, NULL, es2);
+    }
+    if (!context_ || !api_.eglMakeCurrent(display_, surface_, surface_, context_)) {
+      snprintf(why, size, "GLES context (EGL error 0x%x)",
+               static_cast<unsigned>(api_.eglGetError()));
+      return false;
+    }
+  }
   wal_id_ = config.wal_id;
   return true;
 }
@@ -241,8 +261,8 @@ bool KdWindow::swap() {
 
 bool KdWindow::present(const void* pixels, kd::Source source, int width, int height, size_t pitch,
                        char* why, size_t size) {
-  if (!surface_) {
-    snprintf(why, size, "no window");
+  if (!surface_ || mode_ != kLocked) {
+    snprintf(why, size, "no locked window");
     return false;
   }
   const size_t bytes = source == kd::kXrgb8888 ? 4 : 2;
@@ -269,6 +289,20 @@ bool KdWindow::present(const void* pixels, kd::Source source, int width, int hei
   return ok;
 }
 
+bool KdWindow::swap_gles(char* why, size_t size) {
+  if (!surface_ || mode_ != kGles2) {
+    snprintf(why, size, "no GLES window");
+    return false;
+  }
+  arm("posting a GLES frame", call_ms_);
+  const bool ok = api_.eglSwapBuffers(display_, surface_);
+  if (!ok) {
+    snprintf(why, size, "GLES swap (EGL error 0x%x)", static_cast<unsigned>(api_.eglGetError()));
+  }
+  disarm();
+  return ok;
+}
+
 void KdWindow::close() {
   if (loaded_) arm("closing the display", call_ms_);
   if (display_) (void)api_.eglMakeCurrent(display_, NULL, NULL, NULL);
@@ -287,8 +321,8 @@ void KdWindow::close() {
 }
 
 void KdWindow::describe(char* out, size_t size) const {
-  snprintf(out, size, "config %d, %d-bit, %dx%d", static_cast<int>(config_.id),
-           static_cast<int>(config_.buffer), width_, height_);
+  snprintf(out, size, "%sconfig %d, %d-bit, %dx%d", mode_ == kGles2 ? "GLES " : "",
+           static_cast<int>(config_.id), static_cast<int>(config_.buffer), width_, height_);
 }
 
 }  // namespace app

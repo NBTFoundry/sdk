@@ -5,9 +5,10 @@
  * (docs/api.md, "Video"). The second implementation behind the
  * window seam: VideoEgl presents through it on x86 head unit builds
  * (present_pixels), NBT Manager's screen and its display probe use it
- * directly. The unit's libraries are opened at run time, never linked;
+ * directly. A caller may also ask for a GLES 2 window and draw into it.
+ * The unit's libraries are opened at run time, never linked;
  * kdInitializeNV comes first; every call that can hang runs under a
- * KdDeadline; everything made is destroyed on close(). No LVGL, no GL. */
+ * KdDeadline; everything made is destroyed on close(). */
 #ifndef NBT_APP_VIDEO_KD_HPP
 #define NBT_APP_VIDEO_KD_HPP
 
@@ -146,6 +147,8 @@ bool config_info(const Api& api, EGLDisplay display, EGLConfig config, ConfigInf
  * no renderable client API. NULL when none fits. */
 EGLConfig choose_config(const Api& api, EGLDisplay display, EGLint wanted, bool lock, bool es2,
                         ConfigInfo& info, bool require_client_api = false);
+/* A GLES 2 window config with the least depth and alpha. */
+EGLConfig choose_gles_config(const Api& api, EGLDisplay display, ConfigInfo& info);
 
 /* A locked surface's pixels. */
 struct Bitmap {
@@ -224,12 +227,13 @@ struct KdWindowConfig {
  * shows it (WalServer's default), drawn by the CPU. */
 class KdWindow {
  public:
+  enum Mode { kLocked, kGles2 };
   KdWindow();
   ~KdWindow();
 
   /* False, with the step and its reason in `why`, when the unit has no such
    * stack or it refused; everything made so far is then destroyed. */
-  bool open(const KdWindowConfig& config, char* why, size_t size);
+  bool open(const KdWindowConfig& config, char* why, size_t size, Mode mode = kLocked);
   /* The picture in the window, scaled by the largest whole factor that fits,
    * centred on black, then shown (eglSwapBuffers). The whole window is
    * written each time: a lock leaves its pixels undefined. False, with the
@@ -237,6 +241,11 @@ class KdWindow {
   bool present(const void* pixels, kd::Source source, int width, int height, size_t pitch,
                char* why, size_t size);
   void close();
+  /* The selected GLES context stays current. Draw on the calling thread, then swap. */
+  const kd::Api& api() const { return api_; }
+  bool swap_gles(char* why, size_t size);
+  /* Last open found no usable locked config and did not create a window. */
+  bool lock_unavailable() const { return lock_unavailable_; }
 
   bool opened() const { return surface_ != NULL; }
   int width() const { return width_; }
@@ -258,12 +267,14 @@ class KdWindow {
   KdDeadline* deadline_;
   unsigned call_ms_;
   kd::EGLDisplay display_;
-  kd::EGLContext context_;  // only to swap, when a swap wants one current
+  kd::EGLContext context_;
   void* window_;
   kd::EGLSurface surface_;
   int width_, height_;
   unsigned wal_id_;
   bool loaded_;
+  Mode mode_;
+  bool lock_unavailable_;
 };
 
 }  // namespace app

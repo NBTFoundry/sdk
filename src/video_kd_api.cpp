@@ -272,6 +272,22 @@ EGLConfig choose_config(const Api& api, EGLDisplay display, EGLint wanted, bool 
   return chosen;
 }
 
+EGLConfig choose_gles_config(const Api& api, EGLDisplay display, ConfigInfo& info) {
+  EGLConfig configs[kConfigsMax];
+  EGLint count = 0;
+  if (!api.eglGetConfigs(display, configs, kConfigsMax, &count)) return NULL;
+  EGLConfig chosen = NULL;
+  for (EGLint i = 0; i < count && i < static_cast<EGLint>(kConfigsMax); ++i) {
+    ConfigInfo c;
+    if (config_info(api, display, configs[i], c) && c.window() && c.es2() &&
+        (!chosen || c.depth + c.alpha < info.depth + info.alpha)) {
+      chosen = configs[i];
+      info = c;
+    }
+  }
+  return chosen;
+}
+
 bool lock(const Api& api, EGLDisplay display, EGLSurface surface, const ConfigInfo& config,
           int width, int height, Bitmap* out, char* why, size_t size) {
   const EGLint hint[] = {kEglLockUsageHint, kEglWriteSurfaceBit, kEglNone};

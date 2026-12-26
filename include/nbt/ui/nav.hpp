@@ -49,8 +49,8 @@ class Nav {
   void reset();
   /* Drops the moves not taken yet, and a pad's buttons and a finger down
    * now (they count once released): the application read the input itself
-   * until now (a game) and shows a page. BACK held stays held: held long,
-   * it still leaves. */
+   * until now (a game) and shows a page. An already held BACK can still
+   * become a long press, but its release does not go back. */
   void drop();
   /* A finger's travel per row of a drag, the travel a tap forgives, the
    * travel to the right that is BACK, and how long a hold is (frame pixels,
@@ -77,6 +77,7 @@ class Nav {
   NavEvent queue_[kQueue];
   size_t head_, count_;
   app::BackGesture back_;
+  bool back_dropped_;
   gamepad::Navigation pad_nav_;
   nbt_gamepad_wire_state pad_;
   bool pad_seen_, pad_down_;

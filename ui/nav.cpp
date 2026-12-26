@@ -127,6 +127,10 @@ bool dialog_move(Dialog& d, NavKey key) {
 }  // namespace
 
 Nav::Nav() {
+  app::BackGestureConfig back;
+  app::back_gesture_defaults(&back);
+  back.tap_max_ms = back.hold_ms = back.long_hold_ms;
+  back_.configure(back);
   configure_touch(60, 24, 320, 1000);
   reset();
 }
@@ -134,6 +138,7 @@ Nav::Nav() {
 void Nav::reset() {
   head_ = count_ = 0;
   back_.reset();
+  back_dropped_ = false;
   pad_nav_.reset();
   memset(&pad_, 0, sizeof(pad_));
   pad_seen_ = pad_down_ = false;
@@ -144,6 +149,7 @@ void Nav::reset() {
 
 void Nav::drop() {
   head_ = count_ = 0;
+  back_dropped_ = back_.held();
   pad_nav_.reset();
   memset(&pad_, 0, sizeof(pad_));
   pad_seen_ = pad_down_ = false;
@@ -175,10 +181,13 @@ void Nav::controller(const nbt_controller_wire_state& state, const controller::E
   if (event.pressed & NBT_CONTROLLER_TILT_RIGHT) push(kNavRight);
   if (event.pressed & NBT_CONTROLLER_PUSH) push(kNavSelect);
   if (event.pressed & NBT_CONTROLLER_OPTION) push(kNavOption);
-  // BACK: a tap on release; held long, the application leaves (poll()).
-  if (back_.update((state.keys & NBT_CONTROLLER_BACK) != 0, now_ms, false) == app::BackGesture::kTap) {
+  // Check for a long press at release too, in case no timer ran at the threshold.
+  const bool back_down = (state.keys & NBT_CONTROLLER_BACK) != 0;
+  if (!back_down && back_.poll(now_ms) == app::BackGesture::kLongHold) push(kNavQuit);
+  if (back_.update(back_down, now_ms, false) == app::BackGesture::kTap && !back_dropped_) {
     push(kNavBack);
   }
+  if (!back_down) back_dropped_ = false;
 }
 
 void Nav::touch(const touch::Event& event, uint64_t now_ms) {

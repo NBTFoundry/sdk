@@ -927,6 +927,26 @@ void test_nav_inputs() {
   state.keys = 0;
   nav.controller(state, ev, 200);
   CHECK(nav.next(200, &e) && e.key == kNavBack);
+  // A firm press still goes back, including after the intermediate hold time.
+  const uint64_t back_durations[] = {400, 600, 1399, 1400};
+  for (size_t i = 0; i < sizeof(back_durations) / sizeof(back_durations[0]); ++i) {
+    nav.reset();
+    ev.pressed = NBT_CONTROLLER_BACK;
+    ev.released = 0;
+    state.keys = NBT_CONTROLLER_BACK;
+    nav.controller(state, ev, 1000);
+    for (uint64_t elapsed = 50; elapsed < back_durations[i]; elapsed += 50) {
+      CHECK(!nav.next(1000 + elapsed, &e));
+    }
+    ev.pressed = 0;
+    ev.released = NBT_CONTROLLER_BACK;
+    state.keys = 0;
+    const uint64_t released = 1000 + back_durations[i];
+    nav.controller(state, ev, released);
+    CHECK(nav.next(released, &e) && e.key == (i == 3 ? kNavQuit : kNavBack));
+    CHECK(!nav.next(released, &e));
+  }
+  nav.reset();
   ev.pressed = NBT_CONTROLLER_BACK;
   ev.released = 0;
   state.keys = NBT_CONTROLLER_BACK;
@@ -934,6 +954,11 @@ void test_nav_inputs() {
   CHECK(nav.due_ms() > 0);
   CHECK(!nav.next(1500, &e));
   CHECK(nav.next(2500, &e) && e.key == kNavQuit);
+  ev.pressed = 0;
+  ev.released = NBT_CONTROLLER_BACK;
+  state.keys = 0;
+  nav.controller(state, ev, 2550);
+  CHECK(!nav.next(2550, &e));
   // A finger: a tap, a swipe to the right, a drag up two rows.
   nav.reset();
   nav.configure_touch(50, 20, 300, 1000);
@@ -1036,6 +1061,24 @@ void test_drop() {
   nav.gamepad(pad, 500);
   CHECK(nav.next(500, &e) && e.key == kNavSelect);
   CHECK(nav.next(1600, &e) && e.key == kNavQuit);
+
+  nav.reset();
+  nav.controller(state, ev, 2000);
+  nav.drop();  // the BACK press opened the pause menu
+  ev.pressed = 0;
+  ev.released = NBT_CONTROLLER_BACK;
+  state.keys = 0;
+  nav.controller(state, ev, 2900);
+  CHECK(!nav.next(2900, &e));  // release leaves the menu open
+  ev.pressed = NBT_CONTROLLER_BACK;
+  ev.released = 0;
+  state.keys = NBT_CONTROLLER_BACK;
+  nav.controller(state, ev, 3000);
+  ev.pressed = 0;
+  ev.released = NBT_CONTROLLER_BACK;
+  state.keys = 0;
+  nav.controller(state, ev, 3900);
+  CHECK(nav.next(3900, &e) && e.key == kNavBack);
   ++g_suites;
 }
 

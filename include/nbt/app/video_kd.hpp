@@ -142,9 +142,10 @@ bool desktop_size(const Api& api, int* width, int* height);
 bool config_info(const Api& api, EGLDisplay display, EGLConfig config, ConfigInfo& info);
 /* A window config: `wanted` (an id) if given, lockable when `lock`, drawn to by
  * GLES 2 or the lock. Preferred: GLES 2 when `es2`, then no alpha, then 16-bit
- * pixels (the desktop's). NULL when none fits. */
+ * pixels (the desktop's). With `require_client_api`, skip configurations with
+ * no renderable client API. NULL when none fits. */
 EGLConfig choose_config(const Api& api, EGLDisplay display, EGLint wanted, bool lock, bool es2,
-                        ConfigInfo& info);
+                        ConfigInfo& info, bool require_client_api = false);
 
 /* A locked surface's pixels. */
 struct Bitmap {

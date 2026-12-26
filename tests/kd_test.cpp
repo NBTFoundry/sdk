@@ -86,6 +86,14 @@ void test_refusals() {
   CHECK(!window.open(config(), why, sizeof(why)) && strstr(why, "KD window not created"));
   unsetenv("NBT_FAKE_KD_FAIL");
   CHECK(!window.opened() && fake_live() == 0);
+
+  // The affected NBT advertises a lockable window with no client API.
+  setenv("NBT_FAKE_KD_L15184A", "1", 1);
+  setenv("NBT_FAKE_KD_FAIL", "window", 1);
+  CHECK(!window.open(config(), why, sizeof(why)) && strstr(why, "and a client API"));
+  CHECK(!window.opened() && fake_live() == 0);
+  unsetenv("NBT_FAKE_KD_FAIL");
+  unsetenv("NBT_FAKE_KD_L15184A");
 }
 
 void test_rgb565_window() {

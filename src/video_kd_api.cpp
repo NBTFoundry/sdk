@@ -251,7 +251,7 @@ bool config_info(const Api& api, EGLDisplay display, EGLConfig config, ConfigInf
 }
 
 EGLConfig choose_config(const Api& api, EGLDisplay display, EGLint wanted, bool lock, bool es2,
-                        ConfigInfo& info) {
+                        ConfigInfo& info, bool require_client_api) {
   EGLConfig configs[kConfigsMax];
   EGLint count = 0;
   if (!api.eglGetConfigs(display, configs, kConfigsMax, &count)) return NULL;
@@ -260,8 +260,8 @@ EGLConfig choose_config(const Api& api, EGLDisplay display, EGLint wanted, bool 
   for (EGLint i = 0; i < count && i < static_cast<EGLint>(kConfigsMax); ++i) {
     ConfigInfo c;
     if (!config_info(api, display, configs[i], c) || !c.window()) continue;
-    const bool fits =
-        (!wanted || c.id == wanted) && (!lock || c.lockable()) && (c.es2() || c.lockable());
+    const bool fits = (!wanted || c.id == wanted) && (!lock || c.lockable()) &&
+                      (c.es2() || c.lockable()) && (!require_client_api || c.renderable != 0);
     const int score = (es2 && c.es2() ? 4 : 0) + (c.alpha == 0 ? 2 : 0) + (c.buffer == 16 ? 1 : 0);
     if (fits && score > best) {
       chosen = configs[i];

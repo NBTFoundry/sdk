@@ -185,9 +185,12 @@ bool KdWindow::create(const KdWindowConfig& config, char* why, size_t size) {
     display_ = NULL;
     return false;
   }
-  kd::EGLConfig chosen = kd::choose_config(api_, display_, config.config_id, true, false, config_);
+  // Some NBT drivers advertise a lockable window that has no renderable client API.
+  // Realizing and presenting that configuration can crash the display driver.
+  kd::EGLConfig chosen =
+      kd::choose_config(api_, display_, config.config_id, true, false, config_, true);
   if (!chosen) {
-    snprintf(why, size, "no window config with lock surface");
+    snprintf(why, size, "no window config with both a lock surface and a client API");
     return false;
   }
   char caption[16];

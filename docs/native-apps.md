@@ -65,6 +65,19 @@ The same sources build for the NBT's Intel Atom with `QNX_CPU=x86`: an i386 modu
 - No NEON: the SDK and LVGL take their portable paths. Code may use SSE up to SSSE3 (`-march=bonnell`, in `NBT_MOD_ARCH`); `char` is unsigned, as on ARM.
 - `make vm-test QNX_CPU=x86` runs the probes in the x86 VM.
 
+#### Offline shader containers
+
+`tools/nvuc.py` packs the original NBT's per-stage NVuc variant with target `0x00500006`. Use it on the development host to unpack a local shader and rebuild it, or to package section data produced by an offline assembler and linker:
+
+```sh
+python3 tools/nvuc.py unpack local-vertex.shd vertex-sections
+python3 tools/nvuc.py pack vertex-sections/shader.json vertex-rebuilt.shd
+```
+
+The manifest has a `stage` of `vertex` or `fragment` and a `sections` array in table order. Each section has an integer `type` and a `file` path relative to the manifest. Omit `file` for an empty section. Type `1` carries the shader instructions. `words` holds the five extra section table words and defaults to five zeros. An optional `payload_order` lists the nonempty section types in physical file order. The writer defaults to table order and calculates all section offsets, alignment padding and the total size.
+
+Unpacking records each section's `size` and `offset` as guards. This allows byte-for-byte reconstruction and same-size code edits with the same shader interface. For newly authored shaders, supply the section payloads and table words for the chosen GPU and shader interface. Metadata can contain absolute file offsets and register assignments, so changing layout or shader inputs requires regenerating the affected metadata. Verify newly generated shaders by loading the pair, linking, and drawing on an isolated bench. The SDK's x86 app runner currently uses the CPU pixel presentation path described above.
+
 <a id="entrynav2"></a>
 
 ### EntryNav2 (Linux, ARM)

@@ -82,7 +82,7 @@ Unpacking records each section's `size` and `offset` as guards. This allows byte
 
 ### EntryNav2 (Linux, ARM)
 
-**Not in a car yet: no window and no NBT Manager release.** The payload is the NBT EVO's own file, built once for both:
+NBT Manager has an EntryNav2 beta starting with [0.54.0](https://github.com/NBTFoundry/manager/releases/tag/v0.54.0). Use the `nbt-manager-<version>-entrynav2.nbtr` package for `linux3.12-armv7hf` from the [NBTFoundry catalog](https://nbtfoundry.github.io/catalog.json). The same ARM app payload can run on NBT EVO and EntryNav2:
 - A module runs unchanged, also one already published. The unit's programs pass floats in FPU registers and payloads don't: the host ABI and the GL functions are declared `NBT_HOST_CALL`, and `gl_softfp.c` (generated) passes floats on to the unit's driver.
 - A guest needs one rebuild with this SDK. It carries both kernels' calls (`guest/qnx.c`, `guest/linux.c`) and takes the one the runner names: `NBT_GUEST_CHANNEL` (QNX) or `NBT_GUEST_SOCKET` (Linux). A second note in the file (`NBT_SYSTEM_*`, `include/nbt/app/payload.h`) lists the systems it knows; without it the runner on Linux says `made before this head unit was supported: update the application`.
 - `make linux-runner` builds the runner with the NBT toolchain's Linux target (no SDK or firmware file of the unit): `build/nbt-runner-linux`. Toolchain 1.6.0 or newer.

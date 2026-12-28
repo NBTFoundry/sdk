@@ -324,6 +324,10 @@ bool Lifecycle::stopping() const {
   return g_stopping != 0;
 }
 
+bool Lifecycle::show_requested() const {
+  return g_show_requested != 0;
+}
+
 bool Lifecycle::consume_show_requested() {
   if (!g_show_requested) return false;
   g_show_requested = 0;

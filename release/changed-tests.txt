@@ -1,0 +1,4 @@
+# Tests of the last release that a change meant to break: one line each, good for that one
+# release (tools/previous_tests.py). <tag> tests/<file>: <what the release did and this does not>
+v0.28.0 tests/module/probe.c: a module's poll() on bridge input no longer returns after one 10 ms slice whatever its timeout; it waits the timeout and returns early only for input
+v0.28.0 tests/ui_test.cpp: a page of another depth slides in steps of 33 ms (due_ms), no longer every 16 ms

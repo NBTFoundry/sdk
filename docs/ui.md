@@ -49,7 +49,9 @@ while (!lifecycle.stopping()) {
 ```
 
 - `show()` draws, uploads the changed rectangle and swaps; an unchanged page
-  costs a digest. `wait()` sleeps on the input fds.
+  costs a digest. `wait()` sleeps on the input fds for the time given, less
+  when the page moves by itself; input, a stop or a show request end it (in
+  a module or guest: input within 10 ms, the requests within 50 ms).
 - `over_picture`: pages over the application's own GL picture
   (`draw_over()`, then the application swaps). `keep_gl_state(true)` when
   its GL code counts on state staying as it set it (a GL 1 shim's): the
@@ -153,7 +155,7 @@ rest.
 | `busy` | one to three dots right after the title, in turn |
 | A focused tile's long name | scrolls to and fro |
 | A picture (`spinner`, `art`) | plays its frames: round and round, or once |
-| A page of another `depth` | what is under the title comes in from the side (170 ms): from the right when deeper, from the left when less deep; pages of one depth change at once, as a page with a QR code does |
+| A page of another `depth` | what is under the title comes in from the side (about 130 ms, a step every 33 ms): from the right when deeper, from the left when less deep; pages of one depth change at once, as a page with a QR code does |
 | `hold_ms` | a line fills along the focused item's cursor over that time, from the frame it is set; gone when cleared |
 | `countdown` | drains to each new value over a second, so a value set once a second glides; a new or higher one shows at once |
 

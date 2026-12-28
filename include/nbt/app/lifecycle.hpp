@@ -106,6 +106,9 @@ class Lifecycle {
 
   bool stopping() const;
   bool consume_show_requested();
+  /* Whether a show request waits for consume_show_requested(): for a loop
+   * that sleeps and must wake for it (nbt::ui::Window::wait). */
+  bool show_requested() const;
   /* Marks the application stopping; when already ready, refreshes the
    * heartbeat once so shutdown gets the full deadline. */
   void request_stop();

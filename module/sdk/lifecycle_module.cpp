@@ -112,6 +112,11 @@ bool Lifecycle::stopping() const {
   return (poll_events() & NBT_APP_EV_STOP) != 0;
 }
 
+bool Lifecycle::show_requested() const {
+  if (!g_polled) poll_events();  // stopping() just asked: its answer has both
+  return g_show_pending;
+}
+
 bool Lifecycle::consume_show_requested() {
   // A loop asks stopping() then this: one question to the runner answers
   // both (for a guest each is a message there and back).

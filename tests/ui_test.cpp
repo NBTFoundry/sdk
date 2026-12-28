@@ -3,12 +3,14 @@
  * not drawn again, a focus move redraws its rows only), only the rows in
  * sight made, touches, the moves of every input, what a window's observer
  * sees, the focus order, the QR code, the page on the phone, a window
- * showing an application's own screen between pages. */
+ * showing an application's own screen between pages, and its wait. */
 #include <fcntl.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "nbt/app/lifecycle.hpp"
@@ -579,7 +581,7 @@ void test_page_motion() {
   CHECK(r.render(top, frame, &changed) && !r.animating());
   // One deeper: on its way in from the right, drawn whole; then as if shown at once.
   r.animate(deep, now += 16);
-  CHECK(r.animating() && r.due_ms(now) > 0 && r.due_ms(now) <= 16);
+  CHECK(r.animating() && r.due_ms(now) > 0 && r.due_ms(now) <= 33);  // a step every 33 ms
   CHECK(r.render(deep, frame, &changed) && changed.width == 1440);
   CHECK(frame.digest() != at_rest(deep, 1440, 540));
   r.animate(deep, now += 400);
@@ -591,6 +593,33 @@ void test_page_motion() {
   CHECK(frame.digest() != at_rest(top, 1440, 540));
   r.animate(top, now += 400);
   CHECK(r.render(top, frame, &changed) && frame.digest() == at_rest(top, 1440, 540));
+  // On its way only what is under the title is drawn again, at each step
+  // (33 ms) and not between two; every frame is the one drawn whole.
+  {
+    TestFrame part(1440, 540), all(1440, 540);
+    PageRenderer partly, wholly;
+    uint64_t t = 20000;
+    partly.animate(top, t);
+    wholly.animate(top, t);
+    CHECK(partly.render(top, part, &changed) && wholly.render(top, all, &changed));
+    unsigned drawn = 0, whole = 0;
+    for (int back = 0; back < 2; ++back) {
+      Page& to = back ? top : deep;
+      for (unsigned step = 0; step < 16; ++step, t += 16) {
+        partly.animate(to, t);
+        wholly.animate(to, t);
+        wholly.invalidate();
+        CHECK(partly.render(to, part, &changed) && wholly.render(to, all, NULL));
+        CHECK(part.digest() == all.digest());
+        if (changed.empty()) continue;
+        ++drawn;
+        if (changed.height == 540) ++whole;
+        CHECK(changed.width == 1440 && (step == 0 || changed.height < 540));
+      }
+      CHECK(!partly.animating() && part.digest() == at_rest(to, 1440, 540));
+    }
+    CHECK(drawn == 10 && whole == 2);  // each way: whole, three steps, at rest
+  }
   // The same depth, or animations off: at once.
   Page other = top;
   other.title = "Other";
@@ -959,6 +988,62 @@ void test_nav_inputs() {
   state.keys = 0;
   nav.controller(state, ev, 2550);
   CHECK(!nav.next(2550, &e));
+  // The loop stood still after the press (a file scan, a request that
+  // blocks): the release read 1500 ms later goes back, it does not quit.
+  nav.reset();
+  ev.pressed = NBT_CONTROLLER_BACK;
+  ev.released = 0;
+  state.keys = NBT_CONTROLLER_BACK;
+  nav.controller(state, ev, 5000);
+  CHECK(!nav.next(5000, &e));
+  ev.pressed = 0;
+  ev.released = NBT_CONTROLLER_BACK;
+  state.keys = 0;
+  nav.controller(state, ev, 6500);
+  CHECK(nav.next(6500, &e) && e.key == kNavBack);
+  CHECK(!nav.next(6500, &e));
+  // The same when it stood still later in the press, and when what it then
+  // reads still has BACK down before the release (a turn of the knob).
+  nav.reset();
+  ev.pressed = NBT_CONTROLLER_BACK;
+  ev.released = 0;
+  state.keys = NBT_CONTROLLER_BACK;
+  nav.controller(state, ev, 5000);
+  for (uint64_t at = 5050; at <= 5500; at += 50) CHECK(!nav.next(at, &e));
+  ev.pressed = 0;
+  ev.rotation = 1;
+  nav.controller(state, ev, 7000);
+  ev.rotation = 0;
+  ev.released = NBT_CONTROLLER_BACK;
+  state.keys = 0;
+  nav.controller(state, ev, 7000);
+  CHECK(nav.next(7000, &e) && e.key == kNavNext);
+  CHECK(nav.next(7000, &e) && e.key == kNavBack);
+  CHECK(!nav.next(7000, &e));
+  // Held through a stall and still down after it: a long hold, it quits.
+  nav.reset();
+  ev.pressed = NBT_CONTROLLER_BACK;
+  ev.released = 0;
+  state.keys = NBT_CONTROLLER_BACK;
+  nav.controller(state, ev, 5000);
+  CHECK(nav.next(6500, &e) && e.key == kNavQuit);
+  // Watched all along (a look every 50 ms) and let go after 1500 ms: it
+  // quit at the threshold, and the release adds nothing.
+  nav.reset();
+  nav.controller(state, ev, 5000);
+  bool quit = false;
+  for (uint64_t at = 5050; at <= 6450; at += 50) {
+    if (nav.next(at, &e)) {
+      CHECK(e.key == kNavQuit && at == 6400 && !quit);
+      quit = true;
+    }
+  }
+  CHECK(quit);
+  ev.pressed = 0;
+  ev.released = NBT_CONTROLLER_BACK;
+  state.keys = 0;
+  nav.controller(state, ev, 6500);
+  CHECK(!nav.next(6500, &e));
   // A finger: a tap, a swipe to the right, a drag up two rows.
   nav.reset();
   nav.configure_touch(50, 20, 300, 1000);
@@ -1713,6 +1798,47 @@ void test_picture() {
 
 }  // namespace
 
+/* Window::wait lasts what it was asked, and a stop request ends it: no
+ * signal brings it in a module or guest, so the wait looks for it. */
+void* stop_soon(void* lifecycle) {
+  usleep(60000);
+  static_cast<nbt::app::Lifecycle*>(lifecycle)->request_stop();
+  return NULL;
+}
+
+uint64_t wall_ms() {
+  timespec t;
+  clock_gettime(CLOCK_MONOTONIC, &t);
+  return static_cast<uint64_t>(t.tv_sec) * 1000u + static_cast<uint64_t>(t.tv_nsec) / 1000000u;
+}
+
+void test_window_wait() {
+  setenv("NBT_LAUNCH", "check", 1);
+  nbt::app::Lifecycle lifecycle;
+  CHECK(lifecycle.init(0, NULL) == 0);
+  Window window;
+  const WindowConfig config = {"test", 640, 240, false, NULL, 0};
+  CHECK(window.open(lifecycle, config));
+  uint64_t start = wall_ms();
+  window.wait(180);  // across several looks
+  uint64_t took = wall_ms() - start;
+  CHECK(took >= 175 && took < 400);
+  CHECK(!lifecycle.show_requested() && !lifecycle.stopping());
+  pthread_t thread;
+  CHECK(pthread_create(&thread, NULL, &stop_soon, &lifecycle) == 0);
+  start = wall_ms();
+  window.wait(1000);
+  took = wall_ms() - start;
+  pthread_join(thread, NULL);
+  CHECK(lifecycle.stopping() && took >= 55 && took < 300);
+  start = wall_ms();
+  window.wait(1000);  // stopping: no wait at all
+  CHECK(wall_ms() - start < 50);
+  window.close();
+  unsetenv("NBT_LAUNCH");
+  ++g_suites;
+}
+
 int main() {
   test_text();
   test_theme();
@@ -1732,6 +1858,7 @@ int main() {
   test_phone();
   test_window_surface();
   test_picture();
+  test_window_wait();  // last: it asks the application to stop
   printf("ALL %d UI TEST SUITES PASSED\n", g_suites);
   return 0;
 }

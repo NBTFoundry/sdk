@@ -18,6 +18,7 @@
 #include <asm/hwcap.h>
 #include <sys/auxv.h>
 #include <sys/mman.h>
+#include <sys/socket.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -420,8 +421,11 @@ static void check_unaligned(int assembly) {
   check("cpu: unaligned 32-bit load", v == 0x04030201u);
 }
 
-/* poll() sleeps: on bridge input a slice, else its timeout (a loop
- * waiting on input must not spin). */
+/* poll() waits its timeout and returns early only for bridge input, which
+ * it reports and recv() then reads (module/runtime/sys_poll.c): a loop
+ * waiting on input neither spins nor runs faster than it asked.
+ * runner-probe gives the controller's descriptor one datagram, some
+ * milliseconds after being sent that number. */
 static long elapsed_ms(const struct timespec* a) {
   struct timespec b;
   clock_gettime(CLOCK_MONOTONIC, &b);
@@ -434,7 +438,38 @@ static void check_poll(void) {
   clock_gettime(CLOCK_MONOTONIC, &start);
   int n = poll(&input, 1, 250);
   long ms = elapsed_ms(&start);
-  check("poll: bridge input sleeps a slice", n == 0 && ms >= 5 && ms < 200);
+  check("poll: bridge input waits its timeout", n == 0 && input.revents == 0 && ms >= 245 && ms < 450);
+  /* A loop asking for 33 ms a frame: ten frames in a third of a second. */
+  clock_gettime(CLOCK_MONOTONIC, &start);
+  for (int i = 0; i < 10; ++i) n += poll(&input, 1, 33);
+  ms = elapsed_ms(&start);
+  check("poll: a loop runs at the rate it asks", n == 0 && ms >= 325 && ms < 600);
+  /* Input in the middle of a wait ends it within a slice. */
+  char key[8];
+  uint32_t after_ms = 100;
+  int armed = send(input.fd, &after_ms, sizeof(after_ms), 0) == (ssize_t)sizeof(after_ms);
+  clock_gettime(CLOCK_MONOTONIC, &start);
+  n = poll(&input, 1, 2000);
+  ms = elapsed_ms(&start);
+  check("poll: input ends the wait", armed && n == 1 && input.revents == POLLIN && ms >= 95 && ms < 250);
+  ssize_t got = recv(input.fd, key, sizeof(key), 0);
+  check("poll: recv reads what it found", got == 3 && memcmp(key, "key", 3) == 0);
+  errno = 0;
+  check("poll: then nothing", recv(input.fd, key, sizeof(key), 0) == -1 && errno == EAGAIN);
+  clock_gettime(CLOCK_MONOTONIC, &start);
+  n = poll(&input, 1, 0);
+  ms = elapsed_ms(&start);
+  check("poll: timeout 0 returns at once", n == 0 && ms < 30);
+  /* No timeout: until input comes; with nothing to wait on, refused. */
+  after_ms = 300;
+  armed = send(input.fd, &after_ms, sizeof(after_ms), 0) == (ssize_t)sizeof(after_ms);
+  clock_gettime(CLOCK_MONOTONIC, &start);
+  n = poll(&input, 1, -1);
+  ms = elapsed_ms(&start);
+  check("poll: no timeout waits for input", armed && n == 1 && ms >= 295 && ms < 500);
+  check("poll: its datagram", recv(input.fd, key, sizeof(key), 0) == 3);
+  errno = 0;
+  check("poll: no timeout and nothing to wait on", poll(NULL, 0, -1) == -1 && errno == EINVAL);
   clock_gettime(CLOCK_MONOTONIC, &start);
   n = poll(NULL, 0, 30);
   ms = elapsed_ms(&start);

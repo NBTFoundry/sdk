@@ -388,8 +388,10 @@ int parts(PageRenderer::State& s, lv_obj_t* screen, int32_t width, int32_t heigh
   int side = 0;
   const int32_t at = page::enter_at(s, &side);
   s.shifted = at < 256;
+  s.slide_at = at;
   if (!s.shifted) return body(s, screen, width, height, body_right, y);
   const int32_t clip_x = s.colors.look == kLookGlow ? px(8) : 0;
+  s.slide = area(0, y - px(4), width, height - (y - px(4)));  // at rest it is not clipped
   lv_obj_t* clip = box(screen, clip_x, y - px(4), width - clip_x, height - (y - px(4)), 0,
                        LV_OPA_TRANSP, 0);
   lv_obj_t* inner = clip ? box(clip, -clip_x, -(y - px(4)), width, height, 0, LV_OPA_TRANSP, 0) : NULL;
@@ -616,7 +618,9 @@ bool PageRenderer::render(const Page& p, Frame& frame, Area* changed) {
   const int32_t right =
       qr_scale ? static_cast<int32_t>(qx) - px(kQrFrame) - margin / 2 : title_right;
   const bool was_shifted = s.shifted;
+  const int32_t slid_at = s.slide_at;
   s.shifted = false;
+  s.slide_at = 256;
   {
     Building building(display);
     lv_obj_clean(screen);
@@ -650,9 +654,15 @@ bool PageRenderer::render(const Page& p, Frame& frame, Area* changed) {
     lv_obj_update_layout(screen);  // positions settle before invalidation is back on
   }
   page::played_end(s);
-  // A page on its way in is drawn whole, and once more when it has arrived.
-  const bool whole = s.forget || rebound || s.shifted || was_shifted;
+  // A page on its way in is drawn whole when it sets off; then only what
+  // slides (all that is under its title) at each step, and once more when
+  // it has arrived. The title row and what is over the page have their own
+  // parts.
+  const bool whole = s.forget || rebound || (s.shifted && !was_shifted);
   page::invalidate(screen, s.last, next, whole);
+  if (!whole && (s.shifted || was_shifted) && s.slide_at != slid_at) {
+    (void)lv_obj_invalidate_area(screen, &s.slide);
+  }
   Area drawn = Area();
   surface_.refresh(&drawn);
   s.last = next;

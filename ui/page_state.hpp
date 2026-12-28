@@ -190,6 +190,8 @@ struct PageRenderer::State {
   uint32_t cursor_space;
   bool cursor_valid;
   bool shifted;  // the last frame showed the page on its way in
+  lv_area_t slide;  // ...and what of it slid: all that is under the title
+  int32_t slide_at;  // ...how far on its way (0..256)
   // A Custom's own touches, in its box.
   int (*custom_hit)(void* context, int x, int y);
   void* custom_context;

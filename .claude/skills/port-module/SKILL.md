@@ -71,8 +71,8 @@ nf-pcsx-rearmed.
 The same ARM payload is also EntryNav2's (Linux; `docs/native-apps.md`,
 "EntryNav2"): never call the kernel yourself (`svc`), or it runs on QNX only.
 
-What a payload cannot do (`module/runtime/sys_none.c`): `fork`, `exec*`, `system` and `poll`
-fail with `ENOSYS`; no `dlopen`; files only in `NBT_DATA_DIR` (the files folder
+What a payload cannot do (`module/runtime/sys_none.c`): `fork`, `exec*` and `system`
+fail with `ENOSYS`; `poll` waits only on bridge input (`module/runtime/sys_poll.c`); no `dlopen`; files only in `NBT_DATA_DIR` (the files folder
 is read-only); `mmap` only anonymous, never fixed (a hint is ignored). A JIT
 (dynarec) works: `mmap`/`mprotect` with `PROT_EXEC`, also on static memory, and
 `__clear_cache` (`module/runtime/mman.c`); `msync` succeeds (nothing to write back). A guest has one GL thread; `glGetUniform*v` is not streamed; an

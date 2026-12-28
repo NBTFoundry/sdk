@@ -7,6 +7,7 @@
 #include <string.h>
 #include <time.h>
 
+#include "nbt/app/clock.hpp"
 #include "nbt/app/log.hpp"
 #include "nbt/ui/fonts.hpp"
 #include "nbt/ui/motion.hpp"
@@ -19,6 +20,8 @@ namespace {
 const int kPanelWidth = 1280, kPanelHeight = 480;
 const uint64_t kReportUs = 10000000u;
 const unsigned kSpinnerMs = 33;
+/* Window::wait asks for a stop or show request this often while it sleeps. */
+const unsigned kLookMs = 50;
 
 uint64_t now_us() {
   timespec ts;
@@ -300,7 +303,18 @@ void Window::wait(unsigned timeout_ms) {
     fds[n].revents = 0;
     ++n;
   }
-  (void)::poll(n ? fds : NULL, n, static_cast<int>(timeout));  // EINTR: a signal, look at once
+  // A stop or show request ends the wait: a signal does (EINTR) where the
+  // application is its own process; a module or guest hears of it only by
+  // asking the runner, so the wait is cut into looks.
+  const uint64_t end = app::monotonic_ms() + timeout;
+  for (;;) {
+    const uint64_t now = app::monotonic_ms();
+    const unsigned left = now < end ? static_cast<unsigned>(end - now) : 0u;
+    const unsigned look = left < kLookMs ? left : kLookMs;
+    if (::poll(n ? fds : NULL, n, static_cast<int>(look)) != 0) return;  // input, or a signal
+    if (look == left) return;
+    if (lifecycle_ && (lifecycle_->stopping() || lifecycle_->show_requested())) return;
+  }
 }
 
 void Window::report(uint64_t start, uint64_t drawn, uint64_t shown) {

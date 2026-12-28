@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 /* The UI kit's cost per move (make perf; make test runs it too): on the
  * kit's test pages at the panel's size, in each theme, with motion, a move
- * of the focus is drawn frame by frame (16 ms apart) until it rests. Prints
+ * of the focus, and a change to a page of another depth, is drawn frame by
+ * frame (16 ms apart) until it rests. Prints
  * what each move costs (frames drawn, pixels redrawn, time on this machine)
  * and fails when the work grows past the budgets below, or a page at rest
  * still draws: the car's CPU pays every pixel (docs/ui.md, "Motion").
@@ -132,6 +133,82 @@ bool measure(const Budget& b, Theme theme, const char* theme_name) {
   return ok;
 }
 
+/* A page change to another depth: what is under the title slides in from
+ * the side (docs/ui.md, "Motion"). NBT Manager gives every page its depth,
+ * so each of its page changes pays this. */
+struct Enter {
+  const char* from;
+  const char* to;   // one deeper, and back
+  unsigned frames;  // drawn frames per change, at most
+  unsigned kpx;     // pixels redrawn per change, at most (thousands)
+};
+
+/* A page change draws the whole panel once (614 kpx) whatever it does. The
+ * slide may cost no more than the costliest move above, the dialog's: it
+ * needs 5 frames and 2688 kpx (the panel, then what is under the title at
+ * three steps and at rest). It took 10 whole frames, 6144 kpx, until it had
+ * a budget (after SDK 0.28.0). */
+const Enter kEnters[] = {
+    {"grid-tabs", "list", 7, 3400},  // the application menu to its settings
+    {"list", "list-long", 7, 3400},  // a menu to a long list
+};
+
+/* One pair of pages in one theme, there and back; false when over budget. */
+bool measure_enter(const Enter& e, Theme theme, const char* theme_name) {
+  set_theme(theme);
+  test::Gallery gallery;
+  gallery.fill();
+  Page pages[2];
+  if (!gallery.page(e.from, pages[0]) || !gallery.page(e.to, pages[1])) {
+    fprintf(stderr, "ui-perf: no page %s or %s\n", e.from, e.to);
+    return false;
+  }
+  pages[1].depth = 1;
+  PerfFrame frame;
+  PageRenderer r;
+  Area changed;
+  uint64_t now = 1000;
+  for (uint64_t t = 0; t < kMoveMs; t += kStepMs) {  // the first page settles
+    r.animate(pages[0], now += kStepMs);
+    if (!r.render(pages[0], frame, &changed)) return false;
+  }
+  unsigned drawn = 0, most = 0;
+  uint64_t pixels = 0, spent = 0, worst = 0;
+  bool arrived = true;
+  for (unsigned m = 0; m < kMoves; ++m) {
+    Page& p = pages[(m + 1) % 2];
+    unsigned frames = 0;
+    for (uint64_t t = 0; t < kMoveMs; t += kStepMs) {
+      const uint64_t start = now_us();
+      r.animate(p, now);
+      if (!r.render(p, frame, &changed)) return false;
+      const uint64_t took = now_us() - start;
+      spent += took;
+      if (took > worst) worst = took;
+      if (!changed.empty()) {
+        ++frames;
+        pixels += static_cast<uint64_t>(changed.width) * static_cast<uint64_t>(changed.height);
+      }
+      now += kStepMs;
+    }
+    drawn += frames;
+    if (frames > most) most = frames;
+    // Arrived: the very picture of the page shown at once.
+    PerfFrame rest;
+    PageRenderer still;
+    if (!still.render(p, rest, NULL) || frame.digest() != rest.digest()) arrived = false;
+  }
+  const double frames = static_cast<double>(drawn) / kMoves;
+  const double kpx = static_cast<double>(pixels) / 1000.0 / kMoves;
+  const bool ok = most <= e.frames && kpx <= e.kpx && arrived;
+  printf(
+      "%-9s > %-9s %-5s  enter: %4.1f frames (<= %2u)  %5.0f kpx (<= %4u)  %5.2f ms, "
+      "slowest frame %4.2f ms%s%s\n",
+      e.from, e.to, theme_name, frames, e.frames, kpx, e.kpx, spent / 1000.0 / kMoves,
+      worst / 1000.0, arrived ? "" : "  NOT THE PAGE AT REST", ok ? "" : "  OVER BUDGET");
+  return ok;
+}
+
 /* A frame drawn by the CPU on the original NBT's 1280 x 480 desktop. */
 struct CpuCase {
   const char* name;
@@ -236,6 +313,12 @@ int main() {
   for (size_t t = 0; t < sizeof(themes) / sizeof(themes[0]); ++t) {
     for (size_t i = 0; i < sizeof(kBudgets) / sizeof(kBudgets[0]); ++i) {
       ok = measure(kBudgets[i], themes[t].theme, themes[t].name) && ok;
+    }
+  }
+  printf("ui-perf: a page of another depth comes in, %u changes per pair\n", kMoves);
+  for (size_t t = 0; t < sizeof(themes) / sizeof(themes[0]); ++t) {
+    for (size_t i = 0; i < sizeof(kEnters) / sizeof(kEnters[0]); ++i) {
+      ok = measure_enter(kEnters[i], themes[t].theme, themes[t].name) && ok;
     }
   }
   printf("ui-perf: frames drawn by the CPU (the original NBT), %dx%d, an emulator's 256x224 at 4:3\n",

@@ -66,7 +66,9 @@ class Nav {
   void push(NavKey key, int x = 0, int y = 0);
 
   /* The timers first (a pad's repeat, BACK held long), then the next move;
-   * false when there is none. */
+   * false when there is none. Each call is a look at BACK held: a release
+   * read after 250 ms without one (the loop stood still) goes back, however
+   * late it is read; it never quits. */
   bool next(uint64_t now_ms, NavEvent* out);
   /* How soon next() needs calling again without new input (ms): a pad's
    * direction or BACK held; 0 when nothing waits. */
@@ -78,6 +80,7 @@ class Nav {
   size_t head_, count_;
   app::BackGesture back_;
   bool back_dropped_;
+  uint64_t back_seen_ms_;  // BACK down: when it was last known held (its press, a look)
   gamepad::Navigation pad_nav_;
   nbt_gamepad_wire_state pad_;
   bool pad_seen_, pad_down_;

@@ -176,6 +176,8 @@ RETRO_APP := $(BUILD_DIR)/nbt-retro-fake
 GL_LOOPBACK := $(BUILD_DIR)/sdk-gl-loopback
 # The head unit's liba2i_client, faked for AudioPcm's A2I output (tests/sdk_test.cpp).
 FAKE_A2I := $(BUILD_DIR)/fake/liba2i_client.so
+# The module runtime's poll() on the desktop (tests/module_poll_test.c).
+MODULE_POLL_TEST := $(BUILD_DIR)/sdk-module-poll-test
 ASOUND_SO := $(LIB_DIR)/nbt-asound.so
 ASOUND_TEST := $(BUILD_DIR)/sdk-asound-test
 # The host build of asound/ reads the toolchain's QNX <sys/asoundlib.h> alone.
@@ -187,7 +189,7 @@ ASOUND_HOST_INC := $(BUILD_DIR)/asound-inc
 all: host
 
 host: libs-host $(UNIT_TEST) $(SMOKE) $(FRONTEND_TEST) $(TLS_TEST) $(TLS_PEER) $(RETRO_APP) $(GL_LOOPBACK) $(FAKE_A2I) \
-	$(KD_TEST) $(FAKE_KD)
+	$(KD_TEST) $(FAKE_KD) $(MODULE_POLL_TEST)
 libs-host: $(HOST_LIBS) $(call front_libs,host) $(call ui_libs,host) $(LIB_DIR)/libnbt-tls-host.a $(LIB_DIR)/libnbt-kd-host.a
 libs-asan: $(ASAN_LIBS) $(call front_libs,asan) $(call ui_libs,asan) $(LIB_DIR)/libnbt-tls-asan.a
 libs-qnx: $(QNX_LIBS) $(call front_libs,qnx) $(call ui_libs,qnx) $(LIB_DIR)/libnbt-tls-qnx.a
@@ -338,6 +340,11 @@ $(FAKE_KD): tests/fake_kd.c $(call stamp,host)
 $(KD_TEST): $(OBJ_DIR)/host/tests/kd_test.o $(LIB_DIR)/libnbt-kd-host.a
 	$(CXX) $^ $(LDFLAGS) -ldl -lpthread -o $@
 
+$(MODULE_POLL_TEST): tests/module_poll_test.c module/runtime/sys_poll.c module/runtime/nbt_module.h \
+		include/nbt/host_abi.h $(call stamp,host)
+	@mkdir -p $(dir $@)
+	$(CC) -Iinclude -Imodule/runtime $(HOST_CFLAGS) $< $(LDFLAGS) -o $@
+
 $(FAKE_A2I): tests/fake_a2i_client.cpp include/nbt/app/audio_a2i.hpp $(call stamp,host)
 	@mkdir -p $(dir $@)
 	$(CXX) $(INC) $(HOST_CXXFLAGS) -fPIC -shared -fvisibility=hidden $< -o $@
@@ -385,6 +392,7 @@ test: host
 	$(TLS_TEST)
 	$(GL_LOOPBACK)
 	$(KD_TEST) $(dir $(FAKE_KD))
+	$(MODULE_POLL_TEST)
 	$(UI_TEST)
 	$(UI_PERF)
 	$(UI_GALLERY) > /dev/null

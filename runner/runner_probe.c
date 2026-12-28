@@ -20,6 +20,31 @@
 
 static nbt_host_v1 host;
 
+/* Bridge input for the probe's poll() checks (tests/module/probe.c): a
+ * datagram on the controller's source, there some milliseconds after the
+ * probe sent that number (a uint32_t) to the same source. */
+static int64_t input_due_ns;
+static int input_armed;
+
+static int32_t probe_bridge_send(int32_t source, const void* buf, uint32_t len) {
+  uint32_t after_ms;
+  if (source != NBT_BRIDGE_CONTROLLER) return -NBT_EBADF;
+  if (len != sizeof(after_ms)) return -NBT_EINVAL;
+  memcpy(&after_ms, buf, sizeof(after_ms));
+  input_due_ns = host.monotonic_ns() + (int64_t)after_ms * 1000000;
+  input_armed = 1;
+  return (int32_t)len;
+}
+
+static int32_t probe_bridge_recv(int32_t source, void* buf, uint32_t len) {
+  if (source != NBT_BRIDGE_CONTROLLER) return -NBT_EBADF;
+  if (!input_armed || host.monotonic_ns() < input_due_ns) return -NBT_EAGAIN;
+  input_armed = 0;
+  if (len > 3) len = 3;
+  memcpy(buf, "key", len);
+  return (int32_t)len;
+}
+
 static void usage(const char* self) {
   fprintf(stderr,
           "usage: %s <module.so> [arguments...]\n"
@@ -36,6 +61,8 @@ int main(int argc, char** argv) {
   if (runner_sys_init(dir && *dir ? dir : "/tmp", getenv("NBT_FILES_DIR")) != 0) return 2;
   memset(&host, 0, sizeof(host));
   runner_sys_fill(&host);
+  host.bridge_send = probe_bridge_send;
+  host.bridge_recv = probe_bridge_recv;
 
   if (strcmp(argv[1], "--guest") == 0) {
     int i = 2, expect_fault = 0, timeout_s = 60;

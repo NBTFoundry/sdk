@@ -62,6 +62,29 @@ class PreviousTests(unittest.TestCase):
         self.assertIn("app against the tests of v0.10.0; 1 changed since: tests/check.sh", output)
         self.assertIn("a regression", output)
 
+    def test_one_named_test_of_a_c_file_brings_the_new_file_and_of_a_python_file_does_not(self):
+        self.break_it()
+        self.git("mv", "tests/check.sh", "tests/check.c")
+        self.write("Makefile", "test:\n\tsh tests/check.c\n")
+        self.write("release/changed-tests.txt", "v0.10.0 tests/check.c::test_answer: the answer is no now\n")
+        self.commit()
+        # v0.10.0 had no tests/check.c: one more release, which has it with the old answer.
+        self.write("answer", "yes\n")
+        self.write("tests/check.c", 'test "$(cat answer)" = yes\n')
+        self.write("tests/check.py", "old\n")
+        self.write("Makefile", "test:\n\tsh tests/check.c\n\tgrep -q old tests/check.py\n")
+        self.commit()
+        self.git("tag", "v0.11.0")
+        self.write("answer", "no\n")
+        self.write("tests/check.c", 'test "$(cat answer)" = no\n')
+        self.write("tests/check.py", "new\n")
+        self.write("release/changed-tests.txt", "v0.11.0 tests/check.c::test_answer: the answer is no now\n"
+                   "v0.11.0 tests/check.py::Checks.test_answer: left out by the test runner\n")
+        self.commit()
+        status, output = self.run_tool()
+        self.assertEqual(status, 0, output)
+        self.assertIn("MEANT TO CHANGE tests/check.c::test_answer", output)
+
     def test_a_meant_change_is_named_for_that_release_only(self):
         self.break_it()
         self.write("release/changed-tests.txt", "# what changed\nv0.10.0 tests/check.sh: the answer is no now\n")

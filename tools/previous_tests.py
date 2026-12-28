@@ -95,9 +95,14 @@ def mirror(repo, tag, allowed, root):
         old.extractall(copy, filter="data")
     # The new version of what a release meant to change, and the sources the
     # Makefile builds by name that the last release did not have.
+    # A line that names one test of a C or C++ file (tests/<file>::<test>) brings
+    # the file's new version: its tests cannot be left out one by one, and the
+    # repository's own gate checks that the file's other tests are unchanged. A
+    # Python test named so is left out by the repository's test runner.
+    whole = {key.split("::")[0] for key in allowed if "::" in key and not key.split("::")[0].endswith(".py")}
     for name in git(repo, "ls-files", "-co", "--exclude-standard", "tests").splitlines():
         target = copy / name
-        if (repo / name).is_file() and (name in allowed
+        if (repo / name).is_file() and (name in allowed or name in whole
                                         or (not target.exists() and not name.endswith(".py"))):
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(repo / name, target)

@@ -18,6 +18,12 @@ namespace {
 const uint64_t kCursorMs = 140, kRiseMs = 160, kBarMs = 260, kToastInMs = 160, kToastOutMs = 220;
 const uint64_t kDotMs = 400, kNameStepMs = 60, kEnterMs = 170, kDrainMs = 1000;
 const unsigned kFrameMs = 16, kNameMs = 60, kDrainFrameMs = 50, kHoldFrameMs = 33;
+/* A page on its way in draws everything under its title again each time it
+ * moves: it moves every 33 ms (four steps, then at rest), not every frame,
+ * and has arrived once within a pixel or two of its place
+ * (tests/ui_perf.cpp has the budget). */
+const unsigned kEnterFrameMs = 33;
+const int32_t kEnterDone = 250;
 /* A bar at work: a band of light runs along it, then it waits. */
 const uint64_t kSheenRunMs = 1100, kSheenEveryMs = 2600;
 const unsigned kSheenFrameMs = 33;
@@ -196,8 +202,13 @@ void PageRenderer::animate(Page& p, uint64_t now) {
     m.entering = false;
   }
   m.depth = p.depth;
-  m.enter = m.entering ? ease(since(now, m.enter_ms), kEnterMs) : 256;
-  if (m.enter >= 256) m.entering = false;
+  m.enter = m.entering
+                ? ease(since(now, m.enter_ms) / kEnterFrameMs * kEnterFrameMs, kEnterMs)
+                : 256;
+  if (m.enter >= kEnterDone) {
+    m.enter = 256;
+    m.entering = false;
+  }
   drain(m.countdown, p.countdown, !same, now);
   if (p.hold_ms && (!m.holding || !same || p.focus != m.focus)) {
     m.holding = true;
@@ -294,7 +305,7 @@ unsigned PageRenderer::due_ms(uint64_t now) const {
   const State& s = *s_;
   const page::Motion& m = s.m;
   if (m.seen &&
-      (m.cursor_moving || m.rising || m.answer_moving || m.tab_moving || m.entering ||
+      (m.cursor_moving || m.rising || m.answer_moving || m.tab_moving ||
        gliding(m.progress) ||
        gliding(m.step) ||
        gliding(m.dialog_progress) || (m.toast[0] && (m.toast_leaving || m.toast_at < 256)))) {
@@ -302,7 +313,10 @@ unsigned PageRenderer::due_ms(uint64_t now) const {
   }
   unsigned due = 0;
   if (m.seen && m.holding && m.hold < 256) return kHoldFrameMs;
-  if (m.seen && gliding(m.countdown)) due = kDrainFrameMs;
+  if (m.seen && m.entering) {  // its next step
+    due = kEnterFrameMs - static_cast<unsigned>(since(now, m.enter_ms) % kEnterFrameMs);
+  }
+  if (m.seen && gliding(m.countdown) && (!due || kDrainFrameMs < due)) due = kDrainFrameMs;
   if (m.seen && m.dots) {
     const unsigned left = static_cast<unsigned>(kDotMs - now % kDotMs);
     if (!due || left < due) due = left;

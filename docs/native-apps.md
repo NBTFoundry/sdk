@@ -92,7 +92,8 @@ NBT Manager has an EntryNav2 beta starting with [0.54.0](https://github.com/NBTF
 Payloads statically contain picolibc, whose BSD-style licences require shipping its notices with them: `share/licenses/picolibc/` in the toolchain. The SDK's own code is MPL-2.0: say where its source is.
 
 What a module or guest cannot do:
-- start processes: `fork`, `exec*` and `system` fail with `ENOSYS`; `poll` reports nothing ready and sleeps (10 ms on bridge input, else its timeout), so a loop waiting on input sleeps;
+- start processes: `fork`, `exec*` and `system` fail with `ENOSYS`;
+- wait on anything but bridge input, or be interrupted in a wait: `poll` waits its whole timeout and returns early only for a datagram on a bridge descriptor (the controller, a pad, touch, diagnostics, the head-up display), looked for every 10 ms (2 ms with diagnostics) and reported in `revents`; files are never reported, and no signal ends it (`module/runtime/sys_poll.c` says what callers may rely on);
 - load libraries;
 - open files outside the application's data folder. The files folder and the package's assets folder (`NBT_ASSETS_DIR`, with a runner of NBT Manager 0.20.1 and later) are readable, and so are the car-data values the manager publishes for it (`nbt::app::CarData`, with a runner of NBT Manager after 0.5.3);
 - map files or map at a fixed address: `mmap` takes only anonymous mappings (`MAP_FIXED` fails with `EINVAL`, a file with `ENODEV`) and ignores an address hint.

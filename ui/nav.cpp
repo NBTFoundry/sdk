@@ -17,6 +17,11 @@ int distance(int a, int b) {
   return a > b ? a - b : b - a;
 }
 
+/* BACK held is looked at every 50 ms (Nav::due_ms). With no look for this
+ * long the loop stood still (a file scan, a request that blocks), and the
+ * time its release is read at tells nothing of how long the key was held. */
+const uint64_t kBackWatchedMs = 250;
+
 /* Slots in the order the knob visits them: the items, the tabs, the gear. */
 size_t position_of(const Page& p, size_t n) {
   if (p.focus < n) return p.focus;
@@ -139,6 +144,7 @@ void Nav::reset() {
   head_ = count_ = 0;
   back_.reset();
   back_dropped_ = false;
+  back_seen_ms_ = 0;
   pad_nav_.reset();
   memset(&pad_, 0, sizeof(pad_));
   pad_seen_ = pad_down_ = false;
@@ -181,10 +187,19 @@ void Nav::controller(const nbt_controller_wire_state& state, const controller::E
   if (event.pressed & NBT_CONTROLLER_TILT_RIGHT) push(kNavRight);
   if (event.pressed & NBT_CONTROLLER_PUSH) push(kNavSelect);
   if (event.pressed & NBT_CONTROLLER_OPTION) push(kNavOption);
-  // Check for a long press at release too, in case no timer ran at the threshold.
+  // BACK: its release goes back; held long, the application leaves: seen at
+  // a look (next()), and at the release in case no look fell on the
+  // threshold. `now_ms` is when the input was read, not when the key moved:
+  // the key is known to have been held only until the last look (what is
+  // read after a stall, BACK still down in it or not, was all sent before).
+  // A release read after the loop stood still counts from that look, so a
+  // press before a stall goes back and does not quit.
   const bool back_down = (state.keys & NBT_CONTROLLER_BACK) != 0;
-  if (!back_down && back_.poll(now_ms) == app::BackGesture::kLongHold) push(kNavQuit);
-  if (back_.update(back_down, now_ms, false) == app::BackGesture::kTap && !back_dropped_) {
+  if (back_down && !back_.held()) back_seen_ms_ = now_ms;  // its press
+  const bool watched = now_ms >= back_seen_ms_ && now_ms - back_seen_ms_ <= kBackWatchedMs;
+  const uint64_t back_ms = back_down || watched ? now_ms : back_seen_ms_;
+  if (!back_down && back_.poll(back_ms) == app::BackGesture::kLongHold) push(kNavQuit);
+  if (back_.update(back_down, back_ms, false) == app::BackGesture::kTap && !back_dropped_) {
     push(kNavBack);
   }
   if (!back_down) back_dropped_ = false;
@@ -293,6 +308,7 @@ void Nav::host_key(int key, bool down, uint64_t now_ms) {
 
 bool Nav::next(uint64_t now_ms, NavEvent* out) {
   if (back_.poll(now_ms) == app::BackGesture::kLongHold) push(kNavQuit);
+  if (back_.held()) back_seen_ms_ = now_ms;  // a look while it is held
   if (pad_seen_ && pad_.connected) {
     const gamepad::NavigationEvent e = pad_nav_.update(pad_, now_ms);
     if (e.repeated & NBT_GAMEPAD_UP) push(kNavUp);

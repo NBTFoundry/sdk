@@ -182,7 +182,8 @@ void blit(const Bitmap& bitmap, int target_w, int target_h, const void* pixels, 
  * WalServer): a thread of its own that, when an armed call is still running
  * after its time, calls `expired` (on that thread, so it can write a file or
  * a line; the stuck thread holds no lock of ours) and ends the process with
- * `status` (_exit): nothing else is safe then. */
+ * `status` (_exit): nothing else is safe then. The time the process itself is
+ * stopped (paused by the manager in the middle of a call) does not count. */
 class KdDeadline {
  public:
   typedef void (*Expired)(void* context, const char* call, unsigned ms);
@@ -207,7 +208,7 @@ class KdDeadline {
   bool running_, quit_;
   const char* call_;  // armed, NULL when not
   unsigned ms_;
-  uint64_t due_ms_;
+  uint64_t waited_ms_, seen_ms_;  // the call's time so far, and when last looked
   Expired expired_;
   void* context_;
   int status_;

@@ -32,7 +32,8 @@ KdDeadline::KdDeadline()
       quit_(false),
       call_(NULL),
       ms_(0),
-      due_ms_(0),
+      waited_ms_(0),
+      seen_ms_(0),
       expired_(NULL),
       context_(NULL),
       status_(0) {
@@ -73,7 +74,8 @@ void KdDeadline::arm(const char* call, unsigned ms) {
   pthread_mutex_lock(&mutex_);
   call_ = call ? call : "a display call";
   ms_ = ms;
-  due_ms_ = monotonic_ms() + ms;
+  waited_ms_ = 0;
+  seen_ms_ = monotonic_ms();
   pthread_cond_signal(&wake_);
   pthread_mutex_unlock(&mutex_);
 }
@@ -97,7 +99,14 @@ void KdDeadline::watch() {
       pthread_cond_wait(&wake_, &mutex_);
       continue;
     }
-    if (monotonic_ms() >= due_ms_) {
+    // Between two looks lies one slice. Much more means that the process stood
+    // still (iDrive took the screen in the middle of a frame and the manager
+    // stopped it): that time is not the call's, one slice is counted for it.
+    const uint64_t now_ms = monotonic_ms();
+    const uint64_t step = now_ms - seen_ms_;
+    seen_ms_ = now_ms;
+    waited_ms_ += step > 2 * kSliceMs ? kSliceMs : step;
+    if (waited_ms_ >= ms_) {
       const char* call = call_;
       const unsigned ms = ms_;
       pthread_mutex_unlock(&mutex_);

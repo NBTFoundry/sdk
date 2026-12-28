@@ -279,10 +279,36 @@ void expect_deadline(const char* hang, const char* call) {
   CHECK(!strcmp(text, want));
 }
 
+/* iDrive takes the screen in the middle of a frame (a call, the reverse
+ * camera): the manager stops the process and continues it seconds later. The
+ * time it stood still is not the call's. `stuck`: the call never returns after
+ * that either, and the deadline must still end the process. */
+void expect_paused(bool stuck) {
+  const pid_t child = fork();
+  if (child == 0) {
+    KdDeadline deadline;
+    if (!deadline.start(expired, const_cast<char*>("/nonexistent/x"), 7)) _exit(90);
+    deadline.arm("presenting a frame", 400);
+    usleep(50000);
+    raise(SIGSTOP);
+    usleep(stuck ? 5000000 : 100000);
+    deadline.disarm();
+    _exit(0);
+  }
+  int status = 0;
+  CHECK(waitpid(child, &status, WUNTRACED) == child && WIFSTOPPED(status));
+  usleep(1200000);
+  CHECK(kill(child, SIGCONT) == 0);
+  CHECK(waitpid(child, &status, 0) == child);
+  CHECK(WIFEXITED(status) && WEXITSTATUS(status) == (stuck ? 7 : 0));
+}
+
 void test_deadline() {
   expect_deadline("egl", "opening the display");
   expect_deadline("swap", "presenting a frame");
   expect_deadline("lock", "presenting a frame");
+  expect_paused(false);
+  expect_paused(true);
   // Disarmed in time: nothing happens.
   KdDeadline deadline;
   CHECK(deadline.start(expired, const_cast<char*>("/nonexistent/x"), 7));

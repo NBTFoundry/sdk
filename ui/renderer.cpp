@@ -658,7 +658,10 @@ bool PageRenderer::render(const Page& p, Frame& frame, Area* changed) {
   // slides (all that is under its title) at each step, and once more when
   // it has arrived. The title row and what is over the page have their own
   // parts.
-  const bool whole = s.forget || rebound || (s.shifted && !was_shifted);
+  // Another page that sets off while one is on its way is whole as well.
+  const bool whole =
+      s.forget || rebound || (s.shifted && (!was_shifted || s.m.entries != s.slide_entry));
+  if (s.shifted) s.slide_entry = s.m.entries;
   page::invalidate(screen, s.last, next, whole);
   if (!whole && (s.shifted || was_shifted) && s.slide_at != slid_at) {
     (void)lv_obj_invalidate_area(screen, &s.slide);

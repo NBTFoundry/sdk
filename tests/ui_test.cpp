@@ -620,6 +620,31 @@ void test_page_motion() {
     }
     CHECK(drawn == 10 && whole == 2);  // each way: whole, three steps, at rest
   }
+  // A page that sets off while another is still on its way (a second press,
+  // pages shown one after the other without a wait) is drawn whole too: its
+  // title and all, at the very same moment as well.
+  {
+    Page deeper = deep;
+    deeper.title = "Deeper";
+    deeper.depth = 2;
+    for (unsigned gap = 0; gap <= 16; gap += 16) {
+      TestFrame part(1440, 540), all(1440, 540);
+      PageRenderer partly, wholly;
+      uint64_t t = 30000;
+      partly.animate(top, t);
+      wholly.animate(top, t);
+      CHECK(partly.render(top, part, &changed) && wholly.render(top, all, &changed));
+      Page* way[] = {&deep, &deeper, &deep};
+      for (unsigned i = 0; i < 3; ++i) {
+        t += i ? gap : 16;
+        partly.animate(*way[i], t);
+        wholly.animate(*way[i], t);
+        wholly.invalidate();
+        CHECK(partly.render(*way[i], part, &changed) && wholly.render(*way[i], all, NULL));
+        CHECK(part.digest() == all.digest() && changed.width == 1440 && changed.height == 540);
+      }
+    }
+  }
   // The same depth, or animations off: at once.
   Page other = top;
   other.title = "Other";

@@ -143,6 +143,7 @@ struct Motion {
   bool entering;
   int enter_side;
   uint64_t enter_ms;
+  unsigned entries;  // how many pages set off so far
   int32_t enter;    // 0..256 of its way
   Glide countdown;  // per mille left, draining
   bool holding;     // the focused item is held, since `hold_ms`
@@ -192,6 +193,7 @@ struct PageRenderer::State {
   bool shifted;  // the last frame showed the page on its way in
   lv_area_t slide;  // ...and what of it slid: all that is under the title
   int32_t slide_at;  // ...how far on its way (0..256)
+  unsigned slide_entry;  // ...and which page it was (Motion::entries)
   // A Custom's own touches, in its box.
   int (*custom_hit)(void* context, int x, int y);
   void* custom_context;

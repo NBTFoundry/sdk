@@ -198,6 +198,7 @@ void PageRenderer::animate(Page& p, uint64_t now) {
     m.entering = true;
     m.enter_side = p.depth > m.depth ? 1 : -1;
     m.enter_ms = now;
+    ++m.entries;
   } else if (!same) {
     m.entering = false;
   }

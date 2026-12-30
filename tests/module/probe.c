@@ -254,6 +254,13 @@ static void check_files(void) {
   ok &= fopen(name, "r") == NULL && errno == ENOENT;
   check("files: write/read/unlink", ok);
 
+  /* All streams at once: "stdout" stays in its buffer without the flush. */
+  printf("probe: flushed ");
+  ok = fflush(NULL) == 0;
+  static const char direct[] = "before this\n";
+  nbt_host->write_output(1, direct, sizeof(direct) - 1);
+  check("stdio: fflush(NULL)", ok);
+
   /* Car data (capability car-data): the values the manager publishes in
    * NBT_CDS_DIR can be read; nothing else there, and nothing written. */
   const char* cds = getenv("NBT_CDS_DIR");

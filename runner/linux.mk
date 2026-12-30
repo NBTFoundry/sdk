@@ -96,6 +96,7 @@ linux-vm-probe: LINUX_VM_RUN = \
 	-c "$(LINUX_VM_SMOKE) ./smoke.so" -c "$(LINUX_VM_SMOKE) ./smoke.guest" \
 	-c "$(call LINUX_VM_PAGE,module,so)" -c "$(call LINUX_VM_PAGE,guest,guest)" \
 	-x 'settings gen=0 speed=fast' -x 'runner: guest exited status=0' -x 'pixels: 1555 to 565 +ok' \
+	-x 'probe: flushed before this' \
 	-x 'companion smoke-module event go' -x 'companion smoke-module published rows from 20' \
 	-x 'companion smoke-guest event go' -x 'companion smoke-guest published rows from 20' \
 	-x 'channels smoke-module diag=0 1af8' -x 'channels smoke-module hud=2 sent=1' \

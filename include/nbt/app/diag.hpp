@@ -13,7 +13,8 @@ namespace app {
  * sent by NBT Manager as the car's one tester (its docs/diag-bridge.md). The
  * signed package lists the control units and what may be asked of each
  * (`bridge-diag`, e.g. `12:read+codes+clear` for the engine; classes read,
- * codes, mhd-monitor (bridge 1.24: 2C 88 01 only), clear, control, drive);
+ * codes, mhd-monitor (bridge 1.24: 2C 88 01 only), clear, control, mhd-control
+ * (bridge 1.27: MHD+'s map slot, exhaust flap and Max Cooling only), drive);
  * anything else is refused. Calls block until the answer: make them off the
  * drawing thread. */
 class Diag {

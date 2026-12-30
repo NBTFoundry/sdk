@@ -342,7 +342,11 @@ tester (declared `--bridge 1.8 --bridge-optional diag --bridge-diag
   1.9, `control` writes (2E), input/output control (2F) and routines (31),
   only parked unless the rule adds `drive`; with bridge 1.24,
   `mhd-monitor` sends exactly `2C 88 01` (MHD's monitor block: `6C 88` and
-  its data, `7F 2C` without MHD), e.g. `12:read+mhd-monitor`. The driver
+  its data, `7F 2C` without MHD), e.g. `12:read+mhd-monitor`; with bridge
+  1.27, `mhd-control` sends exactly MHD+'s live controls: `2F 01 00`-`03`
+  (map slot) and `2F 03 00`/`01` (Max Cooling) only parked, whatever `drive`
+  says, and `2F 02 00`-`02` (exhaust flap: OEM, open, closed) at any speed;
+  the answer is `6F` and the two bytes, `7F 2F` without MHD+. The driver
   sees each class as a permission before the app installs (the manager's
   `docs/permissions.md`).
 - Each call blocks until the answer: call it off the drawing thread. Calling

@@ -57,6 +57,7 @@ class Nav {
    * ms). Defaults: 60, 24, a quarter of 1280, 1000. */
   void configure_touch(int step_px, int slop_px, int back_px, unsigned hold_ms);
 
+  /* BACK held while the link to the controller goes is no BACK. */
   void controller(const nbt_controller_wire_state& state, const controller::Event& event,
                   uint64_t now_ms);
   void touch(const touch::Event& event, uint64_t now_ms);
@@ -80,6 +81,7 @@ class Nav {
   size_t head_, count_;
   app::BackGesture back_;
   bool back_dropped_;
+  bool back_linked_;  // BACK down, pressed over a link that was up
   uint64_t back_seen_ms_;  // BACK down: when it was last known held (its press, a look)
   gamepad::Navigation pad_nav_;
   nbt_gamepad_wire_state pad_;

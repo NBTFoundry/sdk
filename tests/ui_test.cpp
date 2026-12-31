@@ -1192,6 +1192,43 @@ void test_drop() {
   ++g_suites;
 }
 
+void test_back_link_lost() {
+  // The manager's link to the controller goes while BACK is held: its keys
+  // read as up. Nobody let go: it neither goes back nor quits.
+  static const uint64_t kLost[] = {1200, 2410};  // held short, held long
+  for (size_t i = 0; i < 2; ++i) {
+    Nav nav;
+    NavEvent e;
+    nbt_controller_wire_state state;
+    memset(&state, 0, sizeof(state));
+    const nbt::controller::Event press = {NBT_CONTROLLER_BACK, 0, 0};
+    const nbt::controller::Event release = {0, NBT_CONTROLLER_BACK, 0};
+    state.connected = 1;
+    state.keys = NBT_CONTROLLER_BACK;
+    nav.controller(state, press, 1000);
+    for (uint64_t now = 1000; now < kLost[i]; now += 90) CHECK(!nav.next(now, &e));
+    state.connected = 0;
+    state.keys = 0;
+    nav.controller(state, release, kLost[i]);
+    CHECK(!nav.next(kLost[i], &e));
+    CHECK(!nav.next(9000, &e) && !nav.due_ms());
+    // Back again: the next press counts, let go or held long.
+    state.connected = 1;
+    state.keys = NBT_CONTROLLER_BACK;
+    nav.controller(state, press, 10000);
+    state.keys = 0;
+    nav.controller(state, release, 10100);
+    CHECK(nav.next(10100, &e) && e.key == kNavBack);
+    state.keys = NBT_CONTROLLER_BACK;
+    nav.controller(state, press, 11000);
+    CHECK(nav.next(12500, &e) && e.key == kNavQuit);
+    state.keys = 0;
+    nav.controller(state, release, 12600);
+    CHECK(!nav.next(12600, &e));
+  }
+  ++g_suites;
+}
+
 void test_observer() {
   Window window;
   Seen seen;
@@ -1875,6 +1912,7 @@ int main() {
   test_hits();
   test_nav_inputs();
   test_drop();
+  test_back_link_lost();
   test_observer();
   test_two_pads();
   test_focus();

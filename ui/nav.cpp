@@ -143,7 +143,7 @@ Nav::Nav() {
 void Nav::reset() {
   head_ = count_ = 0;
   back_.reset();
-  back_dropped_ = false;
+  back_dropped_ = back_linked_ = false;
   back_seen_ms_ = 0;
   pad_nav_.reset();
   memset(&pad_, 0, sizeof(pad_));
@@ -195,14 +195,24 @@ void Nav::controller(const nbt_controller_wire_state& state, const controller::E
   // A release read after the loop stood still counts from that look, so a
   // press before a stall goes back and does not quit.
   const bool back_down = (state.keys & NBT_CONTROLLER_BACK) != 0;
-  if (back_down && !back_.held()) back_seen_ms_ = now_ms;  // its press
+  // The link to the controller gone while BACK is held: its keys read as up,
+  // and nobody let go. The press is forgotten, it neither goes back nor quits.
+  if (back_linked_ && !state.connected) {
+    back_.reset();
+    back_linked_ = back_dropped_ = false;
+    return;
+  }
+  if (back_down && !back_.held()) {  // its press
+    back_seen_ms_ = now_ms;
+    back_linked_ = state.connected != 0;
+  }
   const bool watched = now_ms >= back_seen_ms_ && now_ms - back_seen_ms_ <= kBackWatchedMs;
   const uint64_t back_ms = back_down || watched ? now_ms : back_seen_ms_;
   if (!back_down && back_.poll(back_ms) == app::BackGesture::kLongHold) push(kNavQuit);
   if (back_.update(back_down, back_ms, false) == app::BackGesture::kTap && !back_dropped_) {
     push(kNavBack);
   }
-  if (!back_down) back_dropped_ = false;
+  if (!back_down) back_dropped_ = back_linked_ = false;
 }
 
 void Nav::touch(const touch::Event& event, uint64_t now_ms) {

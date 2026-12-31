@@ -8,6 +8,9 @@
 #include "nbt/app/log.hpp"
 #include "nbt/app/video.hpp"
 #include "nbt/app/video_kd.hpp"
+#if defined(__QNXNTO__) && defined(__X86__)
+#include "video_kd_pixels.hpp"
+#endif
 #include "video_panel.hpp"
 
 #if NBT_VIDEO_DESKTOP
@@ -304,7 +307,7 @@ void kd_expired(void*, const char* call, unsigned ms) {
 
 bool VideoEgl::open_kd(int surface_id) {
   deadline_ = new (std::nothrow) KdDeadline();
-  kd_ = new (std::nothrow) KdWindow();
+  kd_ = new (std::nothrow) KdPixels();
   if (!deadline_ || !kd_ || !deadline_->start(kd_expired, NULL, 1)) {
     log_info("display: no memory or thread for the window");
     return false;
@@ -362,7 +365,12 @@ bool VideoEgl::init(int surface_id, const VideoConfig* config) {
   ready_ = true;
   /* A black frame at once, as below. */
   static const uint32_t kBlack = 0;
-  (void)present_pixels(&kBlack, 1, 1, 4);
+  // A GLES window is not usable unless its first frame actually posts.
+  // Preserve the established initial-swap behavior for locked windows.
+  if (!present_pixels(&kBlack, 1, 1, 4) && kd_->uses_gles()) {
+    shutdown();
+    return false;
+  }
   return true;
 #else
 #if !NBT_VIDEO_DESKTOP

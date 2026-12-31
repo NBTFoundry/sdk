@@ -17,7 +17,7 @@ namespace app {
 #else
 #define NBT_VIDEO_CPU_FRAMES 1
 #endif
-/* 0 where nothing is drawn with OpenGL ES at all: the original NBT's builds
+/* 0 where applications cannot use OpenGL ES: the original NBT's builds
  * (x86 head unit), whose GLES 2 compiles no shader. What draws with GL there
  * (frontend::FrameVideo, frontend::Overlay) takes its CPU path or declines
  * without a GL call: a module's GL calls would stop it. */
@@ -64,7 +64,7 @@ struct HostEvent {
 /* The HostKey for an X11 KeySym (kHostKeyNone when unmapped). */
 int host_key_from_x11_keysym(unsigned long keysym);
 
-class KdWindow;  // nbt/app/video_kd.hpp
+class KdPixels;  // private x86 pixel presenter
 class KdDeadline;
 
 /* The pixels of a picture drawn by the CPU (VideoEgl::present_pixels). */
@@ -87,8 +87,8 @@ struct VideoNative {
  * window bound to the manager's surface (NBT_SURFACE): libKD first, QNX Screen
  * otherwise. On a Linux host it opens an X11 window. On the original NBT (x86
  * head unit builds) its GLES 2 compiles no shader: the window there is a KD
- * window on the surface's WAL id (nbt/app/video_kd.hpp), without a GL
- * context, shown only by present_pixels().
+ * window on the surface's WAL id. Only present_pixels() is exposed. The
+ * presenter can use a private GLES context to transfer CPU frames.
  *
  * On the desktop, NBT_VIDEO_CPU=1 (or =WxH, the window's size in pixels) gives
  * the original NBT's kind of window, for testing that path: no GL context,
@@ -113,10 +113,11 @@ class VideoEgl {
    * scaled into the window by the largest whole factor that fits, centred on
    * black, and shown: the only way to show anything on the original NBT
    * (cpu_only()). False where the window has a GL context instead (draw and
-   * swap() there), or when the picture does not fit or the display refused. */
+   * swap() there), or when the picture does not fit or the display refused.
+   * From the thread that called init(). */
   bool present_pixels(const void* pixels, int width, int height, size_t pitch,
                       PixelLayout layout = kPixelsXrgb8888);
-  /* The window is shown by present_pixels() alone: no GL context. */
+  /* The window is shown by present_pixels() alone: no caller GL context. */
   bool cpu_only() const;
   void shutdown();
 
@@ -152,7 +153,7 @@ class VideoEgl {
   EGLSurface surf_;
   EGLContext ctx_;
   VideoNative native_;
-  KdWindow* kd_;         /* the original NBT's window, else NULL */
+  KdPixels* kd_;         /* the original NBT's window, else NULL */
   KdDeadline* deadline_; /* its calls' deadline */
 #if NBT_VIDEO_CPU_FRAMES
   struct HostCpu;

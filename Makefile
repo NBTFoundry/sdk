@@ -163,6 +163,8 @@ UNIT_TEST := $(BUILD_DIR)/sdk-unit-test
 # The original NBT's display on a faked NVIDIA stack (tests/kd_test.cpp, tests/fake_kd.c).
 KD_TEST := $(BUILD_DIR)/sdk-kd-test
 FAKE_KD := $(BUILD_DIR)/fake-kd/libKD.so
+KD_PIXELS_TEST := $(BUILD_DIR)/sdk-kd-pixels-test
+FAKE_KD_GLES := $(BUILD_DIR)/fake-kd-gles/libKD.so
 UNIT_ASAN := $(BUILD_DIR)/sdk-unit-asan
 SMOKE := $(BUILD_DIR)/nbt-sdk-smoke
 SMOKE_ASAN := $(BUILD_DIR)/nbt-sdk-smoke-asan
@@ -191,7 +193,7 @@ ASOUND_HOST_INC := $(BUILD_DIR)/asound-inc
 all: host
 
 host: libs-host $(UNIT_TEST) $(SMOKE) $(FRONTEND_TEST) $(TLS_TEST) $(TLS_PEER) $(RETRO_APP) $(GL_LOOPBACK) $(FAKE_A2I) \
-	$(KD_TEST) $(FAKE_KD) $(MODULE_POLL_TEST) $(MODULE_STDIO_TEST)
+	$(KD_TEST) $(FAKE_KD) $(KD_PIXELS_TEST) $(FAKE_KD_GLES) $(MODULE_POLL_TEST) $(MODULE_STDIO_TEST)
 libs-host: $(HOST_LIBS) $(call front_libs,host) $(call ui_libs,host) $(LIB_DIR)/libnbt-tls-host.a $(LIB_DIR)/libnbt-kd-host.a
 libs-asan: $(ASAN_LIBS) $(call front_libs,asan) $(call ui_libs,asan) $(LIB_DIR)/libnbt-tls-asan.a
 libs-qnx: $(QNX_LIBS) $(call front_libs,qnx) $(call ui_libs,qnx) $(LIB_DIR)/libnbt-tls-qnx.a
@@ -335,11 +337,16 @@ test-asound: $(ASOUND_TEST)
 # The NVIDIA stack faked (tests/fake_kd.c), one library under the three names
 # the window opens; NBT Manager's tests build it too.
 $(FAKE_KD): tests/fake_kd.c $(call stamp,host)
+$(FAKE_KD_GLES): tests/fake_kd_gles.c tests/fake_kd.c $(call stamp,host)
+$(FAKE_KD) $(FAKE_KD_GLES):
 	@mkdir -p $(dir $@)
 	$(CC) -std=gnu99 -O1 -fPIC -shared $(WARN) $< -o $@
 	ln -sfn libKD.so $(dir $@)libEGL.so
 	ln -sfn libKD.so $(dir $@)libGLESv2_CM.so
 $(KD_TEST): $(OBJ_DIR)/host/tests/kd_test.o $(LIB_DIR)/libnbt-kd-host.a
+$(KD_PIXELS_TEST): $(OBJ_DIR)/host/tests/kd_pixels_test.o $(OBJ_DIR)/host/src/video_kd_pixels.o \
+		$(LIB_DIR)/libnbt-kd-host.a
+$(KD_TEST) $(KD_PIXELS_TEST):
 	$(CXX) $^ $(LDFLAGS) -ldl -lpthread -o $@
 
 $(MODULE_POLL_TEST): tests/module_poll_test.c module/runtime/sys_poll.c module/runtime/nbt_module.h \
@@ -398,6 +405,7 @@ test: host
 	$(TLS_TEST)
 	$(GL_LOOPBACK)
 	$(KD_TEST) $(dir $(FAKE_KD))
+	$(KD_PIXELS_TEST) $(dir $(FAKE_KD_GLES))
 	$(MODULE_POLL_TEST)
 	$(MODULE_STDIO_TEST)
 	$(UI_TEST)

@@ -167,17 +167,20 @@ stateDiagram-v2
 
 ## Video — `nbt/app/video.hpp`
 
-`VideoEgl::init(surface_id, &config)` opens an OpenGL ES 2 window and makes its
-context current, then shows a black frame so the manager can bind the surface.
+`VideoEgl::init(surface_id, &config)` opens a window and posts a black frame
+so the manager can bind the surface. On GL targets it makes the context current.
 
 - Head unit: a full-panel window bound to `NBT_SURFACE`, through libKD if it
   loads, else QNX Screen.
-- NBT (x86): no GL. `cpu_only()` is true and frames go through
+- NBT (x86): applications supply CPU frames. `cpu_only()` is true and frames go through
   `present_pixels(pixels, width, height, pitch, layout)` (XRGB8888 or RGB565),
-  scaled by a whole factor and centred on black. The window is an NVIDIA
-  KD/EGL one locked by the CPU (`nbt/app/video_kd.hpp`), on the WAL id that
-  reads `NBT_SURFACE`'s decimal digits as hex. A display call that does not
-  return within its deadline ends the program. `swap()` does nothing there.
+  scaled by a whole factor and centred on black. The NVIDIA KD/EGL window
+  uses the WAL id that reads `NBT_SURFACE`'s decimal digits as hex. The SDK
+  prefers a CPU lock. If locking is unavailable before window creation,
+  it can upload the same pixels through a private GLES 2 context using the
+  unit's ContentShader binaries. This path requires a successful first swap.
+  The guest still has no GL context. A display call that exceeds its deadline
+  ends the program. `swap()` does nothing there.
   Programs link no EGL, GLES 2 or QNX Screen there (`libnbt-gl-none`
   answers gl* calls with nothing; a module's or guest's GL calls stop it), and
   `NBT_VIDEO_GL` is 0. What the SDK draws with GL takes its CPU path by

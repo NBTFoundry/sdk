@@ -341,6 +341,7 @@ bool VideoEgl::present_pixels(const void* pixels, int width, int height, size_t 
   char why[160] = "";
   if (kd_->present(pixels, layout == kPixelsRgb565 ? kd::kRgb565 : kd::kXrgb8888, width, height,
                    pitch, why, sizeof(why))) {
+    if (*kd_->late()) log_info("display: %s", kd_->late());
     return true;
   }
   log_info("display: frame not shown: %s", why);

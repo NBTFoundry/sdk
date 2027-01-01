@@ -59,6 +59,27 @@ void stuck(KdWindowConfig c, const char* dir, const char* phase) {
         WEXITSTATUS(status) == 7);
 }
 
+// An emulator at full speed and 5 pictures a second (NBTFoundry/manager#21): the log says which step.
+void times() {
+  nbt::app::KdTimes t;
+  char line[200] = "";
+  int lines = 0;
+  for (uint64_t i = 0; i < 60; ++i) {  // 175 ms each, one of them 294
+    const uint64_t from = 5000000 + i * 175000, more = i == 30 ? 119000 : 0;
+    const uint64_t at[] = {from, from + 5000, from + 125000 + more, from + 126000 + more, from + 175000 + more};
+    lines += t.add(at, line, sizeof(line));
+  }
+  CHECK(lines == 1);
+  CHECK(!strcmp(line,
+                "58 pictures in 10 s, 177 ms each: converting 5, uploading 122, drawing 1, "
+                "swapping 49; slowest 294 ms (5, 239, 1, 49)"));
+  nbt::app::KdTimes fast;  // 60 a second, waiting for its turn in the swap: nothing to say
+  for (uint64_t i = 0; i < 2000; ++i) {
+    const uint64_t at[] = {i * 16667, i * 16667 + 2000, i * 16667 + 4000, i * 16667 + 4100, i * 16667 + 16600};
+    CHECK(!fast.add(at, line, sizeof(line)));
+  }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -117,6 +138,16 @@ int main(int argc, char** argv) {
   CHECK(screen.open(c, why, sizeof(why), dir) && screen.uses_gles() && !*why);
   screen.describe(what, sizeof(what));
   CHECK(strstr(what, "GLES config 2") && screen.width() == 1280 && screen.height() == 480);
+  times();
+  screen.report_every(300);  // a slow unit, as the presenter itself sees it
+  setenv("NBT_FAKE_GL_SLOW_UPLOAD_MS", "40", 1);
+  unsigned uploading = 0;
+  for (int i = 0; i < 12 && !*screen.late(); ++i) {
+    CHECK(screen.present(&red, kd::kXrgb8888, 1, 1, 4, why, sizeof(why)));
+  }
+  CHECK(sscanf(screen.late(), "%*u pictures in %*u s, %*u ms each: converting %*u, uploading %u",
+               &uploading) == 1 && uploading >= 40);
+  unsetenv("NBT_FAKE_GL_SLOW_UPLOAD_MS");
   int before = swaps();
   // Full-width menu, opaque despite the unused X byte, padded rows.
   static uint32_t menu[480][1281];

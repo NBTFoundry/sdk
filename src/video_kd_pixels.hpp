@@ -5,6 +5,7 @@
 #include <memory>
 
 #include "nbt/app/video_kd.hpp"
+#include "video_kd_times.hpp"
 
 namespace nbt {
 namespace app {
@@ -24,6 +25,9 @@ class KdPixels {
   bool uses_gles() const { return upload_.get() != NULL; }
   int width() const { return window_.width(); }
   int height() const { return window_.height(); }
+  // Every 10 s while pictures are late, after present(): where their time goes (GLES only).
+  const char* late() const { return late_; }
+  void report_every(unsigned ms) { times_.every(ms); }
   void describe(char* out, size_t size) const { window_.describe(out, size); }
 
  private:
@@ -35,6 +39,8 @@ class KdPixels {
   std::unique_ptr<Upload> upload_;
   KdDeadline* deadline_;
   unsigned call_ms_;
+  KdTimes times_;
+  char late_[200];
 };
 }  // namespace app
 }  // namespace nbt

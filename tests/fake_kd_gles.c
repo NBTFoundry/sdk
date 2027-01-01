@@ -82,6 +82,8 @@ void glTexSubImage2D(unsigned target, int level, int x, int y, int w, int h, uns
     error = 0x501;
     return;
   }
+  const char* slow = getenv("NBT_FAKE_GL_SLOW_UPLOAD_MS");
+  if (slow) usleep((unsigned)atoi(slow) * 1000u);
   for (int i = 0; i < h; ++i)
     memcpy(surface.pixels + i * surface.width * 4, (const char*)data + i * w * 4, w * 4);
 }

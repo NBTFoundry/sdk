@@ -11,6 +11,7 @@
 #include <new>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 namespace nbt {
 namespace app {
@@ -26,6 +27,12 @@ const float kIdentity[] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
 // The firmware vertex shader flips texture Y. The frame's first row goes on top.
 const float kPosition[][2] = {{-1, 1}, {-1, -1}, {1, 1}, {1, -1}};
 const float kTexcoord[][2] = {{0, 1}, {0, 0}, {1, 1}, {1, 0}};
+
+uint64_t now_us() {
+  struct timespec t;
+  clock_gettime(CLOCK_MONOTONIC, &t);
+  return static_cast<uint64_t>(t.tv_sec) * 1000000u + static_cast<uint64_t>(t.tv_nsec) / 1000u;
+}
 
 template <typename Symbol>
 bool resolve(Symbol& symbol, const kd::Api& api, const char* name) {
@@ -46,7 +53,7 @@ class KdPixels::Upload {
       : gl_(), api_(api), position_(0), texcoord_(0), width_(0), height_(0), drawn_(false) {}
   bool open(const char* dir, char* why, size_t size);
   bool draw(const void* pixels, kd::Source source, int w, int h, size_t pitch, int target_w,
-            int target_h, char* why, size_t size);
+            int target_h, uint64_t (&at)[KdTimes::kSteps + 1], char* why, size_t size);
 
  private:
   struct Gl {
@@ -251,7 +258,9 @@ bool KdPixels::Upload::open(const char* dir, char* why, size_t size) {
 }
 
 bool KdPixels::Upload::draw(const void* pixels, kd::Source source, int w, int h, size_t pitch,
-                            int target_w, int target_h, char* why, size_t size) {
+                            int target_w, int target_h, uint64_t (&at)[KdTimes::kSteps + 1],
+                            char* why, size_t size) {
+  at[0] = now_us();
   if (width_ != w || height_ != h) {
     // Invalidate both dimensions before resizing. A failed upload must
     // never pair a new buffer with the previous dimensions on a retry.
@@ -283,8 +292,10 @@ bool KdPixels::Upload::draw(const void* pixels, kd::Source source, int w, int h,
     const kd::Bitmap rgba = {rgba_.get(), w * 4, 4, {0, 8, 16, 24}, {8, 8, 8, 8}};
     kd::blit(rgba, w, h, pixels, source, w, h, pitch, 1, 0, 0);
   }
+  at[KdTimes::kConvert + 1] = now_us();
   gl_.TexSubImage2D(kTexture2d, 0, 0, 0, w, h, kRgba, kUnsignedByte, rgba_.get());
   if (!checked("uploading GLES pixels", why, size)) return false;
+  at[KdTimes::kUpload + 1] = now_us();
   const int scale = target_w / w < target_h / h ? target_w / w : target_h / h;
   api_.glClearColor(0, 0, 0, 1);
   api_.glClear(kColorBuffer);
@@ -297,11 +308,12 @@ bool KdPixels::Upload::draw(const void* pixels, kd::Source source, int w, int h,
   gl_.DrawArrays(kTriangleStrip, 0, 4);
   if (!drawn_) api_.glFinish();
   if (!checked("drawing GLES pixels", why, size)) return false;
+  at[KdTimes::kDraw + 1] = now_us();
   drawn_ = true;
   return true;
 }
 
-KdPixels::KdPixels() : deadline_(NULL), call_ms_(0) {}
+KdPixels::KdPixels() : deadline_(NULL), call_ms_(0), late_() {}
 KdPixels::~KdPixels() {
   close();
 }
@@ -349,9 +361,13 @@ bool KdPixels::present(const void* pixels, kd::Source source, int w, int h, size
     return false;
   }
   if (deadline_) deadline_->arm("drawing a GLES pixel frame", call_ms_);
-  const bool ok = upload_->draw(pixels, source, w, h, pitch, width(), height(), why, size);
+  uint64_t at[KdTimes::kSteps + 1];
+  const bool ok = upload_->draw(pixels, source, w, h, pitch, width(), height(), at, why, size);
   if (deadline_) deadline_->disarm();
-  return ok && window_.swap_gles(why, size);
+  if (!ok || !window_.swap_gles(why, size)) return false;
+  at[KdTimes::kSwap + 1] = now_us();
+  if (!times_.add(at, late_, sizeof(late_))) late_[0] = 0;
+  return true;
 }
 
 }  // namespace app

@@ -104,6 +104,13 @@ void test_text() {
   static const char* const rows[kLanguages] = {"Hello", "Bonjour", "Hallo", "Ciao", "Hola", "z", "j", "Ahoj"};
   const Catalog older = {rows, 1};
   CHECK(!strcmp(text_in(older, 0, kCzech), "Ahoj") && !strcmp(text_in(older, 0, kRussian), "Hello"));
+  // Tables made by an SDK with fewer languages (0.25: seven) keep their own width.
+  static const char* const narrow[] = {"Hello", "Bonjour", "Hallo", "Ciao", "Hola", "z", "j",
+                                       "Bye",   "Salut",   "",      "Addio", "Adios", "z2", "j2"};
+  const Catalog seven = {narrow, 2u};
+  CHECK(!strcmp(text_in(seven, 1, kFrench), "Salut") && !strcmp(text_in(seven, 1, kJapanese), "j2"));
+  CHECK(!strcmp(text_in(seven, 1, kGerman), "Bye") && !strcmp(text_in(seven, 1, kCzech), "Bye"));
+  CHECK(!strcmp(text_in(seven, 0, kChineseTaiwan), "Hello") && !strcmp(text_in(seven, 2, kFrench), ""));
   // Every language has the kit's words, and a font that draws them.
   for (unsigned l = 0; l < kLanguages; ++l) {
     const Language language = static_cast<Language>(l);

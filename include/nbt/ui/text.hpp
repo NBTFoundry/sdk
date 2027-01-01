@@ -45,11 +45,22 @@ const char* language_code(Language language);
 void set_language(Language language);
 Language language();
 
-/* A generated catalog: `count` rows of kLanguages texts each; an empty text
- * (a language the catalog does not have) shows English. */
+/* A generated catalog: `count` rows of `languages` texts each (0: kLanguages);
+ * an empty text, or a language the catalog does not have, shows English. The
+ * array tells how many: an application's tables from before a language was
+ * added stay right with this SDK (read as wider ones, they ended it). */
 struct Catalog {
   const char* const* rows;
   unsigned count;
+  unsigned languages;
+#if __cplusplus >= 201103L
+  constexpr Catalog() : rows(nullptr), count(0), languages(0) {
+  }
+  template <size_t N>
+  constexpr Catalog(const char* const (&table)[N], unsigned texts)
+      : rows(table), count(texts), languages(texts ? static_cast<unsigned>(N / texts) : 0) {
+  }
+#endif
 };
 
 /* Text `id` in the language shown, or in `language`; "" for an unknown id. */

@@ -71,8 +71,10 @@ const char* text(const Catalog& catalog, unsigned id) {
 const char* text_in(const Catalog& catalog, unsigned id, Language language) {
   const unsigned l = static_cast<unsigned>(language);
   if (!catalog.rows || id >= catalog.count || l >= kLanguages) return "";
-  const char* t = catalog.rows[id * kLanguages + l];
-  return t && t[0] ? t : catalog.rows[id * kLanguages];
+  const unsigned width = catalog.languages ? catalog.languages : kLanguages;
+  const char* const* row = catalog.rows + id * width;
+  const char* t = l < width ? row[l] : NULL;
+  return t && t[0] ? t : row[0];
 }
 
 void textf(char* out, size_t size, const char* format, const char* a, const char* b) {

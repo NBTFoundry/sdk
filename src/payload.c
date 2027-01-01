@@ -3,6 +3,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -113,6 +114,26 @@ int nbt_payload_read(const char* path, nbt_payload_info* out, const char** why) 
   return rc;
 }
 
+/* Whether `path` is this payload already: our own plain file, 0700, with the same bytes. */
+static int same_payload(const char* path, int exe, off_t start, uint32_t size) {
+  struct stat st;
+  if (lstat(path, &st) != 0 || !S_ISREG(st.st_mode)) return 0; /* a link is replaced */
+  const int fd = open(path, O_RDONLY);
+  if (fd < 0) return 0;
+  int same = fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_nlink == 1 &&
+             st.st_uid == geteuid() && (st.st_mode & 07777) == 0700 && st.st_size == (off_t)size &&
+             lseek(exe, start, SEEK_SET) == start;
+  uint8_t have[8192], want[8192];
+  while (same && size > 0) {
+    const size_t part = size < sizeof(want) ? size : sizeof(want);
+    same = read(exe, want, part) == (ssize_t)part && read(fd, have, part) == (ssize_t)part &&
+           memcmp(have, want, part) == 0;
+    size -= (uint32_t)part;
+  }
+  close(fd);
+  return same;
+}
+
 int nbt_payload_extract(const char* exe, const char* out_path, const char** why) {
   int fd = open(exe, O_RDONLY);
   if (fd < 0) return fail(why, "cannot open the executable");
@@ -135,30 +156,36 @@ int nbt_payload_extract(const char* exe, const char* out_path, const char** why)
     return fail(why, "bad payload trailer");
   }
   const off_t start = st.st_size - NBT_PAYLOAD_TRAILER_SIZE - (off_t)lo;
-  /* Written in place (the caller's path is private to this process: /dev/shmem
-   * has no rename), then checked by size. */
-  unlink(out_path);
-  int out = open(out_path, O_WRONLY | O_CREAT | O_EXCL, 0700);
+  /* An earlier start's copy, unchanged, is kept: a slow or full disk then costs nothing. */
+  if (same_payload(out_path, fd, start, lo)) {
+    close(fd);
+    return 1;
+  }
+  /* Written beside an older copy, which stays until the new one is whole. In place where there is
+   * no rename (/dev/shmem). */
+  char next[PATH_MAX];
+  const int in_place = strncmp(out_path, "/dev/shmem/", 11) == 0;
+  if (snprintf(next, sizeof(next), "%s%s", out_path, in_place ? "" : ".new") >= (int)sizeof(next)) {
+    close(fd);
+    return fail(why, "the payload's path is too long");
+  }
+  unlink(next);
+  const int out = open(next, O_WRONLY | O_CREAT | O_EXCL, 0700);
   if (out < 0) {
     close(fd);
     return fail(why, "cannot create the payload file");
   }
-  if (lseek(fd, start, SEEK_SET) != start) {
-    close(out);
-    close(fd);
-    unlink(out_path);
-    return fail(why, "cannot read the payload");
-  }
   uint8_t buf[16384];
-  uint32_t left = lo;
+  uint32_t left = lseek(fd, start, SEEK_SET) == start ? lo : 0;
+  const int placed = left != 0;
   while (left > 0) {
     ssize_t n = read(fd, buf, left < sizeof(buf) ? left : sizeof(buf));
     if (n <= 0 || write(out, buf, (size_t)n) != n) break;
     left -= (uint32_t)n;
   }
   close(fd);
-  if (close(out) != 0 || left != 0) {
-    unlink(out_path);
+  if (close(out) != 0 || !placed || left != 0 || (!in_place && rename(next, out_path) != 0)) {
+    unlink(next);
     return fail(why, "cannot write the payload");
   }
   return 1;

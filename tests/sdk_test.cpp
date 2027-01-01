@@ -3,6 +3,9 @@
 #include "nbt/app/clock.hpp"
 #include <sys/socket.h>
 #include <fcntl.h>
+#include <signal.h>
+#include <sys/resource.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include "sdk_test.hpp"
 
@@ -860,6 +863,29 @@ void test_child() {
   struct stat st;
   CHECK(stat(copy, &st) == 0 && st.st_size == static_cast<off_t>(size) &&
         (st.st_mode & 0777) == 0700);
+  /* Unchanged: the copy is kept as it is. Changed: replaced, by a whole one only. */
+  const ino_t kept = st.st_ino;
+  const struct timespec old_times[2] = {{1000, 0}, {1000, 0}};
+  CHECK(utimensat(AT_FDCWD, copy, old_times, 0) == 0);
+  CHECK(nbt_payload_extract(carrier, copy, &why) == 1);
+  CHECK(stat(copy, &st) == 0 && st.st_ino == kept && st.st_mtime == 1000);
+  f = fopen(copy, "r+b");
+  CHECK(f != NULL && fputc('X', f) == 'X' && fclose(f) == 0);
+  char beside[176];
+  snprintf(beside, sizeof(beside), "%s.new", copy);
+  struct rlimit room, none;
+  CHECK(getrlimit(RLIMIT_FSIZE, &room) == 0);
+  none = room;
+  none.rlim_cur = 4; /* a disk that fills up while the new copy is written */
+  void (*const was)(int) = signal(SIGXFSZ, SIG_IGN);
+  CHECK(setrlimit(RLIMIT_FSIZE, &none) == 0);
+  CHECK(nbt_payload_extract(carrier, copy, &why) == -1);
+  CHECK(setrlimit(RLIMIT_FSIZE, &room) == 0);
+  signal(SIGXFSZ, was);
+  CHECK(stat(copy, &st) == 0 && st.st_size == static_cast<off_t>(size) && access(beside, F_OK));
+  CHECK(nbt_payload_extract(carrier, copy, &why) == 1);
+  f = fopen(copy, "rb");
+  CHECK(f != NULL && fgetc(f) == body[0] && fclose(f) == 0 && access(beside, F_OK));
   CHECK(unlink(copy) == 0);
   trailer[8] = 0xff; /* larger than the file */
   f = fopen(carrier, "r+b");

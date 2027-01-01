@@ -39,8 +39,9 @@ int nbt_payload_parse(const uint8_t* data, size_t size, nbt_payload_info* out, c
 #define NBT_PAYLOAD_TRAILER_MAGIC "NBTPAYLD"
 #define NBT_PAYLOAD_TRAILER_SIZE 16
 
-/* When `exe` carries an appended payload, copies it to `out_path` (mode 0700,
- * replacing an older copy) and returns 1; 0 when it carries none; -1 on an
+/* When `exe` carries an appended payload, copies it to `out_path` (mode 0700)
+ * and returns 1; the same payload there already is kept, an older one stays
+ * until the new one is whole (written to `out_path`.new); 0 when it carries none; -1 on an
  * error, with `why` set. */
 int nbt_payload_extract(const char* exe, const char* out_path, const char** why);
 #ifdef __cplusplus

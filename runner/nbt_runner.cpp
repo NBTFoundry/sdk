@@ -32,6 +32,7 @@
 #include "fake_channels.hpp"
 #include "fake_gl.h"
 #include "gl_softfp.h"
+#include "host_files.h"
 #include "host_sys.h"
 #include "membench.h"
 #include "nbt/app/audio_mix.hpp"
@@ -335,6 +336,7 @@ int main(int argc, char** argv) {
   if (runner_sys_init(data_dir[0] ? data_dir : "/tmp", lc.files_dir()) != 0) return 1;
   memset(&g_host, 0, sizeof(g_host));
   runner_sys_fill(&g_host);
+  runner_files_beat(&g_host, lc);
   g_host.app_info = app_info;
   g_host.app_settings = app_settings;
   g_host.app_ready = app_ready;

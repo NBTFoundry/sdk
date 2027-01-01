@@ -31,6 +31,8 @@ void handle_signal(int signum) {
   }
 }
 
+void forget_beat_fd(int fd);
+
 void close_fd(int* fd) {
   if (*fd >= 0) {
     close(*fd);
@@ -177,6 +179,7 @@ void Lifecycle::close_fds() {
   close_fd(&gamepad_fd_);
   close_fd(&controller_fd_);
   close_fd(&status_fd_);
+  forget_beat_fd(ready_fd_);
   close_fd(&ready_fd_);
   close_fd(&lease_fd_);
 }
@@ -223,7 +226,7 @@ bool Lifecycle::send_ready() {
   if (ready_fd_ < 0) return true;
   const ssize_t n = write(ready_fd_, "R", 1);
   if (n == 1) {
-    ready_sent_ = true;
+    if (!ready_sent_) ready_sent_ = true; /* read by Beat, on any thread */
     return true;
   }
   if (n < 0 && (errno == EAGAIN || errno == EINTR)) return true;
@@ -273,51 +276,90 @@ void Lifecycle::tick(uint64_t now_ms, const char* status_text, bool* settings_ch
     g_stopping = 1;
     return;
   }
+  /* Files: with a disk that answers late, one look at the settings held the next beat back until
+   * the manager ended the application (scan of 1 Jan 2027). */
+  const Beat beat(*this);
   reload_settings(settings_changed);
   if (status_text) send_status(now_ms, status_text);
 }
 
 namespace {
 
-struct BeatState {
-  int fd;
-  volatile int stop;
-  pthread_t thread;
-};
+/* One thread for every Beat of the process, started by the first and kept: a Beat costs two locks,
+ * so each file call can have one (the runner's do). Asleep while there is none. */
+const useconds_t kBeatUs = 250000;
+const unsigned kBeatsMax = 120; /* 30 s: a call that long is a hang, left to the manager to catch */
+pthread_mutex_t g_beat_lock = PTHREAD_MUTEX_INITIALIZER;
+pthread_cond_t g_beat_wake = PTHREAD_COND_INITIALIZER;
+int g_beat_fd = -1;
+unsigned g_beat_depth = 0;  /* calls under way, on any thread */
+unsigned g_beat_serial = 0; /* counts the times there was none before */
+unsigned g_beat_count = 0;
+bool g_beat_started = false, g_beat_asleep = false;
 
-void* beat_run(void* arg) {
-  BeatState* beat = static_cast<BeatState*>(arg);
-  /* Woken every 50 ms so the destructor does not wait; a beat every fifth, for
-   * 30 s at most: a call that long is a hang, left to the manager to catch. */
-  for (unsigned i = 1; i <= 600 && !beat->stop; ++i) {
-    usleep(50000);
-    if (i % 5 != 0 || beat->stop) continue;
-    const ssize_t n = write(beat->fd, "R", 1);
-    (void)n; /* a full pipe or a closed one: tick() sees it on return */
+void* beat_run(void*) {
+  pthread_mutex_lock(&g_beat_lock);
+  for (;;) {
+    while (!g_beat_depth) {
+      g_beat_asleep = true;
+      pthread_cond_wait(&g_beat_wake, &g_beat_lock);
+      g_beat_asleep = false;
+    }
+    const unsigned serial = g_beat_serial;
+    pthread_mutex_unlock(&g_beat_lock);
+    usleep(kBeatUs);
+    pthread_mutex_lock(&g_beat_lock);
+    if (g_beat_depth && serial == g_beat_serial && g_beat_fd >= 0 && g_beat_count < kBeatsMax) {
+      ++g_beat_count;
+      const ssize_t n = write(g_beat_fd, "R", 1);
+      (void)n; /* a full pipe or a closed one: tick() sees it on return */
+    }
   }
   return NULL;
+}
+
+/* Before the manager's pipe is closed: its number may be another file's next. */
+void forget_beat_fd(int fd) {
+  pthread_mutex_lock(&g_beat_lock);
+  if (g_beat_fd == fd) g_beat_fd = -1;
+  pthread_mutex_unlock(&g_beat_lock);
+}
+
+/* With the lock held. Signals stay with the threads that handle them. */
+bool beat_thread() {
+  if (g_beat_started) return true;
+  sigset_t all, previous;
+  sigfillset(&all);
+  if (pthread_sigmask(SIG_BLOCK, &all, &previous)) return false;
+  pthread_t thread;
+  g_beat_started = pthread_create(&thread, NULL, &beat_run, NULL) == 0;
+  if (g_beat_started) pthread_detach(thread);
+  (void)pthread_sigmask(SIG_SETMASK, &previous, NULL);
+  return g_beat_started;
 }
 
 }  // namespace
 
 Lifecycle::Beat::Beat(const Lifecycle& lifecycle) : impl_(NULL) {
   if (!lifecycle.ready_sent_ || lifecycle.ready_fd_ < 0) return;
-  BeatState* beat = new BeatState;
-  beat->fd = lifecycle.ready_fd_;
-  beat->stop = 0;
-  if (pthread_create(&beat->thread, NULL, &beat_run, beat) != 0) {
-    delete beat;
-    return;
+  pthread_mutex_lock(&g_beat_lock);
+  if (beat_thread()) {
+    g_beat_fd = lifecycle.ready_fd_;
+    if (g_beat_depth++ == 0) {
+      ++g_beat_serial;
+      g_beat_count = 0;
+      if (g_beat_asleep) pthread_cond_signal(&g_beat_wake);
+    }
+    impl_ = &g_beat_depth;
   }
-  impl_ = beat;
+  pthread_mutex_unlock(&g_beat_lock);
 }
 
 Lifecycle::Beat::~Beat() {
-  BeatState* beat = static_cast<BeatState*>(impl_);
-  if (!beat) return;
-  beat->stop = 1;
-  pthread_join(beat->thread, NULL);
-  delete beat;
+  if (!impl_) return;
+  pthread_mutex_lock(&g_beat_lock);
+  --g_beat_depth;
+  pthread_mutex_unlock(&g_beat_lock);
 }
 
 bool Lifecycle::stopping() const {

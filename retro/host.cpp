@@ -177,6 +177,7 @@ void list_games(Host& h) {
 void open_games(Host& h) {
   char last[97] = "";
   open_menu(h, kMenuGames);
+  const app::Lifecycle::Beat beat(h.lifecycle); /* a look at each game: seconds on a slow disk */
   h.files.load(h.lifecycle.files_dir(),
                h.config.extensions ? h.config.extensions : h.extension_list, h.config.folder_mains);
   list_games(h);

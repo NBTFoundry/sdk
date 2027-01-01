@@ -278,6 +278,7 @@ bool load_state(Host& h) {
   char file[128], path[768];
   snprintf(file, sizeof(file), "%s.state%u", h.game, h.slot);
   size_t read = 0;
+  const app::Lifecycle::Beat beat(h.lifecycle); /* a slow disk */
   (void)finish_saves(h);
   void* data = size && data_path(h, "states", file, path, sizeof(path))
                    ? frontend::save_file_read(path, size * 2, &read)

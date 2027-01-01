@@ -15,14 +15,14 @@ RUNNER_FLAGS := $(QNX_SDP_ARM_STATE) -Irunner -Icommon -I$(GL_STREAM_DIR) -inclu
 RUNNER_COMMON_OBJS := $(addprefix $(RUNNER_OBJ)/,host_sys.o module_loader.o guest_server.o \
 	guest_port_qnx.o gl_runner.o gl_decode.o)
 NBT_RUNNER := $(BUILD_DIR)/nbt-runner
-NBT_RUNNER_OBJS := $(RUNNER_COMMON_OBJS) $(addprefix $(RUNNER_OBJ)/,nbt_runner.o fake_gl.o fake_channels.o membench.o)
+NBT_RUNNER_OBJS := $(RUNNER_COMMON_OBJS) $(addprefix $(RUNNER_OBJ)/,nbt_runner.o host_files.o fake_gl.o fake_channels.o membench.o)
 RUNNER_PROBE_QNX := $(BUILD_DIR)/runner-probe-qnx
 RUNNER_PROBE_OBJS := $(RUNNER_COMMON_OBJS) $(RUNNER_OBJ)/runner_probe.o
 
 # Static pattern rules: the QNX environment's make (3.81) takes the first
 # matching implicit rule, the top Makefile's $(OBJ_DIR)/qnx-sdp/%.o, which
 # lacks RUNNER_FLAGS; a static pattern rule wins in every make.
-RUNNER_CXX_OBJS := $(RUNNER_OBJ)/nbt_runner.o
+RUNNER_CXX_OBJS := $(RUNNER_OBJ)/nbt_runner.o $(RUNNER_OBJ)/host_files.o
 $(RUNNER_CXX_OBJS): $(RUNNER_OBJ)/%.o: runner/%.cpp $(GL_STREAM_GEN) $(call stamp,qnx-sdp) | qnx-env
 	@mkdir -p $(dir $@)
 	. "$(QNX_ENV)" && $(QCC) $(QNX_SDP_CXXFLAGS) $(RUNNER_FLAGS) $(QNX_SDP_DEPFLAGS) -c $< -o $@

@@ -13,7 +13,7 @@ LINUX_CXXFLAGS = $(NBT_LINUX_CXXFLAGS) -O2 -std=c++11 -DNBT_ENTRYNAV2=1 $(WARN) 
 LINUX_COMMON_OBJS := $(addprefix $(LINUX_OBJ)/runner/,host_sys.o module_loader.o module_elf.o guest_server.o \
 	guest_port_linux.o gl_runner.o) $(LINUX_OBJ)/gl_decode.o
 NBT_RUNNER_LINUX := $(BUILD_DIR)/nbt-runner-linux
-NBT_RUNNER_LINUX_OBJS := $(LINUX_COMMON_OBJS) $(addprefix $(LINUX_OBJ)/,runner/nbt_runner.o runner/fake_gl.o runner/fake_channels.o \
+NBT_RUNNER_LINUX_OBJS := $(LINUX_COMMON_OBJS) $(addprefix $(LINUX_OBJ)/,runner/nbt_runner.o runner/host_files.o runner/fake_gl.o runner/fake_channels.o \
 	common/membench.o gl_softfp.o)
 RUNNER_PROBE_LINUX := $(BUILD_DIR)/runner-probe-linux
 LINUX_SDK := $(LIB_DIR)/libnbt-sdk-linux.a

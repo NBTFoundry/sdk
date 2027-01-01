@@ -178,6 +178,8 @@ RETRO_APP := $(BUILD_DIR)/nbt-retro-fake
 GL_LOOPBACK := $(BUILD_DIR)/sdk-gl-loopback
 # The head unit's liba2i_client, faked for AudioPcm's A2I output (tests/sdk_test.cpp).
 FAKE_A2I := $(BUILD_DIR)/fake/liba2i_client.so
+# Files that answer late: the heartbeat of an application and of a guest (tests/slow_files_test.cpp).
+SLOW_FILES_TEST := $(BUILD_DIR)/sdk-slow-files-test
 # The module runtime's poll() on the desktop (tests/module_poll_test.c).
 MODULE_POLL_TEST := $(BUILD_DIR)/sdk-module-poll-test
 # The module runtime's fflush() on the desktop (tests/module_stdio_test.c).
@@ -193,7 +195,8 @@ ASOUND_HOST_INC := $(BUILD_DIR)/asound-inc
 all: host
 
 host: libs-host $(UNIT_TEST) $(SMOKE) $(FRONTEND_TEST) $(TLS_TEST) $(TLS_PEER) $(RETRO_APP) $(GL_LOOPBACK) $(FAKE_A2I) \
-	$(KD_TEST) $(FAKE_KD) $(KD_PIXELS_TEST) $(FAKE_KD_GLES) $(MODULE_POLL_TEST) $(MODULE_STDIO_TEST)
+	$(KD_TEST) $(FAKE_KD) $(KD_PIXELS_TEST) $(FAKE_KD_GLES) $(MODULE_POLL_TEST) $(MODULE_STDIO_TEST) \
+	$(SLOW_FILES_TEST)
 libs-host: $(HOST_LIBS) $(call front_libs,host) $(call ui_libs,host) $(LIB_DIR)/libnbt-tls-host.a $(LIB_DIR)/libnbt-kd-host.a
 libs-asan: $(ASAN_LIBS) $(call front_libs,asan) $(call ui_libs,asan) $(LIB_DIR)/libnbt-tls-asan.a
 libs-qnx: $(QNX_LIBS) $(call front_libs,qnx) $(call ui_libs,qnx) $(LIB_DIR)/libnbt-tls-qnx.a
@@ -358,6 +361,14 @@ $(MODULE_STDIO_TEST): tests/module_stdio_test.c module/runtime/stdio.c $(call st
 	@mkdir -p $(dir $@)
 	$(CC) $(HOST_CFLAGS) $< $(LDFLAGS) -o $@
 
+$(SLOW_FILES_TEST): tests/slow_files_test.cpp runner/host_files.cpp runner/host_files.h runner/guest_server.c \
+		runner/guest_port.h runner/host_sys.c runner/host_sys.h $(HOST_LIBS) $(call stamp,host)
+	@mkdir -p $(dir $@)
+	$(CC) $(HOST_CFLAGS) $(INC) -Irunner -Icommon -I$(GL_STREAM_DIR) -c runner/guest_server.c -o $@-server.o
+	$(CC) $(HOST_CFLAGS) $(INC) -Irunner -Icommon -D_GNU_SOURCE -c runner/host_sys.c -o $@-sys.o
+	$(CXX) $(HOST_CXXFLAGS) $(INC) -Irunner -Icommon -I$(GL_STREAM_DIR) tests/slow_files_test.cpp runner/host_files.cpp \
+		$@-server.o $@-sys.o $(HOST_LIBS) $(LDFLAGS) -lpthread -o $@
+
 $(FAKE_A2I): tests/fake_a2i_client.cpp include/nbt/app/audio_a2i.hpp $(call stamp,host)
 	@mkdir -p $(dir $@)
 	$(CXX) $(INC) $(HOST_CXXFLAGS) -fPIC -shared -fvisibility=hidden $< -o $@
@@ -408,6 +419,7 @@ test: host
 	$(KD_PIXELS_TEST) $(dir $(FAKE_KD_GLES))
 	$(MODULE_POLL_TEST)
 	$(MODULE_STDIO_TEST)
+	$(SLOW_FILES_TEST)
 	$(UI_TEST)
 	$(UI_PERF)
 	$(UI_GALLERY) > /dev/null

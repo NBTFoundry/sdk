@@ -89,8 +89,8 @@ class Lifecycle {
    * (a core loading a large game, a library start-up): tick() cannot run
    * there, and the manager stops an application silent for 3 s. Beats every
    * 250 ms from construction to destruction, for at most 30 s, and only once
-   * ready was sent (before that the start-up deadline applies). Put it around
-   * the blocking call only. In a module or guest the runner beats (host ABI
+   * ready was sent (before that the start-up deadline applies). Cheap, and on
+   * any thread. Put it around the blocking call only. In a module or guest the runner beats (host ABI
    * app_busy); an older runner does not, and nothing changes. */
   class Beat {
    public:

@@ -229,6 +229,10 @@ $(OBJ_DIR)/qnx/%.o: %.c $(call stamp,qnx)
 	@mkdir -p $(dir $@)
 	$(NBT_QNX_CC) $(QNX_CFLAGS) -MMD -MP -c $< -o $@
 
+# GCC 4.8 has the SSE2 intrinsics only with -msse2; every NBT's Atom has SSE2.
+ifeq ($(QNX_CPU),x86)
+$(OBJ_DIR)/qnx-sdp/src/video_kd_rgba.o: QNX_SDP_CXXFLAGS += -Wc,-msse2
+endif
 $(OBJ_DIR)/qnx-sdp/%.o: %.cpp $(call stamp,qnx-sdp) | qnx-env
 	@mkdir -p $(dir $@)
 	. "$(QNX_ENV)" && $(QCC) $(QNX_SDP_CXXFLAGS) $(QNX_SDP_DEPFLAGS) -c $< -o $@

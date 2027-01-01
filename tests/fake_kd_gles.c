@@ -63,13 +63,20 @@ void glGenTextures(int n, unsigned* ids) {
 }
 void glBindTexture(unsigned target, unsigned id) {}
 void glTexParameteri(unsigned target, unsigned name, int value) {}
+/* RGBA8888, or RGB565 as GLES 2 takes it (NBT_FAKE_KD_FAIL=565: refused). */
+static int t565, uploads565;
+int fake_gl_uploads565(void) {
+  return uploads565;
+}
 void glTexImage2D(unsigned target, int level, int internal, int w, int h, int border, unsigned fmt,
                   unsigned type, const void* data) {
-  if (!current || internal != 0x1908 || fmt != 0x1908 || type != 0x1401 ||
-      named("NBT_FAKE_KD_FAIL", "texture")) {
+  const int as565 = internal == 0x1907 && fmt == 0x1907 && type == 0x8363;
+  if (!current || (!as565 && (internal != 0x1908 || fmt != 0x1908 || type != 0x1401)) ||
+      (as565 && named("NBT_FAKE_KD_FAIL", "565")) || named("NBT_FAKE_KD_FAIL", "texture")) {
     error = 0x505;
     return;
   }
+  t565 = as565;
   tw = w;
   th = h;
 }
@@ -77,14 +84,25 @@ void glTexImage2D(unsigned target, int level, int internal, int w, int h, int bo
 void glTexSubImage2D(unsigned target, int level, int x, int y, int w, int h, unsigned fmt,
                      unsigned type, const void* data) {
   if (!current || surface.bytes != 4 || x || y || !data || w <= 0 || h <= 0 || w != tw || h != th ||
-      w > surface.width || h > surface.height || fmt != 0x1908 || type != 0x1401 ||
+      w > surface.width || h > surface.height || fmt != (t565 ? 0x1907 : 0x1908) ||
+      type != (t565 ? 0x8363 : 0x1401) || (t565 && (uintptr_t)data % 2) ||
       named("NBT_FAKE_KD_FAIL", "upload")) {
     error = 0x501;
     return;
   }
   const char* slow = getenv("NBT_FAKE_GL_SLOW_UPLOAD_MS");
   if (slow) usleep((unsigned)atoi(slow) * 1000u);
-  for (int i = 0; i < h; ++i)
+  uploads565 += t565;
+  for (int i = 0; t565 && i < h; ++i) {
+    const unsigned short* row =
+        (const unsigned short*)((const char*)data + i * ((w * 2 + 3) & ~3));
+    for (int k = 0; k < w; ++k) {
+      const unsigned v = row[k], rgba = 0xff000000u | (v & 31) * 255 / 31 << 16 |
+                                        (v >> 5 & 63) * 255 / 63 << 8 | (v >> 11) * 255 / 31;
+      memcpy(surface.pixels + (i * surface.width + k) * 4, &rgba, 4);
+    }
+  }
+  for (int i = 0; !t565 && i < h; ++i)
     memcpy(surface.pixels + i * surface.width * 4, (const char*)data + i * w * 4, w * 4);
 }
 void glViewport(int x, int y, int w, int h) {

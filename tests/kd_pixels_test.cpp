@@ -10,6 +10,7 @@
 #include <unistd.h>
 
 #include "video_kd_pixels.hpp"
+#include "video_kd_rgba.hpp"
 
 using nbt::app::KdDeadline;
 using nbt::app::KdPixels;
@@ -80,6 +81,40 @@ void times() {
   }
 }
 
+// Every width, start and row length, against the lock path's own conversion.
+void rgba() {
+  static unsigned char in[3 * 200 + 16];
+  static uint32_t out[3 * 41 + 5], want[3 * 41];
+  unsigned seed = 1;
+  for (unsigned char& c : in) c = static_cast<unsigned char>((seed = seed * 1103515245u + 12345u) >> 16);
+  const kd::Bitmap whole = {reinterpret_cast<unsigned char*>(want), 0, 4, {0, 8, 16, 24}, {8, 8, 8, 8}};
+  bool same = true;
+  for (kd::Source source : {kd::kXrgb8888, kd::kRgb565}) {
+    for (int w = 1; w <= 41; ++w) {
+      for (size_t at = 0; at < 16; ++at) {
+        for (size_t pitch : {static_cast<size_t>(w) * 4, static_cast<size_t>(w) * 4 + 3}) {
+          kd::Bitmap bitmap = whole;
+          bitmap.pitch = w * 4;
+          kd::blit(bitmap, w, 3, in + at, source, w, 3, pitch, 1, 0, 0);
+          memset(out, 0x5a, sizeof(out));
+          nbt::app::to_rgba(out + at % 4, in + at, source, w, 3, pitch);
+          same = same && !memcmp(out + at % 4, want, static_cast<size_t>(w) * 12) &&
+                 out[at % 4 + static_cast<size_t>(w) * 3] == 0x5a5a5a5au;
+        }
+      }
+    }
+  }
+  CHECK(same);
+  // All 65536 colours of an RGB565 picture.
+  static uint16_t colours[65536];
+  static uint32_t got[65536], all[65536];
+  for (unsigned i = 0; i < 65536; ++i) colours[i] = static_cast<uint16_t>(i);
+  const kd::Bitmap bitmap = {reinterpret_cast<unsigned char*>(all), 256 * 4, 4, {0, 8, 16, 24}, {8, 8, 8, 8}};
+  kd::blit(bitmap, 256, 256, colours, kd::kRgb565, 256, 256, 512, 1, 0, 0);
+  nbt::app::to_rgba(got, colours, kd::kRgb565, 256, 256, 512);
+  CHECK(!memcmp(got, all, sizeof(all)));
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -96,7 +131,8 @@ int main(int argc, char** argv) {
   auto swaps = reinterpret_cast<int (*)()>(dlsym(lib, "fake_kd_swaps"));
   auto draws = reinterpret_cast<int (*)()>(dlsym(lib, "fake_gl_draws"));
   auto view = reinterpret_cast<int (*)(int, int, int, int)>(dlsym(lib, "fake_gl_viewport"));
-  if (!pixel || !live || !swaps || !draws || !view) return 2;
+  auto uploads565 = reinterpret_cast<int (*)()>(dlsym(lib, "fake_gl_uploads565"));
+  if (!uploads565 || !pixel || !live || !swaps || !draws || !view) return 2;
   char dir[] = "/tmp/sdk-kd-pixels-XXXXXX";
   if (!mkdtemp(dir)) return 2;
   char vert[128], frag[128], trace[128];
@@ -139,6 +175,7 @@ int main(int argc, char** argv) {
   screen.describe(what, sizeof(what));
   CHECK(strstr(what, "GLES config 2") && screen.width() == 1280 && screen.height() == 480);
   times();
+  rgba();
   screen.report_every(300);  // a slow unit, as the presenter itself sees it
   setenv("NBT_FAKE_GL_SLOW_UPLOAD_MS", "40", 1);
   unsigned uploading = 0;
@@ -147,6 +184,7 @@ int main(int argc, char** argv) {
   }
   CHECK(sscanf(screen.late(), "%*u pictures in %*u s, %*u ms each: converting %*u, uploading %u",
                &uploading) == 1 && uploading >= 40);
+  CHECK(strstr(screen.late(), "; 1x1 XRGB8888, 4 bytes a row"));
   unsetenv("NBT_FAKE_GL_SLOW_UPLOAD_MS");
   int before = swaps();
   // Full-width menu, opaque despite the unused X byte, padded rows.
@@ -171,6 +209,24 @@ int main(int argc, char** argv) {
   CHECK(view(280, 0, 720, 480) && swaps() == before + 4 && draws() >= 4);
   CHECK(pixel(0, 0) == 0xff0000ff && pixel(1, 0) == 0xff00ff00 && pixel(2, 0) == 0xffff0000);
   CHECK(pixel(0, 1) == 0xff838183 && pixel(1, 1) == 0xff000000 && pixel(2, 1) == 0xffffffff);
+  CHECK(uploads565() == 1);
+  // The same where the unit refuses such a texture: converted.
+  before = uploads565();
+  setenv("NBT_FAKE_KD_FAIL", "565", 1);
+  CHECK(screen.present(&red, kd::kXrgb8888, 1, 1, 4, why, sizeof(why)) && pixel(0, 0) == 0xff0000ff);
+  CHECK(screen.present(tiny, kd::kRgb565, 3, 2, 7, why, sizeof(why)));
+  unsetenv("NBT_FAKE_KD_FAIL");
+  CHECK(pixel(0, 0) == 0xff0000ff && pixel(1, 0) == 0xff00ff00 && pixel(2, 0) == 0xffff0000);
+  CHECK(pixel(0, 1) == 0xff838183 && pixel(1, 1) == 0xff000000 && pixel(2, 1) == 0xffffffff);
+  CHECK(uploads565() == before);
+  // A game's picture, its rows already as GLES wants them; then one of the other kind, same size.
+  static uint16_t game[224][256];
+  game[0][0] = 0xf800;
+  game[223][255] = 0x001f;
+  CHECK(screen.present(game, kd::kRgb565, 256, 224, sizeof(game[0]), why, sizeof(why)));
+  CHECK(uploads565() == before + 1 && pixel(0, 0) == 0xff0000ff && pixel(255, 223) == 0xffff0000);
+  CHECK(screen.present(menu, kd::kXrgb8888, 256, 224, sizeof(menu[0]), why, sizeof(why)));
+  CHECK(uploads565() == before + 1 && pixel(0, 0) == 0xff563412);
   before = swaps();
   CHECK(!screen.present(NULL, kd::kXrgb8888, 1, 1, 4, why, sizeof(why)));
   CHECK(!screen.present(menu, kd::kXrgb8888, 1281, 480, 5124, why, sizeof(why)));

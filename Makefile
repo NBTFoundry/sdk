@@ -348,6 +348,7 @@ $(FAKE_KD) $(FAKE_KD_GLES):
 	ln -sfn libKD.so $(dir $@)libGLESv2_CM.so
 $(KD_TEST): $(OBJ_DIR)/host/tests/kd_test.o $(LIB_DIR)/libnbt-kd-host.a
 $(KD_PIXELS_TEST): $(OBJ_DIR)/host/tests/kd_pixels_test.o $(OBJ_DIR)/host/src/video_kd_pixels.o \
+		$(OBJ_DIR)/host/src/video_kd_rgba.o \
 		$(LIB_DIR)/libnbt-kd-host.a
 $(KD_TEST) $(KD_PIXELS_TEST):
 	$(CXX) $^ $(LDFLAGS) -ldl -lpthread -o $@

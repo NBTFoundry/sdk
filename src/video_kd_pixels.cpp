@@ -13,6 +13,8 @@
 #include <string.h>
 #include <time.h>
 
+#include "video_kd_rgba.hpp"
+
 namespace nbt {
 namespace app {
 namespace {
@@ -21,7 +23,7 @@ const unsigned kShaderCompiler = 0x8DFA;
 const unsigned kVertexShader = 0x8B31, kFragmentShader = 0x8B30, kNvPlatformBinary = 0x890B,
                kCompileStatus = 0x8B81, kLinkStatus = 0x8B82, kTexture2d = 0x0DE1, kRgba = 0x1908,
                kUnsignedByte = 0x1401, kFloat = 0x1406, kTriangleStrip = 0x0005,
-               kColorBuffer = 0x4000;
+               kColorBuffer = 0x4000, kRgb = 0x1907, kUnsignedShort565 = 0x8363;
 
 const float kIdentity[] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
 // The firmware vertex shader flips texture Y. The frame's first row goes on top.
@@ -50,7 +52,7 @@ bool resolve(Symbol& symbol, const kd::Api& api, const char* name) {
 class KdPixels::Upload {
  public:
   explicit Upload(const kd::Api& api)
-      : gl_(), api_(api), position_(0), texcoord_(0), width_(0), height_(0), drawn_(false) {}
+      : gl_(), api_(api), position_(0), texcoord_(0), width_(0), height_(0), source_(kd::kXrgb8888), is565_(false), drawn_(false) {}
   bool open(const char* dir, char* why, size_t size);
   bool draw(const void* pixels, kd::Source source, int w, int h, size_t pitch, int target_w,
             int target_h, uint64_t (&at)[KdTimes::kSteps + 1], char* why, size_t size);
@@ -87,11 +89,15 @@ class KdPixels::Upload {
   unsigned shader(unsigned type, const char* dir, const char* stage, char* why, size_t size);
   bool configure(unsigned program, char* why, size_t size);
   bool checked(const char* step, char* why, size_t size) const;
+  bool resize(kd::Source source, int w, int h, char* why, size_t size);
+  const void* texels(const void* pixels, kd::Source source, int w, int h, size_t pitch);
   const kd::Api& api_;
   unsigned position_, texcoord_;
   int width_, height_;
+  kd::Source source_;
+  bool is565_;  // the texture takes RGB565 as it is
   bool drawn_;
-  std::unique_ptr<unsigned char[]> rgba_;
+  std::unique_ptr<uint32_t[]> copy_;
 };
 
 bool KdPixels::Upload::load(const kd::Api& api, char* why, size_t size) {
@@ -257,43 +263,56 @@ bool KdPixels::Upload::open(const char* dir, char* why, size_t size) {
   return configure(program, why, size);
 }
 
+// The texture and the copy of a picture of this kind and size.
+bool KdPixels::Upload::resize(kd::Source source, int w, int h, char* why, size_t size) {
+  // Invalidate both dimensions before resizing. A failed upload must
+  // never pair a new buffer with the previous dimensions on a retry.
+  width_ = height_ = 0;
+  copy_.reset(new (std::nothrow) uint32_t[static_cast<size_t>(w) * h]);
+  if (!copy_) {
+    snprintf(why, size, "no memory for GLES texture");
+    return false;
+  }
+  is565_ = source == kd::kRgb565;
+  if (is565_) {
+    gl_.TexImage2D(kTexture2d, 0, kRgb, w, h, 0, kRgb, kUnsignedShort565, NULL);
+    is565_ = gl_.GetError() == 0;  // refused: converted, as XRGB8888 is
+  }
+  if (!is565_) gl_.TexImage2D(kTexture2d, 0, kRgba, w, h, 0, kRgba, kUnsignedByte, NULL);
+  if (!checked("allocating GLES texture", why, size)) return false;
+  width_ = w;
+  height_ = h;
+  source_ = source;
+  return true;
+}
+
+// The picture as the texture takes it: RGB565 rows as they are, each at a multiple of 4 bytes
+// (GLES's own rule), or R, G, B, 255 without padding.
+const void* KdPixels::Upload::texels(const void* pixels, kd::Source source, int w, int h,
+                                     size_t pitch) {
+  if (!is565_) {
+    to_rgba(copy_.get(), pixels, source, w, h, pitch);
+    return copy_.get();
+  }
+  const size_t bytes = static_cast<size_t>(w) * 2, row = (bytes + 3) & ~static_cast<size_t>(3);
+  if (pitch == row && reinterpret_cast<uintptr_t>(pixels) % 4 == 0) return pixels;
+  unsigned char* out = reinterpret_cast<unsigned char*>(copy_.get());
+  const unsigned char* in = static_cast<const unsigned char*>(pixels);
+  for (int y = 0; y < h; ++y, in += pitch, out += row) memcpy(out, in, bytes);
+  return copy_.get();
+}
+
 bool KdPixels::Upload::draw(const void* pixels, kd::Source source, int w, int h, size_t pitch,
                             int target_w, int target_h, uint64_t (&at)[KdTimes::kSteps + 1],
                             char* why, size_t size) {
   at[0] = now_us();
-  if (width_ != w || height_ != h) {
-    // Invalidate both dimensions before resizing. A failed upload must
-    // never pair a new buffer with the previous dimensions on a retry.
-    width_ = height_ = 0;
-    rgba_.reset(new (std::nothrow) unsigned char[static_cast<size_t>(w) * h * 4]);
-    if (!rgba_) {
-      snprintf(why, size, "no memory for GLES texture");
-      return false;
-    }
-    gl_.TexImage2D(kTexture2d, 0, kRgba, w, h, 0, kRgba, kUnsignedByte, NULL);
-    if (!checked("allocating GLES texture", why, size)) return false;
-    width_ = w;
-    height_ = h;
+  if ((width_ != w || height_ != h || source_ != source) && !resize(source, w, h, why, size)) {
+    return false;
   }
-  // The texture is tightly packed RGBA, regardless of the source pitch.
-  // The common XRGB8888 path does one channel swap and forces alpha opaque.
-  if (source == kd::kXrgb8888) {
-    unsigned char* out = rgba_.get();
-    for (int y = 0; y < h; ++y) {
-      const unsigned char* in = static_cast<const unsigned char*>(pixels) + y * pitch;
-      for (int x = 0; x < w; ++x, in += 4, out += 4) {
-        out[0] = in[2];
-        out[1] = in[1];
-        out[2] = in[0];
-        out[3] = 255;
-      }
-    }
-  } else {
-    const kd::Bitmap rgba = {rgba_.get(), w * 4, 4, {0, 8, 16, 24}, {8, 8, 8, 8}};
-    kd::blit(rgba, w, h, pixels, source, w, h, pitch, 1, 0, 0);
-  }
+  const void* from = texels(pixels, source, w, h, pitch);
   at[KdTimes::kConvert + 1] = now_us();
-  gl_.TexSubImage2D(kTexture2d, 0, 0, 0, w, h, kRgba, kUnsignedByte, rgba_.get());
+  gl_.TexSubImage2D(kTexture2d, 0, 0, 0, w, h, is565_ ? kRgb : kRgba,
+                    is565_ ? kUnsignedShort565 : kUnsignedByte, from);
   if (!checked("uploading GLES pixels", why, size)) return false;
   at[KdTimes::kUpload + 1] = now_us();
   const int scale = target_w / w < target_h / h ? target_w / w : target_h / h;
@@ -366,7 +385,13 @@ bool KdPixels::present(const void* pixels, kd::Source source, int w, int h, size
   if (deadline_) deadline_->disarm();
   if (!ok || !window_.swap_gles(why, size)) return false;
   at[KdTimes::kSwap + 1] = now_us();
-  if (!times_.add(at, late_, sizeof(late_))) late_[0] = 0;
+  if (!times_.add(at, late_, sizeof(late_))) {
+    late_[0] = 0;
+  } else {
+    const size_t used = strlen(late_);
+    snprintf(late_ + used, sizeof(late_) - used, "; %dx%d %s, %u bytes a row", w, h,
+             source == kd::kXrgb8888 ? "XRGB8888" : "RGB565", static_cast<unsigned>(pitch));
+  }
   return true;
 }
 

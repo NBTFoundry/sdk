@@ -4,7 +4,7 @@
  * "Testing"). The same digests on the desktop and in the QNX 6.5 VM show that
  * the car draws what the desktop does.
  *
- *   ui-gallery [--out DIR] [--lang en,ja] [--theme bmw,mini,supra]
+ *   ui-gallery [--out DIR] [--lang en,ja] [--theme bmw,mini,supra,sport]
  *              [--size 800x480,1440x540] [--only NAME]
  *
  * With --out, each picture is also written as DIR/NAME-THEME-WxH-LANG.ppm. */
@@ -55,7 +55,7 @@ bool listed(const char* list, const char* name) {
 int main(int argc, char** argv) {
   const char* out = NULL;
   const char* langs = "en,ja";
-  const char* themes = "bmw,mini,supra";
+  const char* themes = "bmw,mini,supra,sport";
   const char* sizes = "800x480,1440x540";
   const char* only = NULL;
   for (int i = 1; i + 1 < argc; i += 2) {
@@ -85,7 +85,7 @@ int main(int argc, char** argv) {
     frame.stride = size.width * 4;
     frame.pixels = static_cast<unsigned char*>(calloc(frame.stride, frame.height));
     if (!frame.pixels) return 1;
-    for (unsigned t = 0; t < 3; ++t) {
+    for (unsigned t = 0; t < kThemes; ++t) {
       if (!listed(themes, theme_code(static_cast<Theme>(t)))) continue;
       for (unsigned l = 0; l < kLanguages; ++l) {
         const Language language = static_cast<Language>(l);

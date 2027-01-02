@@ -35,6 +35,19 @@ jobs:
       - run: make -j"$(nproc)" test-software-video
       - run: make -j"$(nproc)" test-asan
 
+  # The copies of NBT Manager's bridge readers (READER_FILES) still are what its main has.
+  readers:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: NBTFoundry/manager
+          path: build/manager
+          persist-credentials: false
+      - run: make check-readers NBT_MGR_DIR=build/manager
+
   payloads:
     runs-on: ubuntu-24.04
     steps:
